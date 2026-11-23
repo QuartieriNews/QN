@@ -121,19 +121,26 @@ function romeLocalToUtc(y, mo, d, h, mi) {
 }
 
 /** The releases of the Carabinieri listing (national): one table row each, with the time in
- *  Rome, the place with its province, the link with the title and the issuing command. Only
+ *  Rome, the place with its province, the link with the title and the issuing command. The
+ *  cells are read whatever class they carry: the listing gives odd and even rows two. Only
  *  the rows of the province of Rome go on, by the filter of docs/sources/SOURCE_REGISTRY.md
  *  (C2): «(RM)» in the place, or the provincial command of Rome as the issuer. A listing
- *  whose rows no longer parse is unreadable, not a listing with nothing of Rome. */
+ *  whose rows no longer parse is unreadable, not a listing with nothing of Rome; the rows that
+ *  do not read in a listing that does are counted (`unread`), never dropped in silence. */
 function parseCarabinieriListing(html, origin) {
   if (typeof html !== 'string') throw new Error('not a listing page');
   const at = html.indexOf('<tbody>');
   if (at < 0) throw new Error('no table in the listing');
-  const body = html.slice(at);
+  const rest = html.slice(at);
+  const end = rest.search(/<\/table\s*>/i);
+  const listing = end < 0 ? rest : rest.slice(0, end);
+  // A table inside the listing would end it early, and the rows after it would be lost uncounted.
+  if (/<table[\s>]/i.test(listing)) throw new Error('a table inside the listing');
+  const rows = listing.split(/<tr[\s>]/).slice(1);
   const out = [];
   let scanned = 0;
-  for (const row of body.split(/<tr[\s>]/).slice(1)) {
-    const cells = row.split(/<td class=["']?tabellaD["']?>/).slice(1);
+  for (const row of rows) {
+    const cells = row.split(/<td(?:\s[^>]*)?>/).slice(1);
     if (cells.length < 3) continue;
     const when = /(\d{1,2})\/(\d{1,2})\/(\d{4})\s+(\d{1,2}):(\d{2})/.exec(text(cells[0]));
     const a = /<a [^>]*href=["']?([^"' >]+)["']?[^>]*>([\s\S]*?)<\/a>/i.exec(cells[1]);
@@ -155,6 +162,7 @@ function parseCarabinieriListing(html, origin) {
   if (scanned === 0) throw new Error('no release rows in the listing');
   // A listing read with no row of the province of Rome is read, not unreadable.
   out.scanned = scanned;
+  out.unread = rows.length - scanned;
   return out;
 }
 
@@ -207,7 +215,7 @@ function newRecords({ files, seen, retrieved_at }) {
       fresh += 1;
       records.push(Object.assign({ source_id, page: `originali/${f.name}`, retrieved_at: retrieved_at || null }, it));
     }
-    outcome.push({ source_id, outcome: 'read', items: items.length, new: fresh });
+    outcome.push(Object.assign({ source_id, outcome: 'read', items: items.length, new: fresh }, items.unread ? { unread_rows: items.unread } : {}));
   }
   return { records, seen: index.slice(-SEEN_MAX), outcome };
 }
