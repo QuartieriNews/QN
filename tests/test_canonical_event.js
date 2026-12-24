@@ -308,8 +308,10 @@ console.log('Phase 3.4 — an exhibition that Facebook gives as its first and it
   check('extended by less than a month, it is a period too', read([day('2026-06-12'), day('2026-12-20'), day('2027-01-10')], 'Prorogata fino al 10 gennaio 2027'), 'period');
   check('opening hours are not days', read(two, "Dal 14 settembre all'8 marzo. Orario 10.00 - 19.00"), 'period');
   const sundays = [day('2026-10-18'), day('2026-11-15'), day('2026-12-20')];
-  for (const t of ['ogni terza domenica del mese', 'una volta al mese', 'il terzo sabato', 'tre appuntamenti']) check(`an event that comes back is not certain to be a period: «${t}»`, read(sundays, `Dal 18 ottobre al 20 dicembre, ${t}.`), 'unclear');
+  for (const t of ['ogni terza domenica', 'una volta al mese', 'il terzo sabato', 'tre serate', 'tutte le domeniche', 'tutti i weekend', 'la II domenica', 'la 2ª domenica', 'la seconda del mese', 'ogni week-end', 'ogni fine settimana',
+    'ogni 15 giorni', 'ogni mese', 'incontri mensili', 'corso settimanale', 'con cadenza fissa', 'due repliche', 'un appuntamento', 'nelle seguenti date', 'mercatino di quartiere', 'edizioni di ottobre e dicembre']) check(`an event that comes back is not certain to be a period: «${t}»`, read(sundays, `Dal 18 ottobre al 20 dicembre, ${t}.`), 'unclear');
   check('the last day to sign up is not a closing day', [read(sundays, 'Al parco, iscrizioni fino al 20 dicembre.'), read([['2026-10-18'], ['2026-12-20']].map(([x]) => day(x, '18:00', '19:30')), 'Al parco, prevendita fino al 20 dicembre.')], ['unclear', 'repeats']);
+  check('words that only look like it leave it a period', read(sundays, "Ai Mercati Inventati, tutti i giorni dal 18 ottobre al 20 dicembre. Catalogo Edizioni Inventate, la seconda sala è nuova."), 'period');
   check('KNOWN LIMIT: two open days written as a period are read as one', read([day('2026-10-18'), day('2026-11-29')], 'Open day: 18 ottobre - 29 novembre'), 'period');
   const pair = (last, to) => read([day('2026-10-01', '08:00', to), day(last, '08:00', to)], `Dal 1 ottobre al ${Number(last.slice(8))} ottobre`);
   check('two days in a row and a third later are repeats: the first two dates decide', read([day('2026-10-02'), day('2026-10-03'), day('2026-12-19')], 'Dal 2 ottobre al 19 dicembre'), 'repeats');
