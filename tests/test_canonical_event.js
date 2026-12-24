@@ -329,8 +329,20 @@ console.log('Phase 3.4 — an exhibition that Facebook gives as its first and it
   const d = doc(shown);
   check('the announcement says the period: one event, from the first day to the last', [d.event.start_at_utc, d.event.end_at_utc, d.event.effective_end_utc, d.event.date_precision, d.event.local_date, d.series, d.occurrences],
     ['2026-09-14T08:00:00.000Z', '2027-03-08T17:00:00.000Z', '2027-03-08T17:00:00.000Z', 'exact', '2026-09-14', null, null]);
-  check('T37: its identity stays the one of the series', [d.content_id.endsWith('-series'), d.quality.review_flags, published(d)], [true, [], [true]]);
+  check('T37: its identity stays the one of the series', d.content_id.endsWith('-series'), true);
+  check('DEC-057, DEC-049 point 5: nobody confirmed the reading, so it waits in the queue and says why', [d.quality.review_flags, d.quality.reject_reason, d.quality.requires_review, published(d, doc())], [['period_to_confirm'], 'editorial_uncertain', true, [false, true]]);
+  const twin = Object.assign(saved(d), { content_id: 'qn:roma:evt:web:mostra', source: Object.assign({}, d.source, { type: 'web_event' }) }); twin.quality = saved(doc()).quality;
+  const same = (docs) => mergeDuplicateEvents(docs).map((x) => [published(x)[0], x.pilot.duplicate_of, x.pilot.lead, x.pilot.filled_from]);
+  const none = [undefined, undefined, undefined];
+  check('nor does the fusion let it out, or take from it into another event', [same([d, twin]), same([saved(d), Object.assign(saved(d), { content_id: 'qn:roma:evt:facebook:2-series' })])], [[[false, ...none], [true, ...none]], [[false, ...none], [false, ...none]]]);
   check('its end comes from the last day, whatever the source says of the duration', doc(Object.assign({}, shown, { duration: null })).event.date_precision, 'exact');
+  const noEnd = [two[0], Object.assign({}, two[1], { utcEndDate: null })];
+  const open = doc(Object.assign(of(noEnd, "Dal 14 settembre all'8 marzo 2027."), { duration: null }));
+  check('Phase 3.3: a last day without a duration closes nothing: it is not certain, and no end is written as exact', [open.quality.review_flags, open.event.date_precision, open.event.local_end_time, (open.occurrences || []).length, published(open)], [['period_or_repeats_unclear'], 'start_only', null, 2, [false]]);
+  check('nor does one that ends when it starts, whichever day Facebook shows', [two[0], two[1]].map((x) => doc(Object.assign(of([two[0], Object.assign({}, two[1], { utcEndDate: two[1].utcStartDate })], "Dal 14 settembre all'8 marzo 2027."), { utcStartDate: x.utcStartDate, duration: x === two[0] ? '9 hr' : null })).quality.review_flags), Array(2).fill(['period_or_repeats_unclear']));
+  check('with a duration, or an end in the list, it is a period', [doc(Object.assign(of(noEnd, "Dal 14 settembre all'8 marzo 2027."))), doc(Object.assign({}, shown, { utcStartDate: two[0].utcStartDate, duration: null }))].map((x) => [x.event.end_at_utc, x.event.date_precision]), Array(2).fill([two[1].utcEndDate, 'exact']));
+  const repeated = (duration, utcEndDate) => { const x = doc(Object.assign(series('2026-09-25', { duration }), { childEvents: [Object.assign(child('2026-09-25'), { utcEndDate }), Object.assign(child('2026-10-02'), { utcEndDate: null })] })); return [x.event.date_precision, x.event.local_end_time, x.occurrences.map((o) => o.end_at_utc)]; };
+  check('T39: of a repeat, as of a single event, an end that is not known is not exact', [repeated(null, null), repeated('2 hr', null)], [['start_only', null, ['2026-09-25T18:00:00.000Z', null]], ['exact', '22:00', ['2026-09-25T20:00:00.000Z', null]]]);
   for (const [t, name] of [["da lunedì 14 settembre a lunedì 8 marzo"], ['Dal 14/09/2026 al 08/03/2027'], ['Dal 14 settembre, fino all’8 marzo 2027'], ['', 'I colori del fiume | 14 settembre 2026 – 8 marzo 2027']]) check(`the same, written «${name || t}»`, read(two, t, name), 'period');
   check('extended: three dates, a short first day, and the new last day in the text', read([day('2026-01-17', '13:00', '18:00'), day('2026-09-20'), day('2027-01-31')], 'Fino al 31 gennaio 2027'), 'period');
 
@@ -406,7 +418,7 @@ console.log('DEC-015 — a verification counts for the record it was asked about
   const show = (last) => ({ name: 'I colori del fiume', description: `${LONG} Fino al ${Number(last.slice(8))} marzo 2027.`, duration: '9 hr', hasChildEvents: true, utcStartDate: '2026-09-14T08:00:00.000Z',
     childEvents: ['2026-09-14', last].map((d) => ({ id: `9${d.replace(/-/g, '')}`, utcStartDate: `${d}T08:00:00.000Z`, utcEndDate: `${d}T17:00:00.000Z` })) });
   const until = asked(Object.assign(prepared([raw(show('2027-03-08'))]).items[0], READY)).verification;
-  check('a period: its last day too', [later(show('2027-03-08'), { verification: until })[1], later(show('2027-03-09'), { verification: until })[1]], [[], no[1]]);
+  check('a period: its last day too', [later(show('2027-03-08'), { verification: until })[1], later(show('2027-03-09'), { verification: until })[1]], [['period_to_confirm'], [...no[1], 'period_to_confirm']]);
   const off = asked(Object.assign(prepared([raw(series('2026-09-25', { isCanceled: true }))]).items[0], READY)).verification;
   check('and a date its source cancels is not shown', off.of.dates, ['2026-10-02T18:00:00.000Z', '2026-10-09T18:00:00.000Z']);
   check('an answer that says no is not a missing one', later({}, { verification: Object.assign({}, verification, { passed: false, reject_reason: 'editorial_uncertain', flags: ['second_verification_date'] }) })[1], ['second_verification_date']);

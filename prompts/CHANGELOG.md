@@ -14,6 +14,8 @@ Current state — 28 August 2026:
 | Marks in the requests on an event | `EVENT_MARKS.md` | — | DEC-042, DEC-102 |
 | Second verification of an event | `EVENT_SECOND_VERIFICATION.md` | — | DEC-015, DEC-042 |
 | Article generation | stored in n8n / Drive config | `generation_revision` = 4 | Spec v2.4, unchanged in v2.5 |
+| Channel B, schede of a record (trial) | `NOTIZIE_SCHEDA.md` | — (first characters of the text's SHA-256, below) | B-R2 |
+| Channel B, judgment of a scheda (trial) | `NOTIZIE_CONFRONTO.md` | — (as above) | B-R2 |
 
 Open item blocking the editorial prompt going live: the commercial-guided-tours decision
 (`tests/golden_set_editorial.json → known_gap`, Drive decision log D-001).
@@ -50,6 +52,51 @@ stays with `geo-resolve.js`.
 
 Revision bumped: **none.** `generation_revision` belongs to the article of the production flow and
 `geo_logic_revision` to the geography, neither of which changes.
+
+---
+
+## 24 December 2026 — Channel B grouping prompts added
+
+Files: `NOTIZIE_SCHEDA.md` (the schede of a record, text `f20c13f0c75e1525`), `NOTIZIE_CONFRONTO.md` (the
+judgment of a scheda against the facts already open, text `033c31adc664ee67`). The two codes are the
+first 16 characters of the SHA-256 of the fenced block, which `staging_B_raggruppamento` carries byte
+for byte; the row of every saved answer keeps the one of its prompt.
+
+What changed: both are new. The first asks for the fields of `docs/pilota/B_RAGGRUPPAMENTO.md`,
+section 3, but `case_status`, whose values the PR of the filter fixes (CONTRATTI.md, section 7 B,
+«Raggruppamento»), plus the theme of DEC-050, point 1, `nel_comune` (R-C07) and `fatto_minore`, one
+person stopped for a minor fact, which publishes nothing by itself. A day the record was only read
+in is never sent as its day of publication.
+
+PROVISIONAL, the builder's, asked to the owner: a round of checks that stops several persons is one
+scheda, never one per person (R-C01, against the example of `docs/sources/CRONACA_PROCESSO_2026-10.md`,
+section 2, phase 2: «un comunicato con sette arresti dà sette schede»); an older fact told as background
+has none; a statement on past facts is `non_cronaca`; `fatto_minore` (DEC-055, question 4); no age, nationality or home in the
+synthesis; every fact of type `morte` waits for a person, even with a known cause; a fact partly out of
+the Comune is out of it (DEC-055, question 5); a rounded count of an operation is no contradiction between two schede.
+
+`persone` covers minors, sexual and domestic violence, suicides, the health of a person who can be
+recognised, and a death whose cause is still open; the code adds the words of a minor in the synthesis
+and every fact of type `morte`. It does not cover the other cases of DEC-034, point 5:
+adult victims, witnesses, relatives, other sensitive data. For those only `fa_nomi` says that the text
+gives a name.
+
+What the synthesis must not have (names, ages, nationalities, words for a guilty person, homes, contacts) the prompt
+forbids and the code points out (`sintesi_da_rivedere`): it does not refuse the answer, and it
+sees about half of the cases, of every kind (on 40 new sentences of a reviewer, 9 bad ones out of 20 were not
+seen), so no reader may take a synthesis for clean.
+
+When a prompt changes, the answers already saved stay as they are and are not asked again: the report
+counts those of another prompt, and asking them again means emptying their rows of `staging_B_schede` by
+hand, which can change which record opens a fact.
+
+Not tried yet: the numbers of the trial of 24 December are those of the text before this one, without
+`nel_comune`, `fatto_minore` and the last rules of `persone`.
+
+Why: the trial of the grouping (B-R2; DEC-039, DEC-040, DEC-043, DEC-050).
+
+Revision: none. Neither writes an item: the schede and the judgments stay in the Data tables of
+the trial, so no revision integer applies.
 
 ---
 
