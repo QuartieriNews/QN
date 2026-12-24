@@ -59,7 +59,7 @@ function prepared(events, run = RUN) {
 /** A pass counts for the record it was asked about: here it is asked about this one. */
 const asked = (item, now = NOW) => (item.verification && item.verification.passed === true && !item.verification.of
   ? Object.assign(item, { verification: Object.assign({ checks: {}, of: verifiedRecord(Object.assign({}, item, { review: { title: (item.article || {}).title } }), now) }, item.verification) }) : item);
-const canonical = (over, extra, run = RUN, previous) => c.canonicalEvent(asked(Object.assign(prepared([raw(over)], run).items[0], READY, { previous }, extra)), run, NOW, previous);
+const canonical = (over, extra, run = RUN, previous, zones) => c.canonicalEvent(asked(Object.assign(prepared([raw(over)], run).items[0], READY, { previous }, extra)), run, NOW, previous, zones);
 const doc = (...a) => canonical(...a).doc;
 /** What the site does with each file: the real gate, on the files as they are saved. */
 const GATE = 'import json,sys; sys.path.insert(0,"tools/site"); import project_events as p; b=p.blocking_codes(); print(json.dumps([p.publishable(d,b) for d in json.load(sys.stdin)]))';
@@ -129,6 +129,14 @@ console.log('Phase 3.3 — dates in UTC, days in Rome');
   const n = doc({ duration: null });
   check('T39: no duration is start_only, no end shown and no reject', [n.event.date_precision, n.event.local_end_time, n.quality.reject_reason], ['start_only', null, null]);
   check('T39: a duration that does not parse is counted and stops the event', doc({ duration: 'tutta la notte' }).quality.reject_reason, 'date_unparseable');
+  const midnight = (t, over) => doc({ utcStartDate: '2026-09-25T22:00:00Z', description: `${t} Un incontro inventato, aperto a chiunque.`, ...over });
+  const unknown = (t, over) => midnight(t, over).quality.review_flags.includes('start_time_unknown');
+  const which = (list, want) => list.filter((t) => unknown(t) !== want);
+  check('CONTRATTI 7 C (PROVISIONAL): midnight, when the text does not write it, is no hour: a person looks, and the site shows none', which(['', 'Dalle 21.00 alle 23.', 'Dalle 21 a mezzanotte.', 'Dalle ore 21 alle 24.', '21:00 - 00:00', 'Fino a mezzanotte.', 'Fino  alle\nore 24.', 'Entro 24 ore prima.', 'Offerta: € 0.00', 'Biglietto 24,00 euro.', 'Aperto H24', 'Alle 10:00', 'Ore 0.30'], true), []);
+  check('midnight written is an hour', which(['A mezzanotte.', 'Il 26 settembre 2026 a mezzanotte.', 'Ore 24', 'dalle ore 24.00', 'alle 24', 'Inizio 00:00', 'ore 0:00', 'Alle 00.00', '00:00 - 05:00', 'Midnight party.'], false), []);
+  check('nor is another hour, or a series whose next date has one, touched', [unknown('', { utcStartDate: '2026-09-25T22:30:00Z' }), unknown('', { utcStartDate: '2026-08-31T22:00:00Z', hasChildEvents: true, childEvents: [child('2026-09-25')] }), unknown('', { hasChildEvents: true, childEvents: [{ id: '5', utcStartDate: '2026-09-25T22:00:00Z', utcEndDate: null }] })], [false, false, true]);
+  const shown = JSON.parse(execFileSync('python3', ['-c', 'import json,sys; sys.path.insert(0,"tools/site"); import project_events as p; print(json.dumps([p.project(d)["start_time"] for d in json.load(sys.stdin)]))'], { cwd: path.join(__dirname, '..'), input: JSON.stringify([midnight(''), midnight('Ore 24.')]), encoding: 'utf8' }));
+  check('and what the site shows', [shown, midnight('').quality.requires_review], [[null, '00:00'], true]);
   const far = (d) => doc({ utcStartDate: d }).quality.warnings.includes('implausible_far_future_date');
   check('Phase 1.4: a start more than 400 days away is a warning', [far('2027-10-06T07:00:00Z'), far('2027-10-06T09:00:00Z')], [false, true]);
 }
@@ -188,6 +196,19 @@ console.log('What did not arrive stops the publication, with one code in the ord
   check('the geography reject comes first', code({ description: 'breve' }, { geography: { publication_zone_id: '' }, geo: { reject_reason: 'outside_rome' } }), 'outside_rome');
   check('and says the event is not in Rome', doc({}, { geography: {}, geo: { reject_reason: 'outside_rome' } }).geography.is_rome, false);
   check('no zone and no code from the geography', code({}, { geography: { publication_zone_id: '' } }), 'zone_unknown');
+  const mismatch = { reject_reason: 'zone_unknown', warnings: ['municipality_mismatch'], clue: { tier: 'exact', zone_ids: ['prati'] }, ai_zone: null };
+  const unsure = doc({}, { geography: { municipality_code: 'V' }, geo: mismatch });
+  check('Phase 5.1: the warnings of the geography stay with the event', unsure.quality.warnings, ['unknown_cost', 'municipality_mismatch']);
+  check('and the zone it found is a clue for who reviews it, never the zone', [unsure.pilot.geo_clue, unsure.geography.publication_zone_id, unsure.quality.reject_reason], [{ tier: 'exact', zone_ids: ['prati'], ai_zone: null }, null, 'zone_unknown']);
+  const said = (ai_zone) => canonical({}, { geography: {}, geo: { reject_reason: 'ai_disagreement', clue: null, ai_zone } }, RUN, undefined, ['Prati', 'Ostia']).doc.pilot.geo_clue;
+  check('so is the one a model gave and the check refused', [said('Ostia'), said('Ostia | Prati')], [{ tier: null, zone_ids: [], ai_zone: 'Ostia' }, { tier: null, zone_ids: [], ai_zone: 'Ostia | Prati' }]);
+  check('but not a text of the model that is no name of the list', [said('Nome Inventato 333 1234567'), said('Ostia | Nome Inventato').ai_zone], [null, 'Ostia']);
+  check('a zone that was accepted leaves no clue', doc({}, { geo: Object.assign({}, mismatch, { reject_reason: null, warnings: [] }) }, RUN, unsure).pilot.geo_clue, null);
+  const waits = { geography: null, geo: { needs_model: true, model_pass: 1, reject_reason: null } };
+  throws('an event whose geography still waits for the model is not written', () => canonical({}, waits), /still waits for the model/);
+  const byHand = doc(); byHand.geography.geo_verification_status = 'human_verified';
+  check('nor does it wait when a person gave the zone', doc({}, waits, RUN, byHand).geography.publication_zone_id, 'prati');
+  check('unless its date or its class stops it first', [{ quality: { reject_reason: 'date_unparseable' } }, { editorial: { editorial_class: 'promotion' } }].map((x) => code({}, Object.assign(x, waits))), ['date_unparseable', 'not_an_event']);
   check('a geography without its verdict is not a zone', code({}, { geo: undefined }), 'zone_unknown');
   check('an online event has no zone and is valid (gazetteer, online_events)', code({}, { geography: { publication_zone_id: '', geo_level: 'city' } }), null);
   check('a description under the threshold', [code({ description: 'Festa\n\n   in   piazza, tutti   invitati  !' }), code({ description: 'a'.repeat(39) }), code({ description: 'a'.repeat(40) })], ['no_description', 'no_description', null]);
@@ -513,7 +534,8 @@ console.log('Phase 2.1 — the identity of an event does not change');
 console.log('n8n adapter branch — exact committed file, stubbed $input');
 {
   const code = fs.readFileSync(path.join(nodes, 'canonical-event.js'), 'utf8');
-  const node = (jsons) => new Function('$input', 'URL', code)({ all: () => jsons.map((json) => ({ json })) }, undefined).map((o) => o.json);
+  const zones = require('../gazetteer/gazetteer.json');
+  const node = (jsons, file = zones) => new Function('$input', 'URL', '$', code)({ all: () => jsons.map((json) => ({ json })) }, undefined, () => ({ first: () => ({ json: file }) })).map((o) => o.json);
   const out = node([{ stage: 'source', events: [raw(), raw({ id: '3' })], run: RUN }]);
   check('source: one item per event, with its run and the counts', [out.length, out[0].run.discovery_strategy, out[1].report.returned], [2, 'manual_url_collection', 2]);
   check('claim: every item gets its action', node([Object.assign(prepared([raw({ utcStartDate: '2020-01-01T10:00:00Z' })]).items[0], { stage: 'claim' })])[0].claim.action, 'archived');
@@ -521,7 +543,12 @@ console.log('n8n adapter branch — exact committed file, stubbed $input');
   const [file, broken, past, off] = node([ready, Object.assign({}, ready, { source_event_id: 'abc' }), Object.assign({}, ready, { start_at_utc: '2020-01-01T10:00:00.000Z', event: { end_at_utc: '2020-01-01T10:00:00.000Z', date_precision: 'start_only' } }), Object.assign({}, ready, { is_cancelled_source_flag: true })]);
   check('canonical: the content is the document', [file.name, JSON.parse(file.content).content_id], ['roma__evt__facebook__1000000000000001.json', file.doc.content_id]);
   check('T15: an event that fails says so and does not stop the others', [broken.source_event_id, /source_event_id/.test(broken.failed), /ended/.test(past.failed), past.name], ['abc', true, true, undefined]);
+  const refused = Object.assign({}, ready, { geography: {}, geo: { reject_reason: 'zone_unknown', ai_zone: 'Ostia Inventata | Prati' } });
+  check('the names of the zones come from «Gazetteer», parsed or as text', [zones, { data: JSON.stringify(zones) }].map((file) => node([refused], file)[0].doc.pilot.geo_clue.ai_zone), ['Prati', 'Prati']);
   check('T31: a cancelled event without a file is skipped', off, { source_event_id: '1000000000000001', skipped: 'cancelled_at_source' });
+  check('and an id that is a text is cut where it is read, so no report has it whole', [c.sourceObject(raw({ id: `Nome Inventato ${'x'.repeat(90)} fine` }), RUN).source_event_id.length, c.sourceObject(raw({ id: ' 1234567890123456 ' }), RUN).source_event_id], [40, '1234567890123456']);
+  const [long] = node([Object.assign({}, ready, { source_event_id: `Nome Inventato ${'x'.repeat(90)} fine` })]);
+  check('an id that is a text is not copied whole into the error', [long.failed.length < 100, long.failed.includes('fine')], [true, false]);
   const mixed = node([{ source_event_id: '5', failed: 'prima' }, ready]);
   check('an item that failed before goes through, and the stage is the one of the others', [mixed[0].failed, mixed[1].name], ['prima', file.name]);
   const [counts] = node([{ stage: 'source', events: [{ error: 'no_results', input: 'x' }], run: RUN }]);
