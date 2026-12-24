@@ -13,7 +13,7 @@
  * ONE SOURCE, TWO CONTEXTS (code-nodes/README.md): under plain Node `$input` is undefined, so the
  * tail exports and stops; inside the n8n Code node ("Run Once for Each Item") the same file runs
  * its adapter. `stage` on the item says which step it takes: 'queue', 'clean', 'pick', 'next',
- * 'sitting', 'advance', 'log'.
+ * 'sitting', 'resume', 'advance', 'log'.
  */
 'use strict';
 
@@ -96,12 +96,13 @@ function pick(q, states, startedAt, nowMs, hosts) {
 }
 
 /** What follows a source asked: the text is there; the other source is asked; the attempt failed;
- *  the run stops, for a host that stops now; or this recording alone waits, for a host that may not
- *  be asked. No other source is tried in the last two. */
+ *  the run stops, for a host that stops now, by a block or by its last server error in a row
+ *  (`stopped_now`, source-guard.js); or this recording alone waits, for a host that may not be asked.
+ *  No other source is tried in the last two. */
 function next(row, tried, hasText) {
   if (hasText) return { step: 'text', source: null };
   const last = tried[tried.length - 1];
-  if (last && last.outcome === 'block') return { step: 'stop', source: null };
+  if (last && (last.outcome === 'block' || last.stopped_now === true)) return { step: 'stop', source: null };
   if (last && last.outcome === 'skipped') return { step: 'wait', source: null };
   const source = sourcesOf(row).find((s) => !tried.some((t) => t.kind === s.kind));
   return source ? { step: 'ask', source } : { step: 'fail', source: null };
@@ -130,13 +131,15 @@ function clean(files, rows) {
   return { remove: ours.filter((f) => !making.has(OUR_TEXT.exec(f.name)[1])).map((f) => f.id), others: files.filter((f) => f.id).length - ours.length };
 }
 
+/** The minutes a person must listen to, for the row; none when there are none. */
+const toListen = (confine) => ((confine.da_ascoltare || []).length ? `da ascoltare: ${confine.da_ascoltare.map((x) => x.minuto).join(', ')}` : null);
+
 /** What the boundary gives: the file of originali/, or none when no formal act opens the sitting
  *  (T-A3-12), and what the register keeps of it. */
 function sittingOf(row, c) {
   const result = { transcript_source: c.transcript_source, durata_secondi: row.durata_secondi, parole_testo: c.parole_testo, parole_seduta: c.parole_seduta, confine: c.confine };
   if (!c.testo) return { to: 'scartata', motivo: 'confine non fissabile: nessun atto formale apre la seduta', sitting: null, result };
-  const listen = (c.confine.da_ascoltare || []).map((x) => x.minuto);
-  return { to: 'confini_fissati', motivo: listen.length ? `da ascoltare: ${listen.join(', ')}` : null, sitting: JSON.stringify(openSitting(row, c), null, 1) + '\n', result };
+  return { to: 'confini_fissati', motivo: toListen(c.confine), sitting: JSON.stringify(openSitting(row, c), null, 1) + '\n', result };
 }
 
 /** The file of originali/: the text of the open sitting, with its boundary. */
@@ -144,6 +147,21 @@ function openSitting(row, c) {
   return { schema_version: 'pilot-open-sitting-0.1', recording_ref: row.ref, organo: row.organo, municipality_code: row.municipality_code || null,
     ora_riferimento_utc: row.ora_riferimento_utc, durata_secondi: row.durata_secondi, url: row.url || null, transcript_source: c.transcript_source,
     transcript_sha256: c.transcript_sha256, parole: c.parole_seduta, regole_confine: BOUNDARY_RULES, confine: c.confine, testo: c.testo };
+}
+
+/** «La ripresa del confine»: what the row and the register say of a sitting already in originali/, from
+ *  its file alone. The boundary stays the one of the file, and other rules than today's are said. A file
+ *  that cannot tell it is an attempt failed: it stays where it is, and the third in a row is an
+ *  `errore`. No word of the file goes on, nor the error of who read it, which may quote one. */
+function resumed(row, f) {
+  const c = f && f.confine;
+  const why = !f || typeof f !== 'object' ? 'non si legge' : f.recording_ref !== row.ref ? 'è di un\'altra registrazione'
+    : !c || !Array.isArray(c.da_ascoltare) ? 'non dice i minuti da ascoltare' : null;
+  if (why) return { to: 'fallito', motivo: `il testo della seduta già in originali/ ${why}: ${sittingName(row.ref)}`, transcript_source: null, result: { ripresa_del_confine: true } };
+  const old = f.regole_confine === BOUNDARY_RULES ? null : `confine fatto con altre regole: ${f.regole_confine || 'il file non dice quali'}`;
+  return { to: 'confini_fissati', motivo: [toListen(c), old].filter(Boolean).join('; ') || null, transcript_source: f.transcript_source || null,
+    result: { ripresa_del_confine: true, regole_confine: f.regole_confine || null, transcript_source: f.transcript_source || null, durata_secondi: f.durata_secondi,
+      parole_testo: null, parole_seduta: f.parole, confine: c } };
 }
 
 const stamp = (iso) => new Date(iso).toISOString().slice(0, 19).replace(/[-:]/g, '') + 'Z';
@@ -166,7 +184,7 @@ function register(run, now) {
 /* ----- context switch: module under plain Node, adapter inside n8n ------- */
 
 if (typeof $input === 'undefined') {
-  module.exports = { BUDGET_MS, ATTEMPTS_TO_ERROR, textName, sittingName, recordName, queue, before, pick, stopped, VTT_ALONE, sourcesOf, next, advance, clean, sittingOf, alertOf, register };
+  module.exports = { BUDGET_MS, ATTEMPTS_TO_ERROR, textName, sittingName, recordName, queue, before, pick, stopped, VTT_ALONE, sourcesOf, next, advance, clean, sittingOf, resumed, alertOf, register };
   return;
 }
 
@@ -175,9 +193,11 @@ if (typeof $input === 'undefined') {
  * writes `row`, `over`, the `names` of its files and `fields`, the attempt counted; 'next' reads `row`,
  * `tried` and `text` and writes `step`, `kind` and `request`, `to` and `motivo` for a recording that
  * waits, and `fields`, the row that says a text is being saved; 'sitting' reads `row` and what
- * session-boundary.js wrote, and writes `sitting`, `to`, `motivo` and `result`; 'advance' reads `row`,
- * `to`, `motivo` and `result` (what the boundary left) and writes `fields`, `stato`, the `alert` of an
- * error and, when the recording is done with, its line in `done`, or in `waiting`; 'log' reads `run`. */
+ * session-boundary.js wrote, and writes `sitting`, `to`, `motivo` and `result`; 'resume' reads `row` and
+ * `saved`, the file of a sitting already in originali/ (null when it does not read), and writes the same
+ * but `sitting`; 'advance' reads `row`, `to`, `motivo` and `result` (what the boundary left) and writes
+ * `fields`, `stato`, the `alert` of an error and, when the recording is done with, its line in `done`,
+ * or in `waiting`; 'log' reads `run`. */
 const now = new Date().toISOString();
 const j = $json;
 if (j.stage === 'queue') {
@@ -211,6 +231,10 @@ if (j.stage === 'next') {
 }
 if (j.stage === 'sitting') {
   Object.assign(j, sittingOf(j.row, j), { testo: null, confine: null, transcript_source: null });
+  return $input.item;
+}
+if (j.stage === 'resume') {
+  Object.assign(j, resumed(j.row, j.saved), { stage: 'advance', saved: null });
   return $input.item;
 }
 if (j.stage === 'advance') {

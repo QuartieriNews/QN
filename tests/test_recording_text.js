@@ -85,11 +85,13 @@ function runNode(json) {
 {
   const ok = runNode({ kind: 'speech', verdict: { outcome: 'ok' }, answer: { statusCode: 200, body: SPEECH } }).json;
   check('T-A3-07 a source read gives the text, and the answer goes no further', [ok.text.words.length, ok.answer, ok.tried],
-    [3, null, [{ kind: 'speech', ok: true, reason: null, outcome: 'ok', words: 3, untimed: 0, left_out: 0 }]]);
+    [3, null, [{ kind: 'speech', ok: true, reason: null, outcome: 'ok', stopped_now: false, words: 3, untimed: 0, left_out: 0 }]]);
   const vtt = runNode({ kind: 'vtt', tried: [{ kind: 'speech', ok: false }], verdict: { outcome: 'ok' }, answer: { statusCode: 200, body: VTT } }).json;
   check('T-A3-07 the WebVTT after a JSON that did not read', [vtt.text.transcript_source, vtt.tried.length], ['platform_vtt', 2]);
   const no = runNode({ kind: 'speech', verdict: { outcome: 'other', reason: 'HTTP 404' }, answer: { statusCode: 404, body: 'x' } }).json;
   check('T-A3-07 an answer that is not data gives no text, with its verdict', [no.text, no.tried[0].reason, no.tried[0].outcome], [null, 'not read: other (HTTP 404)', 'other']);
+  const fifth = runNode({ kind: 'speech', verdict: { outcome: 'server_error', reason: 'HTTP 503' }, stopped_now: true, answer: { statusCode: 503, body: '' } }).json;
+  check('T-A2-07 the source whose answer stopped its host says so, whatever the verdict', [fifth.tried[0].outcome, fifth.tried[0].stopped_now, no.tried[0].stopped_now], ['server_error', true, false]);
   check('T-A3-15 what is kept of a source has no word of it', JSON.stringify(ok.tried).includes('Buongiorno'), false);
 }
 

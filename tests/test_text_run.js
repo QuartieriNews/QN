@@ -68,6 +68,8 @@ console.log('the two sources');
   check('the WebVTT when the JSON does not read', step([{ kind: 'speech', outcome: 'ok' }], false), ['ask', 'vtt']);
   check('neither: the attempt failed', step([{ kind: 'speech', outcome: 'other' }, { kind: 'vtt', outcome: 'server_error' }], false), ['fail', null]);
   check('a block stops the run; a host not to be asked makes this recording wait: no other source is tried', [step([{ kind: 'speech', outcome: 'block' }], false), step([{ kind: 'speech', outcome: 'skipped' }], false)], [['stop', null], ['wait', null]]);
+  check('T-A2-07 a server error that stops the host is a stop too, whichever source it is; one that does not, no', [step([{ kind: 'speech', outcome: 'server_error', stopped_now: true }], false),
+    step([{ kind: 'speech', outcome: 'other', stopped_now: false }, { kind: 'vtt', outcome: 'server_error', stopped_now: true }], false), step([{ kind: 'speech', outcome: 'server_error', stopped_now: false }], false)], [['stop', null], ['stop', null], ['ask', 'vtt']]);
   const day = '2026-11-20';
   const states = [undefined, {}, { fermo: 'owner' }, { fermo: 'giorno', fermo_fino: '2026-11-21' }, { fermo: 'giorno', fermo_fino: day }, { fermo: 'giorno', fermo_fino: 'boh' }, { fermo: 'x' }];
   check('a host is stopped as in source-guard.js', states.map((s) => m.stopped(s, Date.parse(NOW))), states.map((s) => guard.isStopped(s, NOW)));
@@ -137,6 +139,12 @@ function runNode(json) {
   const stop = asked(taken, [{ kind: 'speech', outcome: 'block', reason: 'not read: block (HTTP 403)' }]);
   check('a block ends the run: what is left, and why; it is no attempt', [stop.step, stop.stopped, stop.left, stop.waiting, stop.queue, stop.fields.tentativi, stop.done],
     ['stop', 'not read: block (HTTP 403)', [{ ref: ref(2), motivo: 'la fonte è ferma' }], [{ ref: ref(1), motivo: 'la fonte è ferma' }], [], 0, []]);
+  const fifth = (tried) => { const x = asked(taken, tried); return [x.step, x.stopped, x.queue, (x.fields || {}).tentativi, (x.fields || {}).motivo, x.done]; };
+  const down = 'not read: server_error (HTTP 503)';
+  check('T-A2-07 the server error that stops a host ends the run and is no attempt: the JSON is asked again when it is the JSON\'s host, not when it had already failed to read',
+    [fifth([{ kind: 'speech', outcome: 'server_error', stopped_now: true, reason: down }]), fifth([{ kind: 'speech', outcome: 'ok', stopped_now: false, reason: 'x' }, { kind: 'vtt', outcome: 'server_error', stopped_now: true, reason: down }]),
+      fifth([{ kind: 'speech', outcome: 'server_error', stopped_now: false, reason: 'x' }, { kind: 'vtt', outcome: 'server_error', stopped_now: true, reason: down }])],
+    [['stop', down, [], 0, '', []], ['stop', down, [], 0, m.VTT_ALONE, []], ['stop', down, [], 0, '', []]]);
   const wait = asked(taken, [{ kind: 'speech', outcome: 'other', reason: 'x' }, { kind: 'vtt', outcome: 'skipped', reason: 'x' }]);
   check('a host already stopped: this recording waits, with no attempt, its JSON not to be asked again; the queue stays', [wait.step, wait.fields.tentativi, wait.fields.motivo, wait.waiting[0].ref, wait.queue.length, wait.stopped], ['wait', 0, m.VTT_ALONE, ref(1), 1, undefined]);
   const back = runNode({ stage: 'pick', queue: [Object.assign({}, taken, wait.fields)], states: {}, started_at: new Date().toISOString(), host_states: {} });
@@ -153,6 +161,24 @@ function runNode(json) {
   const inLog = (x) => runNode({ stage: 'log', run: { workflow: 'w', execution_id: '1', started_at: NOW, done: x.done } }).log.da_ascoltare;
   check('the row and the register say which minutes to listen to', [heard(listen).fields.motivo, inLog(heard(listen)), heard([]).fields.motivo, inLog(heard([]))],
     ['da ascoltare: 00:10, 02:05', listen.map((x) => Object.assign({ ref: ref(1) }, x)), '', []]);
+  // «La ripresa del confine»: the run after one that died between the file of originali/ and the row.
+  const file = JSON.parse(runNode({ stage: 'sitting', row: row(1), transcript_source: 'platform_speech', transcript_sha256: 'h', parole_testo: 3, parole_seduta: 1, testo: 'MARCA', confine: { stato_finale: 'aperta', aperta: [], da_ascoltare: listen } }).sitting);
+  const resume = (saved, tentativi) => { const x = runNode({ stage: 'resume', row: row(1, { stato: 'testo_completo', tentativi: tentativi || 1 }), saved, run: { workflow: 'w', execution_id: '2' }, states: {}, done: [], tried: [] });
+    return runNode(x); };
+  const again1 = resume(file);
+  const line = (x) => { const d = Object.assign({}, x.done[0]); ['tried', 'parole_testo', 'ripresa_del_confine', 'regole_confine'].forEach((k) => delete d[k]); return d; };
+  check('T-A3-21 a sitting already in originali/ gives the row and the register the minutes, the source, the length and the words of a run that did not die', [again1.fields.stato, again1.fields.motivo, again1.fields.transcript_source, again1.fields.tentativi, line(again1), inLog(again1)],
+    ['confini_fissati', heard(listen).fields.motivo, 'platform_speech', 0, line(heard(listen)), inLog(heard(listen))]);
+  check('T-A3-21 the register says it is a resumption, and that the words of the whole text are not known', [again1.done[0].ripresa_del_confine, again1.done[0].parole_testo], [true, null]);
+  check('T-A3-21 a sitting with nothing to listen to says nothing', [resume(Object.assign({}, file, { confine: { da_ascoltare: [] } })).fields.motivo, inLog(resume(Object.assign({}, file, { confine: { da_ascoltare: [] } })))], ['', []]);
+  const older = resume(Object.assign({}, file, { regole_confine: 'session-boundary.js 000000000000' }));
+  check('T-A3-21 a boundary made with other rules stays, and the row and the register say which', [older.fields.stato, older.fields.motivo, older.done[0].motivo, older.done[0].regole_confine, inLog(older).length],
+    ['confini_fissati', 'da ascoltare: 00:10, 02:05; confine fatto con altre regole: session-boundary.js 000000000000', older.fields.motivo, 'session-boundary.js 000000000000', 2]);
+  const bad = [null, 'MARCA', Object.assign({}, file, { recording_ref: ref(2) }), Object.assign({}, file, { confine: { aperta: [] } }), Object.assign({}, file, { confine: null })].map((f) => resume(f));
+  check('T-A3-21 a file that does not read, of another recording or without its minutes is an attempt failed that names it; the row does not move', bad.map((x) => [x.stato, x.fields.stato, x.fields.tentativi, x.fields.motivo, x.done[0].confine]),
+    ['non si legge', 'non si legge', 'è di un\'altra registrazione', 'non dice i minuti da ascoltare', 'non dice i minuti da ascoltare'].map((w) => ['testo_completo', undefined, 1, `il testo della seduta già in originali/ ${w}: ${m.sittingName(ref(1))}`, undefined]));
+  check('T-A3-21 the third in a row is an error, with its alert', [resume(null, 3).fields.stato, resume(null, 3).alert.body.motivo], ['errore', bad[0].fields.motivo]);
+  check('T-A3-15 no word of the file goes on, whatever becomes of it', [again1, older, ...bad].some((x) => /MARCA/.test(JSON.stringify(x))), false);
   const s = runNode({ stage: 'sitting', row: row(1), transcript_source: 'platform_speech', transcript_sha256: 'h', parole_testo: 3, parole_seduta: 1, confine: { aperta: [] }, testo: 'MARCA' });
   check('T-A3-15 the text is in the file of originali/ alone', [s.to, JSON.parse(s.sitting).testo, /MARCA/.test(JSON.stringify(Object.assign({}, s, { sitting: null })))], ['confini_fissati', 'MARCA', false]);
   const rules = require('crypto').createHash('sha256').update(fs.readFileSync(path.join(CODE, 'session-boundary.js'))).digest('hex').slice(0, 12);

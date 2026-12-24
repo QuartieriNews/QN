@@ -579,8 +579,10 @@ check('the download keeps the run_limit the reading passes', runLimit({ run_limi
   check('testo: the file, then the row; the texts of a recording go before its row says it is done', before('Completo', 'Cambio stato', 'Confine') && into('Prepara completo').join() === 'Salva temporaneo' && before('Testo letto?', 'Campi in corso', 'Testo temporaneo') &&
     before('Esito', 'Elenca suoi testi', 'Cambio stato') && before('Esito', 'Cambio stato', 'Prossima') && into('Scrivi riga').join() === 'Campi riga' && reach("Scheda c'è?", 0).has('Scrivi riga'));
   check('testo: an error is in the row before its record is read, so that a record nobody can read does not hold the queue', before('Cambio stato', 'In errore?', "Scheda c'è?") && out('In errore?', 0).join() === 'Campi errore' && out('In errore?', 1).length === 0 && out('Campi errore').join() === 'Riga in errore');
-  check('T-A3-21 testo: an open sitting already in originali/ asks nothing and makes no boundary: its texts go, and its row moves', out('Confine già fatto?', 0).join() === 'Esito ripresa' &&
-    out('Esito ripresa').join() === 'Esito' && val('Esito ripresa', 'to') === 'confini_fissati' && node('Cerca file').parameters.queryString.includes('folders.originali'));
+  const resumption = ['Confine già fatto?', 'Scarica seduta', 'Leggi seduta', 'Prepara ripresa', 'Esito ripresa', 'Esito'];
+  check('T-A3-21 testo: an open sitting already in originali/ is read from there, asks nothing and makes no boundary: its texts go, and its row moves', resumption.slice(1).every((nm, i) => out(resumption[i], 0).join() === nm) &&
+    node('Scarica seduta').parameters.operation === 'download' && node('Scarica seduta').parameters.fileId.value === '={{ $json.files.sitting }}' && node('Cerca file').parameters.queryString.includes('folders.originali'));
+  check('T-A3-21 testo: a file nobody can read reaches text-run.js, which says so, and does not end the run', ['Scarica seduta', 'Leggi seduta'].every((nm) => node(nm) && node(nm).onError === 'continueRegularOutput' && node(nm).alwaysOutputData === true) && node('Scarica seduta').retryOnFail === true);
   check('testo: a text already in temporanei/ is read from there: the source is not asked again', out('Testo già preso?', 0).join() === 'Scarica testo' && out('Testo già preso?', 1).join() === 'Passo' &&
     into('Testo già preso?').sort().join() === ['Con precedente', 'Da sola'].join() && out('Testo ripreso').join() === 'Già completo?' && out('Già completo?', 0).join() === 'Confine' && out('Già completo?', 1).join() === 'Completo' && node('Cerca file').parameters.queryString.includes('folders.temporanei') &&
     node('File trovati').parameters.jsonOutput.includes('json.names.text)'));
@@ -591,7 +593,7 @@ check('the download keeps the run_limit the reading passes', runLimit({ run_limi
     out('Troppi tentativi?', 1).join() === ['Campi tentativo', 'Confine già fatto?'].join() && y('Campi tentativo') < y('Confine già fatto?') && out('Esito troppi').join() === 'Esito' && val('Esito troppi', 'to') === 'fallito');
   check('testo: the alert of a recording in error is written before its texts go and its row says so', into('Avviso testi?').join() === 'Esito' && before('Esito', 'Avviso testi?', 'Elenca suoi testi') && reach('Avviso testi?', 0).has('Salva avviso testi'));
   // What chooses what is deleted, asked or resumed, word for word: a change here is a change of rule.
-  const said = (nm) => { const q = node(nm).parameters; return q.queryString || q.jsonOutput || (q.conditions ? q.conditions.conditions.map((c) => c.leftValue).join(' | ') : null); };
+  const said = (nm) => { const q = (node(nm) || { parameters: {} }).parameters; return q.queryString || q.jsonOutput || (q.conditions ? q.conditions.conditions.map((c) => c.leftValue).join(' | ') : null); };
   const words = {
     'Elenca suoi testi': `={{ "'" + $('Inizio').first().json.folders.temporanei + "' in parents and trashed = false and name = '" + $json.names.text + "'" }}`,
     'Elenca temporanei': `={{ "'" + $('Inizio').first().json.folders.temporanei + "' in parents and trashed = false" }}`,
@@ -599,6 +601,7 @@ check('the download keeps the run_limit the reading passes', runLimit({ run_limi
     'Fonte ferma?': "={{ $json.step === 'stop' || $json.step === 'wait' }}", 'Fine corsa?': "={{ $json.step === 'stop' }}", 'Seduta aperta?': '={{ !!$json.sitting }}', 'Confine già fatto?': '={{ !!$json.files.sitting }}',
     'Testo già preso?': '={{ !!$json.files.text }}', 'Già completo?': "={{ $json.row.stato === 'testo_completo' }}", 'Troppi tentativi?': '={{ $json.over === true }}', 'Testo letto?': "={{ $json.step === 'text' }}",
     'Con precedente': "={{ JSON.stringify(Object.assign({}, $('File trovati').first().json, { start_state: $json.data.confine.stato_finale })) }}",
+    'Prepara ripresa': "={{ JSON.stringify(Object.assign({}, $('File trovati').first().json, { stage: 'resume', saved: $json.data || null })) }}",
     'Campi riga': "={{ JSON.stringify($('Cambio stato').first().json.fields) }}", 'Campi tentativo': '={{ JSON.stringify($json.fields) }}', 'Campi in corso': '={{ JSON.stringify($json.fields) }}', 'Campi attesa': '={{ JSON.stringify($json.fields) }}', 'Campi errore': '={{ JSON.stringify($json.fields) }}', 'In errore?': "={{ $json.stato === 'errore' }}",
     Fine: '={{ JSON.stringify({ done: $json.done || [], left: ($json.waiting || []).concat($json.left || []), stopped: $json.stopped || null, robots: $json.robots_log || [] }) }}',
   };
@@ -623,6 +626,109 @@ check('the download keeps the run_limit the reading passes', runLimit({ run_limi
   check('testo: the export carries no trial: no deadline and no chosen recording', val('Inizio', 'prova_fino') === '' && val('Inizio', 'only') === '={{ [] }}');
   const trig = T.nodes.filter((n) => /Trigger$/.test(n.type));
   check('testo: one schedule, after the list\'s', trig.length === 1 && trig[0].parameters.rule.interval[0].expression === '20 7-21/2 * * *');
+
+  // The nodes of the export in a row, from «Scelta» to the register, with an invented Drive, table and
+  // sources. `dies`: the node at which the run ends. The request is the 'answer' step of source-guard.js,
+  // which gives its answer without a network; the lease and the row of the host are left out.
+  const run = require(path.join(CODE, 'text-run.js'));
+  const play = (world, dies) => {
+    const ran = { Inizio: [{ workflow: 'staging_A_testo', execution_id: '1', started_at: new Date().toISOString(), folders: { registrazioni: 'R', originali: 'O', letture: 'L', temporanei: 'T' } }], Pulizia: [{ remove: [], others: 0 }] };
+    const $ = (nm) => ({ first: () => ({ json: ran[nm][0] }), all: () => ran[nm].map((json) => ({ json })) });
+    const say = (v, j) => (/^=\{\{/.test(v) ? new Function('$json', '$', '$binary', `return (${v.slice(3, -2)})`)(j, $, { data: { fileName: j.name } }) : v);
+    const kinds = {
+      code: (p, j, nm) => {
+        const x = JSON.parse(JSON.stringify(j));
+        if (nm === 'Guardia testo') { world.asked.push(x.kind); Object.assign(x, { stage: 'answer', url: x.request.url, expects: x.request.expects, answer: world.answers[x.kind] }); }
+        return [new Function('$input', '$json', 'require', p.jsCode)({ item: { json: x } }, x, require).json];
+      },
+      set: (p, j) => {
+        if (p.mode === 'raw') return [JSON.parse(say(p.jsonOutput, j))];
+        const o = !p.includeOtherFields ? {} : p.include === 'selected' ? Object.fromEntries(p.includeFields.split(',').filter((k) => k in j).map((k) => [k, j[k]])) : Object.assign({}, j);
+        for (const a of p.assignments.assignments) o[a.name] = say(a.value, j);
+        return [JSON.parse(JSON.stringify(o))];
+      },
+      if: (p, j) => { const c = p.conditions.conditions[0]; return [j, say(c.leftValue, j) === c.rightValue ? 0 : 1]; },
+      dataTable: (p, j) => [Object.assign(world.rows.find((r) => r.ref === say(p.filters.conditions[0].keyValue, j)), j)],
+      googleDrive: (p, j) => {
+        if (p.resource === 'fileFolder') {
+          const q = say(p.queryString, j);
+          const found = world.files.filter((f) => q.includes(`'${f.in}' in parents`) && q.includes(`name = '${f.name}'`));
+          return found.length ? found.map(({ id, name }) => ({ id, name })) : [{}];
+        }
+        const f = p.operation && world.files.find((x) => x.id === say(p.fileId.value, j));
+        if (p.operation === 'deleteFile') { world.files.splice(world.files.indexOf(f), 1); return [{ success: true }]; }
+        if (p.operation === 'download') return [{ text: f.text }];
+        const saved = { id: `file-${j.name}`, in: say(p.folderId.value, j), name: j.name, text: j.text };
+        world.files.push(saved);
+        return [{ id: saved.id, name: saved.name }];
+      },
+      convertToFile: (p, j) => [{ name: j.name, text: j.text }],
+      extractFromFile: (p, j) => [{ data: JSON.parse(j.text) }],
+      splitOut: (p, j) => j[p.fieldToSplitOut].map((v) => ({ [p.fieldToSplitOut]: v })),
+    };
+    const go = (nm, items) => {
+      if (nm === 'Rinnova presa' || nm === 'Esito host') return;
+      if (nm === dies) throw new Error('the run dies');
+      const n = node(nm);
+      const kind = n.type.split('.')[1];
+      let port = 0;
+      try {
+        ran[nm] = (n.executeOnce ? items.slice(0, 1) : items).flatMap((j) => { const r = kinds[kind](n.parameters, j, nm); if (kind !== 'if') return r; port = r[1]; return [r[0]]; });
+      } catch (e) {
+        if (n.onError !== 'continueRegularOutput') throw e;
+        ran[nm] = [{ error: e.message }];
+      }
+      if (ran[nm].length) (nm === 'Fine' ? ['Registro'] : out(nm, port).sort((a, b) => y(a) - y(b))).forEach((x) => go(x, ran[nm]));
+    };
+    const first = Object.assign({ stage: 'pick', started_at: ran.Inizio[0].started_at, host_states: world.hosts, robots_log: [], hosts_stopped: [], done: [], waiting: [], run: { workflow: 'staging_A_testo', execution_id: '1' } }, run.queue(world.rows, []));
+    try { go('Scelta', [JSON.parse(JSON.stringify(first))]); } catch (e) { if (e.message !== 'the run dies') throw e; return null; }
+    return JSON.parse(world.files.find((f) => f.in === 'L' && f.name.startsWith('testo_')).text);
+  };
+  const [JSON_HOST, VTT_HOST] = JSON.parse(/\{\{ (.*) \}\}/.exec(val('Inizio', 'hosts'))[1]);
+  const spoken = (at, phrase) => phrase.split(' ').map((Word, i) => ({ Word, StartTime: `00:00:${at + i}`, EndTime: `00:00:${at + i + 1}` }));
+  const speech = { statusCode: 200, headers: { 'content-type': 'application/json' }, body: { Alternatives: [{ Words: [...spoken(10, 'Dichiaro aperta la seduta.'), ...spoken(20, 'parole MARCA')] }] } };
+  const down = { statusCode: 503, headers: {}, body: '' };
+  const host = (errori_di_fila) => ({ fermo: '', fermo_fino: '', errori_di_fila, robots_giorno: require(path.join(CODE, 'source-guard.js')).romeDay(new Date().toISOString()), motivo: '' });
+  const world = (more) => Object.assign({ files: [], asked: [], answers: { speech, vtt: down }, hosts: { [JSON_HOST]: host(0), [VTT_HOST]: host(0) },
+    rows: [1, 2].map((n) => ({ ref: `romatv:00000000-0000-4000-8000-00000000000${n}`, tipo: 'registrazione', stato: 'nuova', trascrizione_piattaforma: true, tentativi: 0, parlato_url: `https://${JSON_HOST}/${n}.json`,
+      vtt_url: `https://${VTT_HOST}/${n}.vtt`, ora_riferimento_utc: `2026-11-1${n}T09:00:00Z`, durata_secondi: 60, organo: 'Consiglio inventato', municipality_code: 'V', parte_precedente: '', motivo: '', transcript_source: '' })) }, more || {});
+  const one = (more) => { const w = world(more); w.rows.length = 1; return w; };
+  const row = (w) => { const r = Object.assign({}, w.rows[0]); delete r.aggiornata_utc; return JSON.stringify(r); };
+  const whole = one();
+  const log = play(whole);
+  const heard = JSON.stringify([{ ref: whole.rows[0].ref, minuto: '01:00', motivo: 'la registrazione finisce a seduta aperta' }]);
+  const resumed = ['Esito seduta', 'Elenca suoi testi'].map((nm) => {
+    const w = one();
+    const dead = play(w, nm);
+    const left = w.files.map((f) => f.in).join();
+    w.asked = [];
+    return { w, log: play(w), ok: dead === null && left === 'T,O' };
+  });
+  check('T-A3-21 testo: a run that dies between the file of originali/ and the row: the next writes the same row and the same minutes to listen to, asks nothing and leaves no text', whole.rows[0].motivo === 'da ascoltare: 01:00' &&
+    JSON.stringify(log.da_ascoltare) === heard && resumed.every((x) => x.ok && row(x.w) === row(whole) && JSON.stringify(x.log.da_ascoltare) === heard && x.w.asked.length === 0 && x.w.files.map((f) => f.in).join() === 'O,L'),
+    JSON.stringify(resumed.map((x) => [x.w.rows[0], x.log.da_ascoltare])));
+  check('T-A3-15 testo: no word of the sitting is in the row or in the register of a resumption', resumed.every((x) => /MARCA/.test(x.w.files[0].text) && !/MARCA/.test(JSON.stringify([x.w.rows, x.log]))));
+  const broken = one();
+  play(broken, 'Esito seduta');
+  const sitting = broken.files.find((f) => f.in === 'O');
+  sitting.text = 'MARCA {';
+  const third = [1, 2, 3].map(() => {
+    broken.files = broken.files.filter((f) => f.in !== 'L');
+    return [play(broken).recordings.length, broken.rows[0].stato, broken.rows[0].tentativi, broken.files.filter((f) => /^AVVISO_A_/.test(f.name)).length];
+  });
+  check('T-A3-21 testo: a sitting that does not read stays in originali/, its attempts fail and say why, and after the third it is an error with its alert', JSON.stringify(third) === JSON.stringify([[1, 'testo_completo', 1, 0], [1, 'testo_completo', 2, 0], [1, 'errore', 3, 1]]) &&
+    broken.files.includes(sitting) && broken.rows[0].motivo.includes('non si legge: seduta__') && !/MARCA/.test(JSON.stringify(broken.rows)), JSON.stringify([third, broken.rows[0].motivo]));
+
+  // Five server errors in a row stop a host (source-guard.js): the last ends the run, as a block does.
+  const stops = (answers, errors) => {
+    const w = world({ answers, hosts: { [JSON_HOST]: host(errors[0]), [VTT_HOST]: host(errors[1]) } });
+    const l = play(w);
+    return JSON.stringify([w.asked, w.rows.map((r) => [r.stato, r.tentativi]), l.left.length, l.recordings.length, !!l.stopped, w.rows.map((r) => r.motivo).filter(Boolean)]);
+  };
+  const none = [['nuova', 0], ['nuova', 0]];
+  const got = [stops({ speech: down, vtt: speech }, [4, 0]), stops({ speech: { statusCode: 404, headers: {}, body: '' }, vtt: down }, [0, 4]), stops({ speech: down, vtt: down }, [0, 0])];
+  check('T-A2-07 testo: the server error that stops a host ends the run, asks no other source and takes no attempt; one that does not goes on', got[0] === JSON.stringify([['speech'], none, 2, 0, true, []]) &&
+    got[1] === JSON.stringify([['speech', 'vtt'], none, 2, 0, true, [run.VTT_ALONE]]) && JSON.parse(got[2])[0].join() === 'speech,vtt,speech,vtt' && JSON.parse(got[2])[3] === 2, got.join('\n       '));
 }
 
 // The canonical write of channel C (code-nodes/canonical-write.js; workflows/README.md, «The
