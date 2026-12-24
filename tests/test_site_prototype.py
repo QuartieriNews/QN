@@ -261,6 +261,19 @@ def test_dec_019_the_method_says_what_is_true_today():
         assert part in seen, part
 
 
+def test_dec_102_every_page_says_where_to_write():
+    six = "prati,centocelle,ostia,garbatella,monteverde,montesacro"
+    link = '<a href="mailto:info@quartierinews.it">info@quartierinews.it</a>'
+    with tempfile.TemporaryDirectory() as out:
+        build([], six, out)
+        for path in ["index.html"] + [os.path.join(z, "index.html") for z in six.split(",")]:
+            assert read(out, path).split("<footer>")[1].count(link) == 1, path
+        note = read(out, "index.html").split('id="metodo"')[1].split("</section>")[0]
+        assert note.count(link) == 1 and "chiedere di togliere una voce" in note, note
+        for said in (note.split("Per segnalare")[1].split("</p>")[0], b.REPORT):  # DEC-020: no time promised
+            assert not re.search(r"entro|subito|\bor[ae]\b|giorn|settiman|\d ?h\b", said), said
+
+
 def test_the_organiser_and_the_source_are_credited_dec_102():
     seen = text(page([ev("z1", "za", "V", organizer="Associazione inventata", url="https://www.facebook.com/events/1")]))
     assert "Organizza Associazione inventata · Fonte: Facebook" in seen, seen
@@ -506,7 +519,7 @@ def test_dec_018_addresses_noindex_and_nothing_loaded():
             assert '<meta name="robots" content="noindex,' in html, path
             assert not re.search(r"<(link|script|img|iframe)\b|@import", html), path
             assert all(u.startswith("data:") for u in re.findall(r"url\(([^)]+)\)", html)), path
-            for href in re.findall(r'href="([^"#]+)"', html):
+            for href in set(re.findall(r'href="([^"#]+)"', html)) - {"mailto:" + b.CONTACT}:
                 here = os.path.join(out, os.path.dirname(path), href)
                 assert href.startswith("https://example.org/") or os.path.isfile(here), (path, href)
 
@@ -519,7 +532,7 @@ def test_one_file_with_every_page_inside():
         found = re.findall(r'\bid="([^"]+)"', html)
         assert len(found) == len(set(found)) and {"home", "ostia", "prati", "ostia-eventi", "metodo"} <= set(found), found
         assert all(re.fullmatch(r"[a-z0-9-]+", i) for i in found), found
-        for href in re.findall(r'href="([^"]+)"', html):
+        for href in set(re.findall(r'href="([^"]+)"', html)) - {"mailto:" + b.CONTACT}:
             assert href[1:] in found if href.startswith("#") else href.startswith("https://"), href
         assert html.count('class="skip"') == 3 and 'class="skip" href="#ostia-contenuto"' in html
         assert html.startswith("<!DOCTYPE html>") and html.count("<h1") == 3 and html.count("Esempi inventati.") == 1
