@@ -576,20 +576,29 @@ PROVVISORIE: le conferma l'owner, e un merge del coordinatore non vale come conf
 - un fatto scartato solo per parole copiate si scrive una seconda volta: una richiesta in più per
   lettura, al primo modello, per tutti quelli che hanno posto fra gli otto. Il modello riceve
   titolo, sintesi e luoghi, non la seduta. Il fatto resta scartato se il testo nuovo copia ancora o
-  viola un'altra regola, se cambiano i numeri (in cifre o a parole) o i mesi, se c'è un «non» in più
-  o in meno, se compare una via o una piazza che prima non c'era, o se la chiamata fallisce.
+  viola un'altra regola, se cambiano i numeri o i mesi, se c'è un «non» in più o in meno, se compare
+  una via, una piazza o il numero romano di un Municipio che prima non c'era, o se la chiamata
+  fallisce. I numeri si confrontano per valore, in cifre o a parole: «2.500» e
+  «duemilacinquecento» sono lo stesso.
   Altrimenti perde la sua nota, il secondo modello lo giudica sulla seduta e va in `da_rivedere`.
   I fatti già tenuti non cambiano numero: quello scritto due volte va in coda e prende il primo mai
   usato in quella lettura (CONTRATTI, sezione 7 A, «Identità»), anche se nella seduta viene prima;
   la ripresa di una lettura salvata lascia i numeri che trova.
   **Il codice non vede il resto**: due numeri scambiati fra loro, una richiesta che diventa una
-  decisione, un ente al posto di un altro, un luogo tolto, una negazione detta senza «non»;
+  decisione, un ente al posto di un altro, un luogo tolto, una negazione detta senza «non»
+  («un voto», «nessun voto»), un ordinale o una parte («il terzo lotto», «la metà»), «il doppio» o
+  «il triplo», un'unità di misura, un numero romano che non è di un Municipio, o
+  che sta con «MUNICIPIO» in maiuscolo o «Mun.». Al contrario «quinto Municipio» che diventa
+  «Municipio V» si scarta, anche se è lo stesso;
+- verso i modelli parte mascherato tutto, non solo la trascrizione: organo, titoli, sintesi, luoghi,
+  atti e note, in tutte e tre le richieste (CONTRATTI, sezione 6);
 - `riscrittura` dice quanti fatti sono stati riscritti e quanti tenuti; `null` vuol dire che la
   richiesta non è partita, o che la corsa in cui è partita si è fermata prima di finire senza tenere
   niente. La richiesta parte solo se la prima risposta ha lasciato 3.000 token del suo tetto di
   12.000, quindi le risposte di una corsa non costano mai più dei due tetti di prima; l'entrata in
-  più è di circa 2.000 token (0,002 $). Aspetta al massimo 30 secondi: la corsa ne ha 300. Provata
-  una volta (4049): un fatto riscritto e tenuto;
+  più è di circa 2.000 token (0,002 $). Aspetta al massimo 30 secondi: la corsa ne ha 300. Nelle
+  corse vere le seconde scritture sono due (4049 e 4079), un fatto ciascuna, riscritto e tenuto: sono
+  di prima che i numeri si leggessero per valore;
 - di chi non ha un incarico pubblico i modelli non devono scrivere chi è, nemmeno senza nome:
   mestiere, parentela, storia, malattia, morte. Chi parla per un comitato, un'associazione o
   un'impresa tiene quel ruolo (DEC-105), una scelta PROVVISORIA. Di un'intitolazione scrivono il
@@ -815,8 +824,10 @@ T-A4-09 in `tests/test_workflow_exports.js`, con sedute e risposte inventate:
 - T-A4-05 e T-A4-06 l'esito della verifica e una risposta che non è una risposta.
 - T-A4-07 i costi, anche quando la quantità non si conosce o la chiamata è rifiutata.
 - T-A4-08, T-A4-11 e T-A4-12 i file di una corsa, la ripresa dopo una verifica fallita, quale seduta.
+- T-A4-13 che cosa parte per i modelli: niente contatti e case, in nessun campo.
 - T-A4-15 la seconda scrittura: quando si chiede, che cosa riceve, quando il fatto resta scartato,
-  e i numeri dei fatti che non cambiano.
+  i numeri dei fatti che non cambiano, e i numeri delle parole letti per valore, anche davanti
+  all'apostrofo.
 - T-A4-16 «all'unanimità» che la trascrizione non dice.
 - T-A4-09 il flusso esportato: le espressioni si eseguono su dati inventati.
 

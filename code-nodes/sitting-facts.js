@@ -108,29 +108,36 @@ const request = (model, name, schema, system, user) => ({ model: model.id, store
 /** An end mark inside a text would let it speak outside its frame. */
 const inside = (x) => String(x).replace(/<\/?(?:seduta|fatti)>/gi, ' ');
 const quoted = (sitting) => `<seduta>\n${inside(forModel(sitting.testo))}</seduta>`;
-const heading = (sitting) => `${sitting.organo || 'Seduta'}, Municipio ${sitting.municipality_code || 'non indicato'}, ${String(sitting.ora_riferimento_utc).slice(0, 10)}.`;
+/** What goes to a model next to the transcript, a line before it and the facts after it, is masked too,
+ *  every field and not only those a contact is expected in (CONTRATTI, section 6). */
+const plain = (x) => masked(String(x).replace(/\s+/g, ' '));
+const ours = (x) => inside(plain(x));
+const heading = (sitting) => `${ours(sitting.organo || 'Seduta')}, Municipio ${ours(sitting.municipality_code || 'non indicato')}, ${ours(String(sitting.ora_riferimento_utc).slice(0, 10))}.`;
+const framed = (facts) => `<fatti>\n${inside(JSON.stringify(facts, (key, x) => (isText(x) ? plain(x) : x)))}\n</fatti>`;
 
 const readRequest = (sitting) => request(READER, 'fatti', FACTS, READ, `${heading(sitting)}\n${quoted(sitting)}`);
 /** The second model gets the facts without the reader's quality, which is an opinion; the note it
  *  gets, because it goes in the file and must be true. */
 const checkRequest = (sitting, facts, acts) => request(CHECKER, 'giudizi', VERDICTS, CHECK,
-  `${heading(sitting)}\n${quoted(sitting)}\n<fatti>\n${inside(JSON.stringify({ fatti: facts.map((f) => ({ n: f.n, titolo: f.titolo, sintesi: f.sintesi, luoghi: f.luoghi, evidenza: f.evidenza, principale: f.principale, tipo: f.tipo, nota: f.nota })),
-    atti_esclusi: (acts || []).map((x) => ({ oggetto: x.oggetto, evidenza: x.evidenza })) }))}\n</fatti>`);
+  `${heading(sitting)}\n${quoted(sitting)}\n${framed({ fatti: facts.map((f) => ({ n: f.n, titolo: f.titolo, sintesi: f.sintesi, luoghi: f.luoghi, evidenza: f.evidenza, principale: f.principale, tipo: f.tipo, nota: f.nota })),
+    atti_esclusi: (acts || []).map((x) => ({ oggetto: x.oggetto, evidenza: x.evidenza })) })}`);
 
 /** The second writing of the facts of `value` at `copies`: our words alone, without the text they come
  *  from, because the second model reads them against it. Null when there is nothing to write again, or
  *  when what the first answer left is not enough or not known. */
 const rewriteRequest = (value, copies, usage) => (copies.length && usage && usage.completion_tokens + REWRITER.max <= READER.max ? request(REWRITER, 'riscritti', REWRITTEN, REWRITE,
-  `<fatti>\n${inside(JSON.stringify({ fatti: copies.map((n) => ({ n, titolo: value.fatti[n].titolo, sintesi: value.fatti[n].sintesi, luoghi: value.fatti[n].luoghi.map((l) => l.testo) })) }))}\n</fatti>`) : null);
+  framed({ fatti: copies.map((n) => ({ n, titolo: value.fatti[n].titolo, sintesi: value.fatti[n].sintesi, luoghi: value.fatti[n].luoghi.map((l) => l.testo) })) })) : null);
 /** What a second writing `b` of `a` changed, of the few things that words alone can tell: each is a set,
  *  because a sum may be said once or twice. WORKSTREAM_A says what this does not see. */
 function changed(a, b) {
   const [was, is] = [a, b].map((f) => fold(`${f.titolo} ${f.sintesi}`));
   const differ = (what) => [was, is].map((w) => [...new Set(w.filter((x) => what.test(x)))].sort().join()).reduce((x, y) => x !== y);
   const known = ` ${fold([a.titolo, a.sintesi].concat(a.luoghi.map((l) => l.testo)).join(' ')).join(' ')} `;
-  if (differ(/\d/) || differ(SPELLED)) return 'numeri diversi';
+  if (numbersIn(`${a.titolo}. ${a.sintesi}`).join() !== numbersIn(`${b.titolo}. ${b.sintesi}`).join()) return 'numeri diversi';
   if (differ(MONTH_NAME)) return 'mesi diversi';
   if (differ(/^non$/)) return 'un «non» in più o in meno';
+  const zones = (list_) => list_.flatMap((x) => x.match(A_MUNICIPIO) || []);
+  if (zones([b.titolo, b.sintesi]).some((x) => !zones([a.titolo, a.sintesi].concat(a.luoghi.map((l) => l.testo))).includes(x))) return 'un Municipio che prima non c’era';
   return [b.titolo, b.sintesi].some((s) => [...s.matchAll(A_STREET)].some((m) => !known.includes(` ${fold(m[0]).join(' ')} `))) ? 'una via che prima non c’era' : '';
 }
 /** The first answer with its second writings in it. One that is not there, is there twice or changes
@@ -231,12 +238,98 @@ const maskContacts = (() => {
 
 /* ----- end of contacts ------------------------------------------------------- */
 
-/** Numbers in letters, one word each; «un» and «uno» are articles, an ordinal may be «secondo l'assessore». */
-const UNIT = 'due|tre|quattro|cinque|sei|sette|otto|nove';
-const SPELLED = new RegExp(`^(?:zero|mille|milion[ei]|miliard[oi]|mezz[oa]|(?=.)(?:(?:${UNIT})?cento(?:uno)?)?(?:(?:vent|trent|quarant|cinquant|sessant|settant|ottant|novant)[ia]?(?:uno?|${UNIT})?|dieci|undici|dodici|tredici|quattordici|quindici|sedici|diciassette|diciotto|diciannove|${UNIT})?(?:mila)?)$`);
+/* ----- the numbers of our words ------- */
+
+const ONES = ['zero', 'uno', 'due', 'tre', 'quattro', 'cinque', 'sei', 'sette', 'otto', 'nove', 'dieci', 'undici', 'dodici', 'tredici', 'quattordici', 'quindici', 'sedici', 'diciassette', 'diciotto', 'diciannove'];
+const TENS = ['venti', 'trenta', 'quaranta', 'cinquanta', 'sessanta', 'settanta', 'ottanta', 'novanta'];
+const ROUND = new Map([['decina', 10], ['dozzina', 12], ['quindicina', 15], ['centinaio', 100], ['migliaio', 1000]]);
+const SCALE = new Map([['milione', 1e6], ['milioni', 1e6], ['mln', 1e6], ['miliardo', 1e9], ['miliardi', 1e9], ['mld', 1e9]]);
+/** An amount with no number of its own: it counts as itself. */
+const VAGUE = /^(?:decine|dozzine|centinaia|migliaia|mila|milion[ei]|miliard[oi]|mln|mld)$/;
+/** The value of a number written as one folded word, below a million, or null. It is read by its parts,
+ *  because a list would leave some out; a vowel may fall («centottanta», «ventuno») or not. */
+function valueOf(word) {
+  if (ONES.includes(word)) return ONES.indexOf(word);
+  if (word === 'un' || word === 'una') return 1;
+  if (ROUND.has(word)) return ROUND.get(word);
+  const below = (limit, ...ways) => { const v = ways.map((w) => (w ? valueOf(w) : null)).find((x) => x !== null); return v !== undefined && v < limit ? v : null; };
+  const sum = (v, rest) => (rest === null ? null : v + rest);
+  const thousands = /^(?:mille|(.+)mila)(.*)$/.exec(word);
+  if (thousands) {
+    const many = thousands[1] ? below(1000, thousands[1]) : 1;
+    return many === null ? null : sum(many * 1000, thousands[2] ? below(1000, thousands[2]) : 0);
+  }
+  const hundreds = /^(due|tre|quattro|cinque|sei|sette|otto|nove)?cent(o?)(.*)$/.exec(word);
+  if (hundreds) {
+    const [, many, o, rest] = hundreds;
+    return sum((many ? ONES.indexOf(many) : 1) * 100, o && !rest ? 0 : below(100, rest, o + rest));
+  }
+  const i = TENS.findIndex((t) => word.startsWith(t.slice(0, -1)));
+  if (i < 0) return null;
+  const rest = word.slice(TENS[i].length - 1);
+  return rest === TENS[i].slice(-1) || rest === 'ina' ? 20 + i * 10 : sum(20 + i * 10, below(10, rest, rest.slice(1)));
+}
+const PIECES = /(?<![\p{L}\p{N}])(\d{1,3}(?:[. \u00a0\u2009\u202f]\d{3})+|\d+)(?:,(\d+))?(?![\p{L}\p{N}])|[\p{L}\p{N}]+|[^\s\p{L}\p{N}]/gu;
+/** The numbers a text says, by their value, each once and sorted: 2.500 and «duemilacinquecento» are one,
+ *  300.000 and 300.000.000 are two. «un», «uno» and «una» are articles, except before a million; ordinals
+ *  and parts («il terzo», «un quarto») are not read. What is not surely one number stays in its pieces: the
+ *  same number may then look changed, and the fact stays out, which is the safe side. */
+function numbersIn(text) {
+  const folded = String(text).normalize('NFD').replace(/\p{M}+/gu, '').toLowerCase().replace(/[ªº°]/g, ' ').replace(/[’‘ʼ´`]/g, '\'')
+    .replace(/(?<=[\p{L}\p{N}])(?=(?:milion[ei]|miliard[oi])(?!\p{L}))|(?<=\d)(?=(?:mila|mln|mld)(?!\p{L}))/gu, ' ');
+  const t = [...folded.matchAll(PIECES)].map(([w, digits, decimals], i, all) => {
+    const whole = digits && digits.replace(/\D/g, '');
+    // «05» is the name of a line, or minutes, not five; a long code has more figures than a number keeps
+    const name = /^0\d|\d{16}/.test(whole);
+    if (digits) return { w, digits: true, value: name ? null : Number(`${whole}.${decimals || 0}`), as: name ? whole : '' };
+    // «vent'anni», «ventiquattr'ore»: the vowel fell before the apostrophe
+    const cut = (all[i + 1] || '')[0] === '\'';
+    const value = [w].concat(cut ? ['a', 'e', 'i', 'o'].map((v) => w + v) : []).map(valueOf).find((x) => x !== null);
+    return { w, value: value === undefined || /^un[oa]?$/.test(w) ? null : value, as: /\d/.test(w) || VAGUE.test(w) ? w : '' };
+  });
+  const at = (i) => (t[i] ? t[i].w : '');
+  const half = (i) => /^mezz[oa]?$/.test(at(i));
+  /** The number that begins at `i`, below a million, and where it ends; «due mila cinquecento» is one. */
+  const small = (i) => {
+    if (!t[i] || t[i].value === null) return null;
+    const mila = at(i + 1) === 'mila';
+    const [v, next] = mila ? [t[i].value * 1000, i + 2] : [t[i].value, i + 1];
+    const more = t[next];
+    const room = v % 1000 ? 100 : 1000;
+    const joined = v && v % 100 === 0 && (mila || !t[i].digits) && more && !more.digits && more.value !== null && more.value < room && at(next + 1) !== 'mila';
+    return joined ? [v + more.value, next + 1] : [v, next];
+  };
+  const found = new Set();
+  for (let i = 0; i < t.length;) {
+    const first = /^un[oa]?$/.test(at(i)) && SCALE.has(at(i + 1)) ? [1, i + 1] : half(i) ? [0.5, i + 1] : small(i);
+    if (!first) { if (t[i].as) found.add(t[i].as); else if (/^(?:%|percento)$/.test(at(i))) found.add('%'); i += 1; continue; }
+    let [v, next] = first;
+    let scale = SCALE.get(at(next)) || 1;
+    if (scale > 1) { v *= scale; next += 1; }
+    // «due milioni e trecentomila», «2 milioni 300 mila», «un miliardo e 200 milioni»
+    while (scale > 1) {
+      const more = small(at(next) === 'e' ? next + 1 : next);
+      const by = more ? SCALE.get(at(more[1])) || 1 : 0;
+      if (!more || more[0] * by < 1000 || more[0] * by >= scale) break;
+      v += more[0] * by;
+      next = more[1] + (by > 1 ? 1 : 0);
+      scale = by;
+    }
+    if (at(next) === 'e' && half(next + 1)) { v += scale / 2; next += 2; }
+    // «30 per cento» is 30%; a «cento» of its own is a number
+    if (at(next) === 'per' && at(next + 1) === 'cento') { found.add('%'); next += 2; }
+    found.add(String(Number(v.toPrecision(15))));
+    i = next;
+  }
+  return [...found].sort();
+}
 const MONTH_NAME = /^(?:gennaio|febbraio|marzo|aprile|maggio|giugno|luglio|agosto|settembre|ottobre|novembre|dicembre)$/;
 /** A street or a square with its name; what begins with a small letter is not one («in via definitiva»). */
 const A_STREET = new RegExp(`(?<!\\p{L})(?:${STREET})(?: (?:d(?:i|el|ello|ella|ei|egli|elle)|dell['’]))?(?: ?(?:\\p{Lu}\\.|\\p{Lu}[\\p{L}'’]*))+`, 'gu');
+
+/** The Roman number of a Municipio, before the word or after it, and each one of a list; the «I» of
+ *  «I Municipi» is an article. */
+const A_MUNICIPIO = /(?<=[Mm]unicipi[oi]? (?:Roma )?(?:[IVX]+(?:,| ed?|, ed?) )*)[IVX]+(?!\p{L})|(?<!\p{L})(?!I [Mm]unicipi(?!o))[IVX]+(?=(?:(?:,| ed?|, ed?) [IVX]+)* [Mm]unicipi)/gu;
 
 /** Where somebody lives: the number of a house after its street, in digits; the stairs and the flat, also
  *  in words. A quantity, a sum and a date after a street are not. */
@@ -442,7 +535,7 @@ function readable(sitting, ref) {
 /* ----- context switch: module under plain Node, adapter inside n8n ------- */
 
 if (typeof $input === 'undefined') {
-  module.exports = { READER, REWRITER, CHECKER, MAX_FACTS, TRIES, DRAFT, SCHEMA, BOUNDARY_RULES, maskContacts, forModel, readRequest, checkRequest, answerOf, factsOf, verdicts, costsOf, pick };
+  module.exports = { READER, REWRITER, CHECKER, MAX_FACTS, TRIES, DRAFT, SCHEMA, BOUNDARY_RULES, maskContacts, forModel, numbersIn, readRequest, checkRequest, answerOf, factsOf, verdicts, costsOf, pick };
   return;
 }
 
