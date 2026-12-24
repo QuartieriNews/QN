@@ -278,7 +278,9 @@ function withoutNames(request, item) {
     const whole = [w.join(`${S}{0,4}`), `(?<=#)[\\p{L}\\p{N}]*${w.join('')}[\\p{L}\\p{N}]*`];
     const [first, last] = [own[0], own[own.length - 1]];
     const person = PERSON.test(name.trim().split(/\s+/).filter((x) => !PARTICLE.test(x.toLowerCase()) || !/\p{L}/u.test(x)).join(' '));
-    const next = `(?:(?:${w.filter((x) => PARTICLE.test(x)).join('|') || '(?!)'})${S}{0,4})*(?:${own.join('|')})`;
+    const one = (list) => [...new Set(list)].join('|') || '(?!)';
+    // Each word once, and three particles in a row at most: with two ways to read each «de» of a long text the search does not end.
+    const next = `(?:(?:${one(w.filter((x) => PARTICLE.test(x)))})${S}{0,4}){0,3}(?:${one(own)})`;
     return whole.concat(person ? `(${next}(?:${S}{1,4}${next})+)` : [], `${last}${S}{0,4}${first}`, `${first}(?:${S}{1,4}[\\p{L}\\p{N}]{1,20})?${S}{1,4}${last}`);
   });
   if (!any.length) return request;

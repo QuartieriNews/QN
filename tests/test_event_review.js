@@ -195,6 +195,8 @@ console.log('AGENTS.md, personal data — the name of a private organiser, howev
   short('Nome Seconda De Inventati', ['Seconda De Inventati', 'Seconda Deinventati', 'Nome De Inventati', 'De Inventati Seconda', 'De Inventati Nome Seconda', 'Seconda Inventati', 'Inventati Seconda', 'Inventati Nome', 'SECONDA DE INVENTATI', 'Nome Seconda']);
   for (const n of ["D'Inventati", 'D’Inventati', 'Van Inventati', 'Lo Inventati', 'Di San Inventati', 'Degli Inventati', "Dall'Inventati", 'de Inventati']) short(`Nome Seconda ${n}`, [`Seconda ${n}`, `${n} Seconda`, `Nome ${n}`, 'Seconda Inventati']);
   short('De Inventati Nome Seconda', ['Seconda De Inventati', 'De Inventati Nome', 'Nome Inventati']);
+  const quick = (name, n) => { const from = Date.now(); text(name, `${'de '.repeat(n)}sera.`); return Date.now() - from < 2000; };
+  check('a surname with a particle twice, or with two ways to read one, does not stop the run on a text full of them', ['Nome De Inventati De Ultimi', 'Nome D E De Inventati'].map((name) => quick(name, 25) && quick(name, 3900)), [true, true]);
   short('Nome De Inventati Ultimi', ['Nome De Inventati', 'De Inventati Nome', 'Nome De Inventati Ultimi']);
   short('Nome Seconda Terza Inventati', ['Seconda Inventati', 'Inventati Seconda', 'Terza Seconda', 'Nome Terza Inventati']);
   gone('Nome Seconda De Inventati', 'La sera De Inventati in via Seconda, De Inventati.', 'La sera De Inventati in via Seconda, De Inventati.', { location: { name: 'Sala', address: 'Via Seconda De’ Inventati 3', city: 'Roma' } });
