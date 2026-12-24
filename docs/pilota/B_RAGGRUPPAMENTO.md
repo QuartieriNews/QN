@@ -5,7 +5,7 @@ la 1, la 2 e la 3, il 18 la 4 e la 5 (sezione 10; DEC-039, DEC-040, DEC-043);
 B-R1 (`code-nodes/news-group.js`, sezione 9), unita con le PR #61, #63 e #66, porta i passi 1, 3 e 5.
 Le regole stanno altrove e qui si rimanda: elemento, identità, capofila e pubblicabilità in
 `docs/pilota/CONTRATTI.md`, sezione 7, «B · Notizie»; le regole della cronaca in DEC-034 (R-C01,
-R-C02, R-C04, R-C06, R-C08) e DEC-108; la fase 3, P-03 e P-09 in
+R-C02, R-C04, R-C06, R-C08) e DEC-108, con la soglia della stampa di DEC-046; la fase 3, P-03 e P-09 in
 `docs/sources/CRONACA_PROCESSO_2026-10.md`. Se una regola cambia, cambia là. Gli esempi sono
 inventati; i numeri sono conteggi dello staging, senza testi (CONTRATTI, sezione 3).
 
@@ -17,8 +17,9 @@ aggiornamenti (P-09). Il risultato va a `code-nodes/news-fact.js`, che ne ricava
 capofila e attribuzioni. Non fa geografia, filtro né scrittura (fasi 4–7), e non scrive elementi
 né righe della coda.
 
-I due errori non pesano uguale. Due fatti diversi fusi in uno possono contare come due editori,
-diventare pubblicabili (DEC-108) e attribuire il fatto a una testata che non ne ha scritto. Un
+I due errori non pesano uguale. Due fatti diversi fusi in uno sommano i loro editori: possono
+diventare pubblicabili (DEC-108; la soglia è in DEC-046, punto 1) e attribuire il fatto a una testata
+che non ne ha scritto. Un
 fatto diviso in due dà due articoli sullo stesso fatto. Il primo è il peggiore: una fusione è
 automatica solo con le prove, il resto va in dubbio.
 
@@ -368,7 +369,8 @@ Spesa massima dichiarata: 1 €; la replica si ferma se la supera. L'esito che l
 che cosa succede alla regola dopo, sono in DEC-039, punto 2, e in DEC-043.
 
 Che cosa mostrerà comunque: pochi fatti di stampa arrivano a due editori, perché a giugno la seconda
-fonte era quasi sempre una testata chiusa (`CRONACA_PROCESSO_2026-10.md`, sezione 4.6).
+fonte era quasi sempre una testata chiusa (`CRONACA_PROCESSO_2026-10.md`, sezione 4.6). Dal 23 novembre
+la soglia è più alta (DEC-046, punto 1), e con le fonti di oggi nessun fatto di sola stampa la raggiunge.
 
 ## 9. Ordine di costruzione
 

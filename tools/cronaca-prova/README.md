@@ -22,6 +22,8 @@ conteggi (`runs/`).
 
 ### Il mese con la regola delle due fonti (DEC-108, MVP)
 
+La tabella del passo 12 applica la regola di prima di DEC-046, due editori diversi: la soglia di oggi la applica `code-nodes/news-fact.js`.
+
 | Passo | Comando | Che cosa fa | Limiti voluti |
 |---|---|---|---|
 | 8 Fonti ufficiali | `fonti_ufficiali.py DIR [AAAA-MM] [C1…C6]` | elenchi del mese di Questura, Carabinieri, Procura, Vigili del Fuoco, Polizia Locale, Guardia di Finanza; scarica ogni comunicato e controlla che sia il comunicato | una richiesta ogni 4 s alla Questura e ogni 2 s agli altri; riconosce le pagine di blocco servite con 200; si ferma dopo cinque rifiuti di fila; nessun cambio di indirizzo |
