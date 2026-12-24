@@ -60,7 +60,8 @@ function prepared(events, run = RUN) {
 const asked = (item, now = NOW) => (item.verification && item.verification.passed === true && !item.verification.of
   ? Object.assign(item, { verification: Object.assign({ checks: {}, of: verifiedRecord(Object.assign({}, item, { review: { title: (item.article || {}).title } }), now) }, item.verification) }) : item);
 const canonical = (over, extra, run = RUN, previous, zones) => c.canonicalEvent(asked(Object.assign(prepared([raw(over)], run).items[0], READY, { previous }, extra)), run, NOW, previous, zones);
-const doc = (...a) => canonical(...a).doc;
+const made = []; // every file this suite makes, for the last check
+const doc = (...a) => { const { doc: d } = canonical(...a); made.push(d); return d; };
 /** What the site does with each file: the real gate, on the files as they are saved. */
 const GATE = 'import json,sys; sys.path.insert(0,"tools/site"); import project_events as p; b=p.blocking_codes(); print(json.dumps([p.publishable(d,b) for d in json.load(sys.stdin)]))';
 const published = (...docs) => JSON.parse(execFileSync('python3', ['-c', GATE], { cwd: path.join(__dirname, '..'), input: JSON.stringify(docs), encoding: 'utf8' }));
@@ -235,6 +236,9 @@ console.log('What did not arrive stops the publication, with one code in the ord
     doc({}, { article: {} }), doc({}, { quality: { reject_reason: 'codice_inventato' } })];
   check('DEC-042: no way to be published without the second verification, a known class, a title and known codes', published(...open), open.map(() => false));
   check('and each says why with a code that blocks', open.map((d) => c.BLOCKING.has(d.quality.reject_reason)), open.map(() => true));
+  check('DEC-053: a code nobody foresaw keeps its name, for the person who looks', [open[2], open[8]].map((d) => d.quality.review_flags), [['date_mismatch', 'second_verification_missing'], ['codice_inventato']]);
+  check('from the geography too, and a code of the gazetteer is not said twice', [doc({}, { geo: { reject_reason: 'zona_inventata' } }), doc({}, { geo: { reject_reason: 'outside_rome' } }), doc({}, { quality: { reject_reason: 'duplicate_suspected' } })].map((d) => [d.quality.reject_reason, d.quality.review_flags]),
+    [['editorial_uncertain', ['zona_inventata']], ['outside_rome', []], ['duplicate_suspected', []]]);
   check('a verification that passed is published, with no image or a suspected copy too', published(doc(), doc({ imageUrl: null }), doc({}, { quality: { reject_reason: 'duplicate_suspected' } })), [true, true, true]);
   check('a pass that carries a code is not a pass', code({}, { verification: { passed: true, reject_reason: 'ai_disagreement' } }), 'ai_disagreement');
   check('the flags and the checks of the verification stay on the file', [doc({}, { verification: { passed: false, flags: ['second_verification_date'] } }).quality.review_flags, doc().pilot.verifica.stato, open[0].pilot.verifica],
@@ -298,6 +302,7 @@ console.log('T31 — cancelled at source: the file it has is marked, and nothing
   const first = Object.assign(doc(), { workflow: { generated_at: '2026-08-01T00:00:00Z', updated_at: '2026-08-01T00:00:00Z' } });
   const off = doc({ isCanceled: true }, { article: undefined, editorial: undefined, verification: undefined, geography: undefined }, at('2026-09-01T07:00:00Z'), first);
   check('lifecycle and review', [off.lifecycle.status, off.lifecycle.cancelled_at_source, off.quality.requires_review, ...published(off)], ['cancelled_at_source', true, true, false]);
+  check('DEC-053: the review says its reason, once, beside the ones it had', [off, doc({ isCanceled: true }, {}, LATER, off), doc({ isCanceled: true }, {}, LATER, doc({}, { article: {} }))].map((d) => d.quality.review_flags), [['cancelled_at_source'], ['cancelled_at_source'], ['title_missing', 'cancelled_at_source']]);
   check('title, zone, class and verification stay', [off.article, off.geography, off.editorial, off.pilot], [first.article, first.geography, first.editorial, first.pilot]);
   check('and it says when', [off.source.last_seen_at, off.source.retrieved_at, off.workflow], ['2026-09-01T07:00:00.000Z', first.source.retrieved_at, { generated_at: '2026-08-01T00:00:00Z', updated_at: NOW }]);
   check('without a file none is written', canonical({ isCanceled: true }), null);
@@ -314,6 +319,8 @@ console.log('T31 — cancelled at source: the file it has is marked, and nothing
   check('T31d: archived or ended, a date to come brings it back, for a person to look at', ['archived', 'ended'].map((x) => state(doc({}, {}, RUN, was(x)))), [['active', true, ['reactivated']], ['active', true, ['reactivated']]]);
   const off2 = ['removed', 'cancelled_or_removed', 'tolto_su_richiesta', undefined].map((x) => doc({ name: 'Altro nome' }, {}, RUN, was(x)));
   check('DEC-102: off for any other reason, it stays off and as it is, for a person to look at', [off2.map((d) => state(d).slice(0, 2)), ...published(...off2)], [[['removed', true], ['cancelled_or_removed', true], ['tolto_su_richiesta', true], [undefined, true]], false, false, false, false]);
+  const bare = doc({}, {}, RUN, Object.assign(was('removed'), { quality: undefined }));
+  check('DEC-053: and the file says why, one without a `quality` too', [...off2, bare].map((d) => d.quality.review_flags), Array(5).fill(['still_at_source']));
   check('and nothing of what the source says now enters it', [off2[0].pilot, off2[0].article, off2[0].lifecycle], [first.pilot, first.article, was('removed').lifecycle]);
   check('it costs no model call', c.claim(Object.assign({}, prepared([raw({ isCanceled: true })]).items[0], { previous: was('removed') }), NOW).action, 'inactive');
 }
@@ -700,6 +707,9 @@ console.log('n8n adapter branch — exact committed file, stubbed $input');
   throws('source takes one item', () => node([1, 2].map(() => ({ stage: 'source', events: [raw()], run: RUN }))), /one item/);
   throws('any other stage stops', () => node([{ stage: 'altro' }]), /stage/);
 }
+
+console.log('DEC-053 — a review says its reason');
+check('of all the files made here, none asks for a person without a code', [made.length > 250, made.filter((d) => d.quality.requires_review && !d.quality.reject_reason && !(d.quality.review_flags || []).length).length], [true, 0]);
 
 console.log('');
 console.log(failures === 0 ? `ALL PASS (${checks} checks)` : `${failures} of ${checks} checks FAILED`);

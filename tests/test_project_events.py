@@ -150,17 +150,38 @@ def test_dec_042_a_merged_event_is_checked_only_if_the_lead_and_every_copy_that_
         assert p.project(doc(pilot={"verifica": {"stato": "verificato"}, **pilot}))["stato"] == no, pilot
 
 
-def test_dec_015_only_a_code_that_does_not_block_leaves_an_event_out_of_the_queue():
-    assert FLAGGING and not FLAGGING & BLOCKING
-    code = sorted(FLAGGING)[0]
+def test_dec_053_only_a_missing_image_or_a_suspected_copy_leaves_an_event_out_of_the_queue():
+    assert p.SHOWN_IN_REVIEW == {"no_image", "duplicate_suspected"} and p.SHOWN_IN_REVIEW <= FLAGGING and not FLAGGING & BLOCKING
+    code = "no_image"
     cases = [(False, None, [], True), (True, None, [], False), (None, None, [], False), (1, code, [], False), (True, "unknown_code", [], False),
-             (False, "unknown_code", [], False), (True, code, ["geo_conflict"], False), (True, code, None, False)] + [(True, c, [], True) for c in FLAGGING]
+             (False, "unknown_code", [], False), (True, code, ["geo_conflict"], False), (True, code, None, False)] + [(True, c, [], True) for c in p.SHOWN_IN_REVIEW]
     for asked, reason, flags, free in cases:
         d = doc(quality={"requires_review": asked, "reject_reason": reason, "review_flags": flags})
         out, _ = p.build([d, doc(content_id="b", **{**{f"quality__{k}": v for k, v in d["quality"].items()}, "pilot": {"review_pending": True}})],
                          "2026-10-13", BLOCKING, FLAGGING)
         assert {e["id"]: e["pubblicabile"] for e in out["events"]} == {d["content_id"]: free, "b": free and asked}, (asked, reason, flags)
     assert not p.project(doc(quality={"requires_review": False, "reject_reason": None, "review_flags": []}, pilot={"geo_recompute": True}))["pubblicabile"]
+    assert not p.project(doc(quality={"requires_review": True, "reject_reason": code, "review_flags": []}), None, FLAGGING - {code})["pubblicabile"], "a code the gazetteer no longer has"
+
+
+def test_dec_053_a_reason_nobody_foresaw_waits_also_when_the_gazetteer_does_not_let_it_block():
+    import json, tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        fake, out, folder = (os.path.join(tmp, name) for name in ("gazetteer.json", "out.json", "canonical"))
+        gazetteer = json.load(open(p.GAZETTEER, encoding="utf-8"))
+        gazetteer["reject_reasons"].append({"code": "invented_code", "blocks_publication": False})
+        json.dump(gazetteer, open(fake, "w", encoding="utf-8"))
+        os.mkdir(folder)
+        for i, (reason, flags) in enumerate([("no_image", []), ("invented_code", []), ("no_image", ["invented_code"]), (None, ["invented_code"])]):
+            d = doc(content_id=str(i), quality={"requires_review": True, "reject_reason": reason, "review_flags": flags})
+            json.dump(d, open(os.path.join(folder, f"{i}.json"), "w", encoding="utf-8"))
+        r = _run(folder, out, "--gazetteer", fake)
+        assert r.returncode == 0, r.stderr
+        assert [e["pubblicabile"] for e in json.load(open(out, encoding="utf-8"))["events"]] == [True, False, False, False]
+        gazetteer["reject_reasons"] = [dict(x, blocks_publication=True) for x in gazetteer["reject_reasons"]]
+        json.dump(gazetteer, open(fake, "w", encoding="utf-8"))
+        assert _run(folder, out, "--gazetteer", fake).returncode == 0
+        assert [(e["id"], e["pubblicabile"]) for e in json.load(open(out, encoding="utf-8"))["events"]] == [("3", False)], "the gazetteer may stop one of the two"
 
 
 def test_dec_025_rule_4_two_events_in_doubt_both_appear_in_the_queue_or_not():
@@ -304,10 +325,10 @@ def test_T37_an_expired_series_does_not_stop_the_folder():
         assert [e["id"] for e in json.load(open(out))["events"]] == ["qn:roma:evt:facebook:111"], open(out).read()
 
 
-def _run(folder, out):
+def _run(folder, out, *more):
     import subprocess
     tool = os.path.join(os.path.dirname(__file__), "..", "tools", "site", "project_events.py")
-    return subprocess.run([sys.executable, tool, "--canonical", folder, "--reference-date", "2026-10-13", "--out", out],
+    return subprocess.run([sys.executable, tool, "--canonical", folder, "--reference-date", "2026-10-13", "--out", out, *more],
                           capture_output=True, text=True)
 
 

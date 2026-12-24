@@ -358,10 +358,15 @@ function checkOneScheda(s, record) {
   const unread = ['nel_comune', 'fatto_minore'].find((k) => known(k) !== null && typeof s[k] !== 'boolean');
   if (unread) return unread;
   const unwritten = new Set(record.luoghi_non_letti || []);
-  const places = luoghi.map((l) => {
+  const all = luoghi.map((l) => {
     const place = { testo: l.livello === 'via' ? l.testo.trim().replace(CIVICO, '$1') : l.testo.trim(), livello: l.livello };
     return unwritten.has(normKey(place.testo)) ? Object.assign(place, { non_letto: true }) : place;
   });
+  // The name of an office is kept aside, where no step looks for the place of the fact.
+  const ofOffice = (l) => l.livello !== 'altro' && (record.luoghi_di_ufficio || []).includes(normKey(l.testo));
+  const [places, aside] = [all.filter((l) => !ofOffice(l)), all.filter(ofOffice).map((l) => l.testo)];
+  const daRivedere = sintesiDaRivedere(s.sintesi, all, cronaca && s.fa_nomi)
+    .concat(aside.some((t) => ` ${normKey(s.sintesi)} `.includes(` ${nameKey(t)} `)) ? ['luogo_di_ufficio'] : []);
   return {
     ambito: s.ambito,
     tipo: cronaca ? s.tipo : null,
@@ -369,6 +374,7 @@ function checkOneScheda(s, record) {
     data_fatto: misread ? null : df,
     ...(misread ? { data_letta: df } : {}),
     luoghi: places,
+    ...(aside.length ? { luoghi_di_ufficio: aside } : {}),
     nel_comune: known('nel_comune'),
     dettagli: cronaca ? checked.slice(0, MAX_DETTAGLI) : [],
     case_status: known('case_status'),
@@ -379,7 +385,7 @@ function checkOneScheda(s, record) {
     fa_nomi: s.fa_nomi,
     aggiornamento: agg,
     sintesi: s.sintesi.trim(),
-    sintesi_da_rivedere: sintesiDaRivedere(s.sintesi, places, cronaca && s.fa_nomi),
+    sintesi_da_rivedere: daRivedere,
   };
 }
 
@@ -405,6 +411,102 @@ function checkSchede(risposta, record) {
 function unreadPlaces(schede, letto) {
   const said = ` ${normKey([letto.titolo, ...(letto.sezioni || []), letto.testo].filter(Boolean).join(' | '))} `;
   return [...new Set(schede.flatMap((s) => s.luoghi.map((l) => normKey(l.testo))))].filter((k) => !said.includes(` ${k} `));
+}
+
+/* The words that make the name of an office of police, Carabinieri, Polizia locale, Guardia di finanza or
+ * Vigili del fuoco (section 3, «luoghi»): who they are, the offices that are only theirs, the units that
+ * others have too, and what may stand between them and the place. A builder's lists, PROVISIONAL
+ * (DEC-049, point 5). */
+const some = (list) => new Set(list.split(' '));
+const CORPI = some('carabinieri carabiniere cc militari polizia poliziotti agenti vigili finanza finanzieri gialle');
+const UFFICI = some('commissariato questura tenenza caserma distaccamento commissariati tenenze caserme distaccamenti');
+const REPARTI = some('stazione compagnia distretto gruppo nucleo comando reparto sezione squadra presidio posto stazioni compagnie distretti gruppi nuclei comandi reparti sezioni squadre presidi posti');
+const PIU_DI_UNO = /^(?:commissariati|tenenze|caserme|distaccamenti|stazioni|compagnie|distretti|gruppi|nuclei|comandi|reparti|sezioni|squadre|presidi|posti)$/;
+const PERSONALE = some('uomini donne investigatori comandante pattuglia pattuglie equipaggio equipaggi');
+const DI = some('di d del dell dello della dei degli delle de');
+const OSPEDALE = some('ospedale policlinico');
+const DEL_NOME = some('roma capitale stato locale locali fuoco urbani arma provinciale territoriale operativo operativa radiomobile mobile investigativo ospedale policlinico p s ps');
+const NUMERO = /^(?:[IVX]+|\d{1,2})[ºª]?$/;
+/** What may stand between «davanti al» and an office, besides its number. */
+const QUALE = /^(?:(?:prim|second|terz|quart|quint|sest|settim|ottav|non|decim|\p{L}+esim|nuov|vicin)[oa]|locale)$/u;
+/** The railway police works in the stations: what follows its name is where it was. */
+const FERROVIARIA = /^(?:polfer|ferroviari[ae])$/;
+/** The words before an office that say the fact was there, in front of it or against it. */
+const SUL_POSTO = /(?:^| )(?:(?:davanti a|di fronte a|nei pressi d)[a-z]*(?: una?)?|contro(?: (?:il|la|l|una?))?)$/;
+/** A word with a capital, or a short name in capitals («EUR»): part of a name, unless it only begins a sentence. */
+const NOME = /^(?!(?:Ad?|Alla?|All|In|Nel|Nella|Nell|Il|La|Lo|L|Gli|Le|Una?|Con|Per|Da|Dai|Dal|Dalla|Su|Sul|Sulla|Tra|Fra)$)\p{Lu}(?:\p{Ll}|\p{Lu}{0,2}$)/u;
+/** The words said before a name, «Roma Garbatella» or «quartiere Garbatella», that a text may leave out. */
+const DAVANTI = /^(?:(?:roma|zona|quartiere) )+(?!(?:nord|sud|est|ovest|centro|capitale)\b)/;
+const nameKey = (v) => normKey(v).replace(DAVANTI, '');
+
+const isUnit = (w) => Boolean(w) && (UFFICI.has(w.k) || REPARTI.has(w.k));
+/** Whether the word `b` only says which office it is: «III» or «terzo» in «davanti al III Distretto»,
+ *  «locale» in «davanti alla locale stazione», «X» in «Distretto X». */
+function saysWhich(words, b) {
+  const [prev, w, next] = [words[b - 1], words[b], words[b + 1]];
+  const joined = (x) => /^[\s°]*$/.test(x.dopo);
+  if (!w || !joined(w)) return false;
+  const number = NUMERO.test(w.detto);
+  return (isUnit(next) && (number || QUALE.test(w.k))) || (number && isUnit(prev) && joined(prev));
+}
+
+/** Whether the fact was at the office whose name holds the word `j` («davanti al commissariato X»):
+ *  the name begins with the office, not with its people («contro gli agenti del commissariato X»),
+ *  and one of the words of SUL_POSTO comes before it, or before what says which office it is. */
+function wasThere(words, j) {
+  const ofName = ({ k }) => [DI, UFFICI, REPARTI, DEL_NOME].some((set) => set.has(k)) || k === 'guardia' || k === 'fiamme';
+  let from = j;
+  for (let b = j - 1; b >= 0 && (ofName(words[b]) || saysWhich(words, b)); b -= 1) if (!DI.has(words[b].k) && !saysWhich(words, b)) from = b;
+  if (!isUnit(words[from])) return false;
+  if (saysWhich(words, from - 1)) from -= 1;
+  return SUL_POSTO.test(words.slice(Math.max(0, from - 4), from).map((w) => w.k).join(' '));
+}
+
+/** Whether the words that begin at `i` are the end of the name of an office, and no more than that:
+ *  reading back from them there is nothing but the words of such a name, up to an office, or up to
+ *  those it belongs to. More offices together («le Stazioni di X e Y») are read only when the word is
+ *  a plural. A name may be in quotes, or after «Roma –»; any other dash, or a quote that closes, ends it. */
+function endsAnOffice(words, i) {
+  let unit = false;
+  let several = false;
+  for (let j = isUnit(words[i]) ? i : i - 1; j >= 0; j -= 1) {
+    const { k, detto, dopo } = words[j];
+    if (FERROVIARIA.test(k)) return false;
+    if (j < i) {
+      if (/[^\s,.'’‘"“”«»/-]/u.test(k === 'roma' ? dopo.replace(/[–—]/, '') : dopo) || (dopo.includes('.') && detto.length > 1)) return false;
+      if (/^["”»]\s*$/.test(dopo) && !/^ed?$/.test(words[j + 1].k)) return false;
+      if (dopo.includes(',')) { if (unit && !DI.has(words[j + 1].k)) return false; several = several || !unit; }
+    }
+    const before = j > 0 ? words[j - 1].k : '';
+    if (CORPI.has(k)) { // «gli agenti dell'ospedale X» may tell where the fact was, «il posto di polizia dell'ospedale X» is the office
+      if (words.slice(j + 1, i + 1).some((w) => OSPEDALE.has(w.k)) && !(DI.has(before) && REPARTI.has(words[j - 2].k))) return false;
+      return (k !== 'gialle' || before === 'fiamme') && (unit || !several) && !wasThere(words, j);
+    }
+    if (UFFICI.has(k)) return (!several || PIU_DI_UNO.test(k)) && before !== 'ex' && !wasThere(words, j);
+    if (REPARTI.has(k)) {
+      if (!unit && several && !PIU_DI_UNO.test(k)) return false;
+      if (/^(?:distretto|gruppo)$/.test(k) && [words[j - 1], words[j + 1]].some((w) => w && NUMERO.test(w.detto))) return !wasThere(words, j);
+      unit = true;
+    } else if (unit && PERSONALE.has(k)) return true;
+    else if (detto === 'e' || detto === 'ed') several = several || !unit;
+    else if (!DI.has(k) && !DEL_NOME.has(k) && !NUMERO.test(detto) && !NOME.test(detto)) return false;
+  }
+  return false;
+}
+
+/** The places of the schede, of any level but `altro`, that the text sent to the model says only as the
+ *  name of such an office: «i Carabinieri della Stazione di X» does not say that the fact was in X.
+ *  Said once in any other way, a place stands. A place of level `altro` stays: it stops the fact. */
+function officePlaces(schede, letto) {
+  const said = [letto.titolo, ...(letto.sezioni || []), letto.testo].filter(Boolean).join(' | ').normalize('NFC');
+  const found = [...said.matchAll(/[\p{L}\p{N}]+/gu)];
+  const words = found.map((m, i) => ({ k: normKey(m[0]), detto: m[0], dopo: said.slice(m.index + m[0].length, i + 1 < found.length ? found[i + 1].index : said.length) }));
+  const only = (place) => {
+    const mine = nameKey(place).split(' ');
+    const at = words.map((w, i) => i).filter((i) => mine.every((k, n) => words[i + n] && words[i + n].k === k));
+    return at.length > 0 && at.every((i) => endsAnOffice(words, i));
+  };
+  return [...new Set(schede.flatMap((s) => s.luoghi.filter((l) => l.livello !== 'altro' && only(l.testo)).map((l) => normKey(l.testo))))];
 }
 
 /** A checked scheda with what the next steps read of its record. */
@@ -479,6 +581,14 @@ function sharedDetails(a, b) {
   const mine = new Set(keys(a));
   return [...new Set(keys(b))].filter((k) => mine.has(k));
 }
+
+/** The names of the whole city, which say nothing of where (DEC-055, question 2), and the wide areas
+ *  a scheda may call a quartiere and that are none (question 1). The list is a builder's, PROVISIONAL
+ *  (DEC-049, point 5), and so is leaving out of it «centro storico», which stays a quartiere. */
+const CITTA = /^(?:(?:comune|citta) di )?roma(?: capitale)?$|^(?:la )?capitale$/;
+const AREA = new RegExp(['^(?:periferi[ae]|quadrant[ei]|litorale|municipi[oi]|hinterland|provincia|roma e provincia|castelli romani|agro romano|(?:regione )?lazio|(?:citta|area) metropolitana)\\b', '\\bmunicipio$',
+  '^(?:(?:nel|in) )?(?:pieno )?(?:zona |area |parte |settore )?(?:di )?(?:roma )?(?:nord|sud|est|ovest|centro)(?: (?:nord|sud|est|ovest|citta|cittadino|urbano|di roma|della (?:citta|capitale)))*$',
+  '^(?:tutta|intera) (?:la )?(?:roma|citta|capitale)$'].join('|'));
 
 /** What the code can already compare (section 5): the same place at `via` or `luogo` counts
  *  one, each equal detail one. */
@@ -574,16 +684,10 @@ function openerOf(fact) {
   return fact.schede.find((t) => t.ruolo === 'apre') || fact.schede[0];
 }
 
-/** The day of the first record of a fact, even when a record published earlier joined it later. */
-function firstDay(fact) {
-  return openerOf(fact).giorno;
-}
-
-/** A fact without a date is «nel limite» of a scheda (section 5, «La lista tagliata»). */
-function inLimit(s, fact) {
-  const first = firstDay(fact);
-  if (s.data_fatto) return s.data_fatto <= first;
-  return dayNumber(s.giorno) - dayNumber(first) <= FINESTRA_PUBBLICAZIONE;
+/** A fact left out of a cut list that may be the one of the scheda (section 5, «La lista
+ *  tagliata»): one of its schede has a place of the scheda, at any level, or a detail. */
+function looksAlike(s, fact) {
+  return fact.schede.some((t) => sharedDetails(s, t).length > 0 || sharedPlaces(s, t, LIVELLI).some((k) => !CITTA.test(k)));
 }
 
 /** The schede of a candidate the model sees: the one that opened the fact and the two with more
@@ -613,8 +717,7 @@ function candidates(s, facts) {
     const fam = cron.filter((t) => sameFamily(s.tipo, t.tipo));
     const byDate = fam.some((t) => dateWindow(s, t).any);
     const byPlace = fam.some((t) => sharedPlaces(s, t, ['via', 'luogo']).length > 0);
-    const undated = undatedFact(f);
-    const byUndated = undated && fam.length > 0;
+    const byUndated = undatedFact(f) && fam.length > 0;
     const byAll = s.aggiornamento ? cron.length > 0 : all && fam.length > 0;
     if (!(byDate || byPlace || byUndated || byAll)) continue;
     const pool = s.aggiornamento ? cron : fam;
@@ -628,7 +731,6 @@ function candidates(s, facts) {
       best,
       tier: byDate ? 0 : fam.length > 0 ? 1 : 2,
       dist: dists.length ? Math.min(...dists) : Infinity,
-      undated,
       trovato: { data: byDate, luogo: byPlace, senza_data: byUndated, tutti: byAll },
     });
   }
@@ -636,7 +738,7 @@ function candidates(s, facts) {
     (a.dist - b.dist) || (a.fact.content_id < b.fact.content_id ? -1 : a.fact.content_id > b.fact.content_id ? 1 : 0));
   const kept = found.slice(0, MAX_CANDIDATI);
   const left = found.slice(MAX_CANDIDATI);
-  const tagliata = left.some((c) => all || (c.undated && inLimit(s, c.fact)));
+  const tagliata = left.some((c) => looksAlike(s, c.fact));
   return {
     scheda_id: s.scheda_id,
     candidati: kept.map((c) => ({ content_id: c.fact.content_id, mostrate: shownSchede(s, c.fact), trovato: c.trovato })),
@@ -691,11 +793,11 @@ const RUOLI = ['apre', 'stesso_fatto', 'aggiornamento'];
 /** The motives of a doubt (B_RAGGRUPPAMENTO.md, section 3, «I dubbi»). */
 const MOTIVI = ['prove', 'forse', 'nomi', 'certa', 'risposta', 'lista_tagliata', 'aggiornamento_senza_fatto'];
 
-/** The two rules for «Certa» (section 5; the comparison rule of section 8, point 2). `dettagli`
- *  is owner choice 2 for the rule in use, none for the comparison rule. */
+/** The two rules for «Certa» (section 5): the one in use (DEC-055, question 1) and, for the
+ *  comparison of section 8, point 2, the narrow one that was in use before it. */
 const REGOLE = Object.freeze({
-  esercizio: Object.freeze({ livelli: ['via', 'luogo'], dettagli: 2 }),
-  confronto: Object.freeze({ livelli: ['via', 'luogo', 'quartiere'], dettagli: 0 }),
+  esercizio: Object.freeze({ livelli: ['via', 'luogo', 'quartiere'], dettagli: 0, freni: true }),
+  confronto: Object.freeze({ livelli: ['via', 'luogo'], dettagli: 2, freni: false }),
 });
 /** Section 6: runs that sent a call before a missing answer stops the work; answers missed in a
  *  row before steps 2 and 4 stop. */
@@ -718,11 +820,23 @@ function proofHolds(s, cited, prove, regola) {
   const place = normKey(prove.luogo);
   if ([s, cited].some((t) => t.luoghi.some((l) => l.non_letto && normKey(l.testo) === place))) return false;
   if (place === '' || !sharedPlaces(s, cited, rule.livelli).includes(place)) return false;
+  if (CITTA.test(place) || (AREA.test(place) && !sharedPlaces(s, cited, ['via']).includes(place))) return false;
   const shared = new Set(sharedDetails(s, cited));
   const keys = [...new Set(prove.dettagli.map(detailKey))];
   if (keys.some((k) => !shared.has(k))) return false;
   if (keys.length < rule.dettagli) return false;
   return datesInPlace(s, cited);
+}
+
+/** Two brakes on a proof that holds, for the rule in use (section 5, «Certa»; PROVISIONAL, DEC-049,
+ *  point 5): the ages of the scheda and those of the fact are all different, or the days of a scheda
+ *  that is no update are out of place with the one that opened the fact, which a chain of articles,
+ *  each near the one before, may leave far behind. They send in doubt and never join. */
+function heldBack(s, fact) {
+  const ages = (t) => t.dettagli.filter((d) => d.genere === 'eta').map((d) => d.valore);
+  const known = fact.schede.flatMap(ages);
+  return (known.length > 0 && ages(s).length > 0 && !ages(s).some((v) => known.includes(v)))
+    || (!s.aggiornamento && !datesInPlace(s, openerOf(fact)));
 }
 
 /** Step 5 for one scheda: join a fact, open one, or open one in doubt (section 5, «Certa»,
@@ -749,8 +863,8 @@ function decide(s, lista, giudizio, facts, regola) {
     if (g.verdetto === 'diverso') continue;
     if (g.verdetto === 'forse') { doubts.push({ content_id: c.content_id, motivo: 'forse' }); continue; }
     const cited = c.mostrate.find((t) => t.scheda_id === g.prove.scheda_id);
-    if (!proofHolds(s, cited, g.prove, regola)) { doubts.push({ content_id: c.content_id, motivo: 'prove' }); continue; }
     const fact = byId.get(c.content_id);
+    if (!proofHolds(s, cited, g.prove, regola) || (REGOLE[regola].freni && heldBack(s, fact))) { doubts.push({ content_id: c.content_id, motivo: 'prove' }); continue; }
     if (s.fa_nomi && fact.schede.some((t) => t.fa_nomi)) { doubts.push({ content_id: c.content_id, motivo: 'nomi' }); continue; }
     certain.push(c.content_id);
   }
@@ -934,16 +1048,17 @@ const ROMA = new RegExp(['(?:(?:comune|citta|centro|tutta|zona (?:nord|sud|est|o
 const cleanLine = (schede) => schede.some((t) => Array.isArray(t.sintesi_da_rivedere) && t.sintesi_da_rivedere.length === 0);
 
 /** What the schede of a fact say against publishing it, or null: a case of the manual queue
- *  (DEC-034, point 5); a fact out of the Comune (R-C07), even in part (PROVISIONAL, DEC-055,
- *  question 5), or that no scheda places in it (DEC-042, rule 1); one person stopped for a minor
- *  fact (PROVISIONAL, DEC-055, question 4). One scheda is enough, and a signal that is missing
- *  holds the fact, but the Comune that another scheda says. Last, a fact without a synthesis that
- *  a page may use (PROVISIONAL, DEC-049, point 5). The zone of a place is the geography's. */
+ *  (DEC-034, point 5); a fact out of the Comune (R-C07), even in part until the geography is in
+ *  the flow (DEC-055, question 5), or that no scheda places in it (DEC-042, rule 1); one person
+ *  stopped for a minor fact (DEC-055, question 4, and DEC-060). One scheda is enough, and a signal
+ *  that is missing holds the fact, but the Comune that another scheda says. Last, a fact without a
+ *  synthesis that a page may use (PROVISIONAL, DEC-049, point 5). The zone of a place is the geography's. */
 function schedeForbid(schede) {
   if (schede.some((t) => t.persone !== false)) return 'persone';
   if (schede.some((t) => t.nel_comune === false || t.luoghi.some((l) => l.livello === 'altro' && !ROMA.test(normKey(l.testo))))) return 'fuori_comune';
   if (!schede.some((t) => t.nel_comune === true)) return 'comune_non_detto';
-  if (schede.some((t) => t.fatto_minore !== false)) return 'fatto_minore';
+  if (schede.some((t) => t.fatto_minore === true)) return 'fatto_minore';
+  if (schede.some((t) => t.fatto_minore !== false)) return 'fatto_minore_non_detto';
   return cleanLine(schede) ? null : 'sintesi_da_rivedere';
 }
 
@@ -978,7 +1093,7 @@ const add = (o, k, n) => { o[k] = (o[k] || 0) + (n === undefined ? 1 : n); };
  *  A bridge has names when one of its facts is itself in doubt for the names (section 5, «Dubbio»). */
 function counts(facts) {
   const named = new Set(facts.filter((f) => f.dubbio && f.dubbio.motivi.some((m) => m.motivo === 'nomi')).map((f) => f.content_id));
-  const out = { fatti: 0, schede: 0, stati: {}, motivi: {}, ruoli: {}, dubbi: { ufficiali: 0, aggiornamenti: 0, ponti: 0, ponti_con_nomi: 0 }, unioni_su_via: 0, senza_sintesi_pulita: 0,
+  const out = { fatti: 0, ufficiali: 0, schede: 0, stati: {}, motivi: {}, ruoli: {}, dubbi: { ufficiali: 0, aggiornamenti: 0, ponti: 0, ponti_con_nomi: 0 }, unioni_su_via: 0, senza_sintesi_pulita: 0,
     liste: { tagliate: 0, tagliate_certe: 0, solo_luogo: 0, solo_luogo_in_dubbio: 0, solo_tabella: 0, solo_tabella_in_dubbio: 0 }, aggiornamento_piu_lontano: null };
   for (const f of facts) {
     const opener = openerOf(f);
@@ -987,8 +1102,10 @@ function counts(facts) {
     add(out.stati, f.stato);
     if (!cleanLine(f.schede)) out.senza_sintesi_pulita += 1;
     for (const m of motivi) add(out.motivi, m);
+    const ufficiale = f.schede.some((t) => t.source_channel === 'news_official');
+    if (ufficiale) add(out, 'ufficiali'); // the target of the doubts is on these alone (DEC-055, question 3)
     if (f.dubbio) {
-      if (f.schede.some((t) => t.source_channel === 'news_official')) add(out.dubbi, 'ufficiali');
+      if (ufficiale) add(out.dubbi, 'ufficiali');
       if (opener.aggiornamento) add(out.dubbi, 'aggiornamenti');
       if (motivi.includes('certa')) add(out.dubbi, 'ponti');
       if (motivi.includes('certa') && f.dubbio.candidati.some((id) => named.has(id))) add(out.dubbi, 'ponti_con_nomi');
@@ -1154,8 +1271,9 @@ function answerRow({ record, senza_testo, testo_tagliato, letto, prompt, scheda_
     usd: spent.length ? spent.reduce((t, v) => t + v, 0) : null, modello, prompt: prompt ? sha256(prompt).slice(0, 16) : '', execution_id: String(execution_id),
     scritto_il: now };
   if (!judged) {
-    const nonLetti = check.ok && letto ? unreadPlaces(check.schede, letto) : [];
-    row.record = JSON.stringify(Object.assign({}, record, { salvata: undefined, ordine: undefined, title: undefined }, nonLetti.length ? { luoghi_non_letti: nonLetti } : {}));
+    const [nonLetti, diUfficio] = check.ok && letto ? [unreadPlaces(check.schede, letto), officePlaces(check.schede, letto)] : [[], []];
+    row.record = JSON.stringify(Object.assign({}, record, { salvata: undefined, ordine: undefined, title: undefined }, nonLetti.length ? { luoghi_non_letti: nonLetti } : {},
+      diUfficio.length ? { luoghi_di_ufficio: diUfficio } : {}));
   }
   if (check.ok) return row;
   const missed = answer.inviata ? missedAnswer(row.tentativi) : { tentativi: row.tentativi, esito: 'riprova' };
@@ -1215,7 +1333,7 @@ function judgmentsToAsk({ rows, tabelle, stato, records, senza_pagina, restano, 
 /** What the report says of the answers saved: the schede by ambito and by theme (DEC-050, point
  *  1), those to read again, the places not found in the text, the answers of each prompt. */
 function answerCounts(rows) {
-  const out = { ambiti: {}, temi: {}, sintesi_da_rivedere: {}, luoghi_non_letti: 0, prompt: { schede: {}, giudizio: {} } };
+  const out = { ambiti: {}, temi: {}, sintesi_da_rivedere: {}, luoghi_non_letti: 0, luoghi_di_ufficio: 0, prompt: { schede: {}, giudizio: {} } };
   for (const r of [...answersOf(rows, 'schede'), ...answersOf(rows, 'giudizio')]) {
     if (r.stato !== 'risposta') continue;
     add(out.prompt[r.tipo], r.prompt || '');
@@ -1225,6 +1343,7 @@ function answerCounts(rows) {
       if (s.tema) add(out.temi, s.tema);
       for (const m of s.sintesi_da_rivedere) add(out.sintesi_da_rivedere, m);
       out.luoghi_non_letti += s.luoghi.filter((l) => l.non_letto).length;
+      out.luoghi_di_ufficio += (s.luoghi_di_ufficio || []).length;
     }
   }
   return out;
@@ -1311,7 +1430,7 @@ if (typeof $input === 'undefined') {
   module.exports = { TRACKING_PARAM, PAGE, comparable, PATH_ENCODE, LONE_SURROGATE, formEncode, formDecode, canonicalUrl, sha256, newsIdentity,
     ISO_INSTANT, validInstant, SOURCE_CHANNELS, TIPI, TEMI, FAMIGLIE, AMBITI, LIVELLI, GENERI, AGGIORNAMENTI, VERDETTI, STATI, RUOLI,
     MOTIVI, REGOLE, FINESTRA_FATTO, FINESTRA_PUBBLICAZIONE, MAX_CANDIDATI, SCHEDE_MOSTRATE, TENTATIVI, MANCATE_DI_FILA,
-    romeDay, validDay, undatedFact, inLimit, prepareRecord, prepareFile, prepareFiles, readingOrder, checkSchede, withRecord, factId, normKey, sameFamily,
+    romeDay, validDay, undatedFact, looksAlike, prepareRecord, prepareFile, prepareFiles, readingOrder, checkSchede, officePlaces, withRecord, factId, normKey, sameFamily,
     detailKey, sharedPlaces, sharedDetails, sameThings, dateWindow, datesInPlace, candidates, listKey, checkGiudizio,
     proofHolds, decide, applyDecision, missedAnswer, stepsHalted, placeAll, missingJudgments, factRecords, groupingAllows, doubtsOfDay, counts,
     takeLease, pendingFiles, mayAsk, toAsk, answerRow, savedAnswers, missedInARow, judgmentsToAsk, factsOf, closeRun, factRow };
