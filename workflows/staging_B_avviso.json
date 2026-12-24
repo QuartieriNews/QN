@@ -37,7 +37,7 @@
               "id": "b7da34b9-c14e-5925-a760-1c968146e201",
               "name": "text",
               "type": "string",
-              "value": "={{ JSON.stringify({ avviso: 'un flusso del canale B si è fermato con un errore: avvisare il coordinatore (docs/pilota/CONTRATTI.md, sezione 7 B, «Misura GDELT»)', workflow: $json.workflow.name, workflow_id: $json.workflow.id, esecuzione: ($json.execution || {}).id || null, nodo: ($json.execution || {}).lastNodeExecuted || null, messaggio: String((($json.execution || {}).error || {}).message || '').slice(0, 300), modo: ($json.execution || {}).mode || null, alle: $now.toUTC().toISO() }, null, 1) }}"
+              "value": "={{ JSON.stringify({ avviso: 'un flusso del canale B si è fermato con un errore: avvisare il coordinatore (workflows/README.md, la parte di quel flusso)', workflow: $json.workflow.name, workflow_id: $json.workflow.id, esecuzione: ($json.execution || {}).id || null, nodo: ($json.execution || {}).lastNodeExecuted || null, messaggio: String((($json.execution || {}).error || {}).message || '').slice(0, 300), modo: ($json.execution || {}).mode || null, alle: $now.toUTC().toISO() }, null, 1) }}"
             }
           ]
         }
@@ -139,7 +139,7 @@
     "timezone": "Europe/Rome",
     "executionOrder": "v1"
   },
-  "versionId": "4d7cada5-4bb5-4c9d-b460-38283b98e193",
+  "versionId": "d0696f2f-d538-4bb5-a402-c194887ffcd5",
   "meta": {},
   "nodeGroups": [],
   "id": "THfODY1g9xTkRCb2",

@@ -167,6 +167,13 @@ const http = (content, extra) => ({ statusCode: 200, body: Object.assign({ choic
     token_testo_uscita: 200 });
   const motive = (r) => { const x = m.readAnswer(r); return [x.ok, x.motivo, x.inviata]; };
   check('T-B-R2-06 a rate limit is a call that was not taken', motive({ statusCode: 429, body: {} }), [false, 'http_429', false]);
+  const refusal = (error, status) => motive({ statusCode: status || 429, body: { error } });
+  check('T-B-R2-06 …with what the service calls it: the code, and the type too for an account without credit', [refusal({ type: 'tokens', code: 'rate_limit_exceeded' }), refusal({ type: 'insufficient_quota', code: 'credit_balance_exhausted' }),
+    refusal({ type: 'insufficient_quota', code: null }), refusal({ code: 'credit_balance_exhausted' }), refusal({ type: 'insufficient_quota', code: 'insufficient_quota' }), motive({ statusCode: 429, body: '{"error":{"code":"rate_limit_exceeded"}}' })].map((x) => x.join(' ')),
+  ['rate_limit_exceeded', 'insufficient_quota credit_balance_exhausted', 'insufficient_quota', 'credit_balance_exhausted', 'insufficient_quota', 'rate_limit_exceeded'].map((w) => `false http_429 ${w} false`));
+  check('T-B-R2-06 …never its message, nor a code that is missing or does not look like one', [{ message: 'Parole inventate.' }, { type: 'tokens' }, { code: 'Parole inventate.' }, { code: 'PAROLE_INVENTATE' }, { code: `una_${'a'.repeat(40)}` }, { code: 429 }, { code: ['a_b'] }, null, 'Parole inventate.']
+    .map((e) => refusal(e)[1]).concat(motive({ statusCode: 429, body: '<html>' })[1], motive({ statusCode: 429 })[1]), Array(11).fill('http_429'));
+  check('T-B-R2-06 the other errors have it too, and are missed answers', [refusal({ type: 'invalid_request_error', code: 'invalid_api_key' }, 401), refusal({ code: null }, 400)], [[false, 'http_401 invalid_api_key', true], [false, 'http_400', true]]);
   check('T-B-R2-06 no answer, a status, a body that does not read: missed answers', [motive({ error: { message: 'timeout' } }), motive({}), motive({ statusCode: 500, body: '{}' }),
     motive({ statusCode: 200, body: '<html>' }), motive({ statusCode: 200, body: {} })], [[false, 'nessuna_risposta', true], [false, 'nessuna_risposta', true],
     [false, 'http_500', true], [false, 'corpo_illeggibile', true], [false, 'corpo_illeggibile', true]]);

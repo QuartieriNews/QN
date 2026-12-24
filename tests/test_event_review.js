@@ -234,7 +234,14 @@ console.log('AGENTS.md, personal data — the name of a private organiser, howev
   gone('Quelli Della Sera con Nome', 'La sera, con Nome e con quelli.', 'La sera, con Nome e con quelli.');
   gone('Nome Inventata', 'Nome, nome.', 'Nome, nome.');
   gone('La Nome', 'La nome e il nome.', '[nome] e il nome.');
-  for (const t of ['Inventato', 'Nome', 'il Sig. Inventato', 'N. Inventato', 'Nome I.', 'Nome Uno Due Inventato', 'Nome – – – Inventato', 'Nome: Inventato', 'visitanomeinventato', 'Nome Іnventato']) gone('Nome Inventato', `KNOWN LIMIT: ${t}.`, `KNOWN LIMIT: ${t}.`);
+  // A whole name is found as it is, backwards and with its last words first, also when it is not written like a person's: all capitals, all small, five words.
+  gone('NOME SECONDO INVENTATO', 'Con Inventato Secondo Nome, INVENTATO NOME SECONDO e Secondo Inventato Nome.', 'Con [nome], [nome] e [nome].');
+  // A colon between its words, and a sign that is made of letters, attached to it or in the organiser itself.
+  gone('Nome Inventato', 'Nome: Inventato, Inventato: Nome, Nome Inventato™ e ℅Nome Inventato.', '[nome], [nome], [nome]™ e ℅[nome].');
+  gone('Nome Inventato™', 'Con Nome Inventato e Inventato Nome.', 'Con [nome] e [nome].');
+  gone('nome secondo della inventata', 'Con Inventata Della Secondo Nome e Della Inventata Nome Secondo.', 'Con [nome] e [nome].');
+  gone('NOME SECONDO INVENTATO', 'Il secondo nome della sera, un secondo inventato.', 'Il secondo nome della sera, un secondo inventato.');
+  for (const t of ['Inventato', 'Nome', 'il Sig. Inventato', 'N. Inventato', 'Nome I.', 'Nome Uno Due Inventato', 'Nome – – – Inventato', 'visitanomeinventato', 'Nome Іnventato']) gone('Nome Inventato', `KNOWN LIMIT: ${t}.`, `KNOWN LIMIT: ${t}.`);
   const line = (over) => /^Organiser: (.*)$/m.exec(r.sourceText(event(over), ctx.now))[1];
   const alone = (name) => ({ extra: { has_child_events: false, organizers: [] }, organizer: { name } });
   check('a name without a list of organisers says no page', ['Nome Inventato', 'Associazione Inventata', null].map((name) => line(alone(name))), ['[nome]', 'Associazione Inventata', '']);

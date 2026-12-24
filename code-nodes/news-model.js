@@ -235,6 +235,15 @@ function schedeMasked(risposta) {
 
 /* ----- the answer ---------------------------------------------------------------- */
 
+/** What the service calls its error, after the status: its `code`, never its message, and nothing
+ *  when it is missing or does not look like one. An account without credit says so in `type` too,
+ *  or only there: both names stay, and news-group.js looks for either. */
+function errorName(body) {
+  const { type, code } = (body && body.error) || {};
+  const names = type === 'insufficient_quota' ? [...new Set([type, code])] : [code];
+  return names.filter((w) => typeof w === 'string' && w.length <= 40 && /^[a-z]+(?:_[a-z]+)+$/.test(w)).map((w) => ` ${w}`).join('');
+}
+
 /** One HTTP answer of the chat completions API. `ok` with the JSON of the model, or a motive. A
  *  call that the service did not take (a rate limit, `inviata: false`) is not one of the runs of
  *  B_RAGGRUPPAMENTO.md, section 6. `uso` counts the tokens even when the answer is not usable. */
@@ -242,10 +251,9 @@ function readAnswer({ statusCode, body, error }) {
   const fail = (motivo, extra) => Object.assign({ ok: false, motivo, inviata: true, uso: null }, extra || {});
   const status = Number(statusCode);
   if (error || !Number.isFinite(status) || status === 0) return fail('nessuna_risposta');
-  if (status === 429) return fail('http_429', { inviata: false });
   let b = body;
-  if (typeof b === 'string') { try { b = JSON.parse(b); } catch (e) { return fail('corpo_illeggibile'); } }
-  if (status !== 200) return fail(`http_${status}`);
+  if (typeof b === 'string') { try { b = JSON.parse(b); } catch (e) { return status === 429 ? fail('http_429', { inviata: false }) : fail('corpo_illeggibile'); } }
+  if (status !== 200) return fail(`http_${status}${errorName(b)}`, { inviata: status !== 429 });
   const u = b && b.usage;
   const { cached_tokens: cached = 0, cache_write_tokens: stored = 0 } = (u && u.prompt_tokens_details) || {};
   // An unknown part makes the whole use unknown (CONTRATTI.md, section 5: null, never zero).
