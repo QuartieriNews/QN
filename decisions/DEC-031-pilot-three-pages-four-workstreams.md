@@ -6,6 +6,8 @@ Punto 7 superato in parte da DEC-032: la revisione di Codex parte da sola anche 
 resta valido.
 Inoltre: Impact, dove dice che le PR del coordinatore arrivano «una alla volta», superato in
 parte da DEC-038: fino a tre PR nel giro di revisione, una per workstream. Vale DEC-038.
+Punto 1 superato in parte da DEC-048 (24 dicembre 2026), solo nell'elenco delle pagine: sei pagine,
+quelle dei social, senza Acilia. Vale DEC-048.
 Blocks: nothing.
 
 Question: come arrivare in fretta a qualcosa di concreto da guardare, un sito anche solo

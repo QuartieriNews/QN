@@ -6,11 +6,16 @@ B Notizie, C Eventi e D Storico.
 
 ## 1. Le pagine pilota
 
-| Pagina | `publication_zone_id` | Municipio | Difficoltà |
-|---|---|---|---|
-| Acilia | `acilia` | X | difficile |
-| Centocelle | `centocelle` | V | media |
-| Prati | `prati` | I | facile |
+Sono quelle di DEC-048, le stesse delle pagine social.
+
+| Pagina | `publication_zone_id` | Municipio |
+|---|---|---|
+| Prati | `prati` | I |
+| Centocelle | `centocelle` | V |
+| Ostia | `ostia` | X |
+| Garbatella | `garbatella` | VIII |
+| Monteverde | `monteverde` | XII |
+| Montesacro | `montesacro` | III |
 
 Gli id sono quelli di `gazetteer/gazetteer.json`, che vince su tutto. Un elemento che
 riguarda un'altra zona si registra con la sua zona vera, perché il sito può mostrarlo come
