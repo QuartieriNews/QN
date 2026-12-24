@@ -59,7 +59,7 @@ function prepared(events, run = RUN) {
 /** A pass counts for the record it was asked about: here it is asked about this one. */
 const asked = (item, now = NOW) => (item.verification && item.verification.passed === true && !item.verification.of
   ? Object.assign(item, { verification: Object.assign({ checks: {}, of: verifiedRecord(Object.assign({}, item, { review: { title: (item.article || {}).title } }), now) }, item.verification) }) : item);
-const canonical = (over, extra, run = RUN, previous) => c.canonicalEvent(asked(Object.assign(prepared([raw(over)], run).items[0], READY, extra)), run, NOW, previous);
+const canonical = (over, extra, run = RUN, previous) => c.canonicalEvent(asked(Object.assign(prepared([raw(over)], run).items[0], READY, { previous }, extra)), run, NOW, previous);
 const doc = (...a) => canonical(...a).doc;
 /** What the site does with each file: the real gate, on the files as they are saved. */
 const GATE = 'import json,sys; sys.path.insert(0,"tools/site"); import project_events as p; b=p.blocking_codes(); print(json.dumps([p.publishable(d,b) for d in json.load(sys.stdin)]))';
@@ -358,6 +358,12 @@ console.log('Phase 3.4 — an exhibition that Facebook gives as its first and it
   check('read in two rows with different dates, it is read again on all of them', prepared(rows).items.map((x) => [x.extra.dates.reading, x.extra.dates.start_at_utc, x.extra.dates.end_at_utc]), [['period', longer[0].utcStartDate, longer[2].utcEndDate]]);
   const partOff = saved(before); partOff.occurrences[0].status = 'cancelled';
   check('one of its days cancelled in a reading of the same instant: not certain either', days(doc(shown, {}, RUN, partOff)), ['09-14 cancelled', '03-08 scheduled']);
+  const next = (over, on = kept) => canonical(Object.assign({}, oldClosing, over), {}, LATER, on).doc;
+  const known = next({});
+  const kinds = (d) => d.occurrences && days(d);
+  check('T38: nor is it certain when only the file still knows that a day is cancelled', [kinds(known), known.quality.review_flags, known.series && known.series.next_occurrence, published(known)], [['06-12 scheduled', '09-20 cancelled', '01-31 scheduled'], ['period_or_repeats_unclear'], null, [false]]);
+  check('and at the reading after that one', [kinds(next({}, known)), next({}, known).quality.review_flags], [['06-12 scheduled', '09-20 cancelled', '01-31 scheduled'], ['period_or_repeats_unclear']]);
+  check('it is again when the source says the day is on, or lists it no more', [{ utcStartDate: longer[1].utcStartDate }, { childEvents: [longer[0], longer[2]] }].map((o) => [next(o).occurrences, next(o).event.start_at_utc, next(o).event.end_at_utc]), Array(2).fill([null, longer[0].utcStartDate, longer[2].utcEndDate]));
   check('a file written as a series keeps its identity when it becomes a period', [after.content_id === before.content_id, before.series !== null, after.series, after.occurrences, after.pilot.first_written_at], [true, true, null, null, before.pilot.first_written_at]);
 }
 
