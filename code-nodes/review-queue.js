@@ -179,10 +179,10 @@ const BLOCKS = {
       return Date.parse(e.effective_end_utc || e.end_at_utc || e.start_at_utc) < Date.parse(now);
     },
     /** What the source says and where the event is shown. The dates of a series go by without a person
-     *  (T37, T38); a new hour does not, nor another date cancelled at source. */
+     *  (T37, T38); a new hour, of start or of end, does not, nor another date cancelled at source. */
     facts: (doc) => [
       line(own(doc, 'pilot.source_title')), line(object(doc.source).original_description),
-      doc.series ? [...new Set(list(doc.occurrences).map((o) => rome(o.start_at_utc).time)), ...list(doc.occurrences).filter((o) => o.status === 'cancelled').map((o) => instant(o.start_at_utc))].sort()
+      doc.series ? [...new Set(list(doc.occurrences).map((o) => `${rome(o.start_at_utc).time}-${rome(o.end_at_utc).time}`)), ...list(doc.occurrences).filter((o) => o.status === 'cancelled').map((o) => instant(o.start_at_utc))].sort()
         : [instant(own(doc, 'event.start_at_utc')), instant(own(doc, 'event.end_at_utc')), own(doc, 'event.date_precision')],
       ...[...PLACE, 'event.event_mode', 'event.price_text', 'event.booking_url', 'event.organizer_name'].map((p) => own(doc, p)),
     ],
@@ -539,9 +539,12 @@ function decideRow(row, { files, archived, filled, gazetteer, by, now }) {
   const forgotten = review.queued_at !== queued;
   if (forgotten) {
     const better = filled.some((r) => line(r.content_id) === id && line(r.queued_at) === review.queued_at);
-    if (read.cells.decision !== 'discard' || filed || better) return superseded('the file has another row, or none');
+    const late = read.cells.decision !== 'discard' || filed || better;
+    const fix = late ? fixOf(row, read, gazetteer, by, now) : null; // of a filed row too: that run stopped before the fix
+    if (late && !fix) return superseded('the file has another row, or none');
     // The file has no digest of it: the link says whose the cells are.
     if (line(row.source_url) !== rowOf(doc, now).source_url) throw new Error('the cells written by n8n are not the ones of this element: the tab was reordered or edited');
+    if (late) return superseded('the file has another row, or none', fix);
     review = { queued_at: queued, row: rowDigest(row), reasons: [] };
     doc = Object.assign({}, doc, { pilot: Object.assign({}, doc.pilot, { review }) });
   }

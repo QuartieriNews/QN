@@ -312,12 +312,15 @@ function mergeDuplicateEvents(docs) {
   const waiting = new Set(out.filter((_, i) => waits[i]).map((d) => d.content_id));
   const here = new Set(out.map((d) => d.content_id));
   const untied = (p) => [p.duplicate_of, p.lead, ...(p.duplicates || []), ...Object.values(p.filled_from || {})].some((id) => id && (waiting.has(id) || !here.has(id)));
+  // A copy a person had discarded, and then brought back: there is no question about it any more.
+  const back = (p) => ((p.merge_about || {}).copy_discarded || []).some((x) => out.some((o, k) => !gone[k] && o.content_id === x.split(' ')[0]));
   // What an earlier run derived is derived again: links and merge flags never outlive the
   // comparison that set them (an un-merged evening show becomes visible again).
   for (const d of out) {
     // An element still in the queue is left exactly as the reviewer sees it, unless an earlier run
-    // tied it to one that waits for the owner, or that is no longer among the events (cancelled, over).
-    if (d.pilot && d.pilot.review_pending && !untied(d.pilot)) continue;
+    // tied it to one that waits for the owner, or that is no longer among the events (cancelled, over), or
+    // asked about a copy that is no longer discarded.
+    if (d.pilot && d.pilot.review_pending && !untied(d.pilot) && !back(d.pilot)) continue;
     if (d.quality && Array.isArray(d.quality.review_flags)) {
       d.quality.review_flags = d.quality.review_flags.filter((f) => !MERGE_FLAGS.has(f));
     }

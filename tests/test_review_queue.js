@@ -460,6 +460,10 @@ console.log('discard and skip');
   const marked = waiting({}, {}, NOWHERE); marked.queue.push(Object.assign({}, marked.row(), { fix_note: 'nota' })); marked.queue.reverse();
   check('a note keeps its row and its place, even of an event cancelled meanwhile', [marked.collect({ isCanceled: true }, DAY('01-15')).withdraw, (marked.decide(ZONE('ostia', 'venue'), DAY('01-16')).fix || {}).key], [[], { location_id: '77' }]);
   check('T-coda-corsa-altro: any other decision on a row the file has forgotten is superseded', ((y) => { const row = Object.assign(copy(y.row()), { decision: 'publish' }); y.collect({}, DAY('01-15'), { tuned: true }); y.queue = [row]; const a = y.decide({}, DAY('01-16')); return [a.action, a.why]; })(waiting({}, { tuned: true, ai: said({ date: 'no' }) })), ['superseded', 'the file has another row, or none']);
+  // The same race, with something about the place in the cells.
+  const learns = (more, archive) => { const y = waiting({}, {}, NOWHERE); const row = Object.assign(copy(y.row()), more); y.collect({ ticketsInfo: { price: '15 EUR' } }, DAY('01-15')); y.queue = [row, ...y.queue]; if (archive) y.archive.push(row); const a = y.decide({}, DAY('01-16')); return [a.action, a.fix && a.fix.key, a.archive && a.archive.decided_at, a.close, y.doc().geography.geo_verification_status === 'human_verified']; };
+  check('T-coda-corsa-luogo: the place it teaches is learned all the same, and the event does not take the zone', [learns(ZONE('ostia', 'venue')), learns(ZONE('ostia', 'venue'), true), learns(ZONE('ostia'))], [['superseded', { location_id: '77' }, '', true, false], ['superseded', { location_id: '77' }, null, true, false], ['superseded', null, '', true, false]]);
+  check('not from the cells of another event', learns(Object.assign({ source_url: 'https://www.facebook.com/events/2/' }, ZONE('ostia', 'venue')))[0], 'refused');
   const gone = waiting(); gone.files[Object.keys(gone.files)[0]] = edit(gone.doc(), 'lifecycle', { status: 'removed_on_request' });
   check('DEC-102: a removal asked by a person stays what it is', gone.decide({ decision: 'discard' }, DAY('01-10')).doc.lifecycle.status, 'removed_on_request');
   const no = (y, k, d) => y.collect({}, DAY(d), k ? { ai: said({ [k]: 'no' }) } : {}).action;
@@ -486,6 +490,14 @@ console.log('The copies of an event, through the merge');
   check('T-coda-copia: the event discarded, its copy does not come out by itself, and has a row', [x.seen(), ...['content_id', 'reject_reason'].map((c) => (x.row('qn') || {})[c]), (x.doc('qn:roma:evt:web:b').pilot.review || {}).reasons], [[0, 1], 'qn:roma:evt:web:b', 'duplicate_suspected', ['copy_discarded']]);
   x.decide({ decision: 'publish' }, DAY('01-13'), 'qn:roma:evt:web:b');
   check('a publish says that it was the copy only, and holds', [1, 2].map(() => x.merge(DAY('01-14')) && x.seen()), [[1, 0], [1, 0]]);
+  {
+    // A copy discarded and then brought back: the other is no longer asked about it.
+    const rejoined = waiting({}, { tuned: true }); webCopy(rejoined, 'b'); rejoined.merge(DAY('01-10'));
+    const OTHER = 'qn:roma:evt:web:b'; const three = () => [rejoined.doc(ID).lifecycle.status, rejoined.doc(OTHER).lifecycle.status, rejoined.queue.map((r) => r.content_id)];
+    rejoined.files['b.json'] = edit(rejoined.files['b.json'], 'lifecycle', { status: 'discarded' }); rejoined.merge(DAY('01-11')); const during = three();
+    rejoined.files['b.json'] = edit(rejoined.files['b.json'], 'lifecycle', { status: 'active' }); rejoined.merge(DAY('01-12')); const after = three(); rejoined.merge(DAY('01-13'));
+    check('T-coda-rimessa: the discarded copy is back: the question about it goes, and the two are one again', [during, after, rejoined.doc(ID).quality.review_flags.includes('copy_discarded'), (rejoined.doc(ID).pilot.merge_about || {}).copy_discarded, rejoined.page().length, rejoined.doc(OTHER).pilot.duplicate_of || rejoined.doc(ID).pilot.duplicate_of], [['active', 'discarded', [ID]], ['active', 'active', []], false, undefined, 1, ID]);
+  }
   // Both have a row, for the image, and nothing in it says which is the copy.
   const pick = waiting({ imageUrl: null }, { tuned: true }); webCopy(pick, 'b', { imageUrl: null });
   pick.merge(DAY('01-10')); pick.decide({ decision: 'discard' }, DAY('01-11'));
@@ -696,6 +708,11 @@ console.log('The cells of a person, and the right row, once');
   const long = waiting(series(['01-12', '01-19'])); long.decide({ decision: 'publish' }, DAY('01-09'), 'qn');
   const dates = (days, h) => long.collect(Object.assign(series(days, h), { id: child('01-12').id }), DAY('01-10')).action;
   check('a date more of a published series asks nobody, another hour does', [dates(['01-12', '01-19', '01-26']), dates(['01-12', '01-19', '01-26'], '19')], ['settled', 'row']);
+  const twoDates = (h) => { const s = series(['01-12', '01-19']); return Object.assign(s, { childEvents: s.childEvents.map((c, i) => (i ? Object.assign({}, c, { utcEndDate: DAY('01-19', h) }) : c)) }); };
+  const [filledIn, answered] = [waiting(twoDates('21')), waiting(twoDates('21'))];
+  const publish = { decision: 'publish' };
+  Object.assign(filledIn.row('qn'), publish); answered.decide(publish, DAY('01-09'), 'qn');
+  check('nor do the dates end at another hour unseen: a publish written before is not applied, one given before asks again', [answered.collect(twoDates('21'), DAY('01-10')).action, answered.collect(twoDates('23'), DAY('01-10', '09')).action, (filledIn.collect(twoDates('23'), DAY('01-10')), filledIn.decide({}, DAY('01-11'), 'qn').action)], ['settled', 'row', 'superseded']);
   // The run that saved the file and stopped before the sheet (docs/REVIEW_QUEUE.md, «decided_at»).
   const [a] = act([yes]);
   const [again] = act([yes], [a.doc], {}, DAY('01-12'));
