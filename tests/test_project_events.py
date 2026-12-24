@@ -162,6 +162,16 @@ def test_dec_025_a_secondary_copy_is_not_published_alone():
     assert skipped["not_publishable"] == 1, skipped
 
 
+def test_dec_024_an_event_that_waits_for_the_owner_is_not_published():
+    marked = [doc(content_id=f"m{i}", pilot={"da_approvare": v}) for i, v in enumerate((True, "sì", 1, 0, "", {}))]
+    page = doc(content_id="page")
+    page["source"]["discovery_strategy"] = "registry_page"
+    approved = [doc(content_id=f"ok{i}", pilot={"da_approvare": v}) for i, v in enumerate((False, None))]
+    out, skipped = p.build(marked + [page] + approved, "2026-10-13", BLOCKING)
+    assert [e["id"] for e in out["events"]] == ["ok0", "ok1"], out
+    assert skipped["not_publishable"] == len(marked) + 1, skipped
+
+
 def test_dec_025_a_merged_element_publishes_the_lead_link():
     kept = doc(content_id="qn:roma:evt:facebook:2", pilot={"lead": "qn:roma:evt:web:bbbb", "lead_url": "https://esempio.it/evento"})
     assert p.project(kept)["url"] == "https://esempio.it/evento"
