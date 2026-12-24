@@ -492,8 +492,9 @@ da una coppia che non c'è più se ne va. Un elemento con `review_pending` non c
 Quando è la fusione a mettere `requires_review`, segna in `pilot.merge_review` le ragioni che
 c'erano in quel momento; la corsa dopo lo toglie solo se la ragione della fusione non c'è più e
 nessun'altra fase ne ha aggiunta una. L'ordine di `first_written_at` si confronta come istante,
-non come testo. `filled_from` conserva le voci delle corse precedenti, perché i valori presi
-restano nel file. `source_title` vuoto o fatto di soli spazi, o `first_written_at` che non è un
+non come testo. `filled_from`, `native` e `derived` si riscrivono a ogni corsa della fusione. Una
+lettura nuova della fonte (`canonical-event.js`) ne toglie le voci dei campi che la fonte dà e, se
+il luogo è cambiato, quelle del luogo. `source_title` vuoto o fatto di soli spazi, o `first_written_at` che non è un
 istante UTC vero (niente 30 febbraio), fermano la fusione.
 
 **Chi comanda e chi resta.** Nel gruppo comanda la fonte di grado più alto (DEC-025, regola
@@ -514,7 +515,9 @@ longitudine. `pilot.filled_from` dice, per ogni campo preso così, il suo percor
 `content_id` da cui viene. La geografia non si copia: un luogo cambiato porta `geo_recompute`, il
 luogo per cui la zona del file fu calcolata (`venue`, `address`, `latitude`, `longitude`), e il
 gazetteer ricalcola zona e municipio. Lo toglie la fusione, se quel luogo torna o se una persona
-ha verificato la zona, oppure chi scrive una zona nuova (`canonical-event.js`). Oggi nessun flusso
+ha verificato la zona, oppure chi scrive una zona nuova (`canonical-event.js`). Se però, dopo la
+nuova lettura, una parte del luogo resta quella presa da una copia, il segno resta, con il luogo
+letto alla fonte. Oggi nessun flusso
 ricalcola la zona dopo la fusione: finché non c'è, un evento con il segno non esce. Una geografia
 `human_verified` non prende prove del luogo né si ricalcola; se le prove del luogo di una
 qualunque copia del gruppo sono diverse, l'elemento riceve `geo_verified_conflict` e va in coda.
