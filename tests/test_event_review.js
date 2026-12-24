@@ -149,6 +149,15 @@ console.log('The source is data');
   check('nor one that another of its rows says is off', r.verifiedRecord(rowsOff, ctx.now).dates.map((d) => d.slice(5, 10)), ['09-25', '10-09', '10-16']);
   const show = event({ extra: { has_child_events: true, event_frequency: 'CUSTOM', child_events: [], dates: { reading: 'period', start_at_utc: '2026-10-06T08:00:00.000Z', end_at_utc: '2027-04-11T17:00:00.000Z' } } });
   const asked = r.next(Object.assign({}, show, { review: { calls: [], tries: {}, class: LOCAL, title: TITLE.title } }), ctx).call.body.messages[1].content;
+  const seen = (item, occurrences) => r.verifiedRecord(Object.assign({ review: {}, previous: { occurrences: occurrences.map(([d, status]) => ({ start_at_utc: d, status })) } }, item), ctx.now);
+  const onFile = (...a) => seen(...a).dates.map((d) => d.slice(5, 10));
+  check('T38: nor one that only its file knows to be off, however the file writes the hour', onFile(series, [['2026-10-02T18:00:00Z', 'cancelled'], ['2026-10-09T18:00:00.000Z', 'scheduled']]), ['09-25', '10-09', '10-16']);
+  const own = '2026-09-25T18:00:00.000Z';
+  check('unless the source says of that date that it is on', [undefined, false].map((flag) => onFile(Object.assign({}, series, { is_cancelled_source_flag: flag }), [[own, 'cancelled']])[0]), ['10-02', '09-25']);
+  const days = [show.extra.dates.start_at_utc, '2027-04-11T08:00:00.000Z'];
+  const fair = Object.assign({}, show, { start_at_utc: days[0], extra: Object.assign({}, show.extra, { child_events: days.map((d) => ({ start_at_utc: d })) }) });
+  check('and a period with such a day is no period, as in the file', [[days[1], 'cancelled'], [days[1], 'scheduled'], ['2026-12-01T08:00:00.000Z', 'cancelled']].map((o) => [seen(fair, [o]).dates, seen(fair, [o]).end]), [[[days[0]], null], ...Array(2).fill([[days[0]], show.extra.dates.end_at_utc])]);
+  check('nor is it said not to come back', /^Recurring: (\w+)/m.exec(r.sourceText(Object.assign({}, fair, { previous: { occurrences: [{ start_at_utc: days[1], status: 'cancelled' }] } }), ctx.now))[1], 'yes');
   check('Phase 3.4: a period is shown by its two ends, in the source and in the record, and is not recurring', [asked.match(/from martedì 6 ottobre 2026 alle ore 10:00 to domenica 11 aprile 2027 alle ore 19:00/g).length, asked.includes('Recurring: no')], [2, true]);
 }
 
