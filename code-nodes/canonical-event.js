@@ -11,7 +11,7 @@
  * event alone (Phase 5.3).
  *
  * `previous`, on an item, is the file the event already has in `C Eventi/`: the workflow looks for
- * every name in `file_names`, because the id Facebook gives a series is the one of the date it shows.
+ * every name in `file_names`, because the file of a series may have the id of any of its dates (DEC-058).
  * The file it finds keeps its `content_id`, and what a person decided on it. What the workflow has to
  * respect: only no file at all is `null`; a reading that failed, or two files found for one event, go
  * in as they are and stop that event. The geography comes with its `geo` object, without which the
@@ -40,25 +40,33 @@ const REGISTRY = 'registry_page';
 const ARCHIVE_AFTER_DAYS = 7;
 const FAR_FUTURE_DAYS = 400;
 const DAY_MS = 86400000;
-/** PROVISIONAL, for the owner to confirm (DEC-057). Phase 3.4 reads every date of a source as a repeat, but of
- *  an exhibition Facebook gives only the first and the last day (and, when it is extended, the new last
- *  one). Few dates, the first two far apart and as long as opening hours, are what such a period looks
- *  like. */
-const PERIOD = { max_dates: 3, min_days_apart: 28, min_hours: 6 };
+/** DEC-057. Phase 3.4 reads every date of a source as a repeat, but of an exhibition Facebook gives only the
+ *  first and the last day (and, when it is extended, the new last one). Few dates, the first two far apart
+ *  and as long as opening hours, are what such a period looks like. */
+const PERIOD = { max_dates: 3, min_days_apart: 28, min_hours: 6,
+  // PROVISIONAL (DEC-049, point 5), as SHOW and the days of the week: DEC-057 does not give them.
+  max_days_off: 7, max_years_unsaid: 2, night_until: '06:00' };
+const MONTHS = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'];
 /** The words of an event that comes back, and of a date by which one signs up or buys, not of a closing. A
  *  word too many costs a look at the queue; one too few makes of two dates one period. The day on which an
  *  exhibition is closed comes back too, and says nothing: CLOSED is taken out first. */
 const DAY_NAME = '(?:luned|marted|mercoled|gioved|venerd|sabat|domenic)';
 const COUNT = '(?:[2-9]|due|tre|quattro|cinque|sei|sette|otto|nove|dieci|undici|dodici)';
-const CLOSED = new RegExp(`(?<!\\bal\\s+)\\bchius(?:o|ura)\\s+(?:il|ogni|tutt[ei]\\s+(?:le|i))\\s+${DAY_NAME}`, 'gi');
+const CLOSED = new RegExp(`(?:\\bchius(?:o|ura)(?<!\\bal\\s+chiuso)|\\b(?:tranne|eccetto|escluso))\\s+(?:il|ogni|tutt[ei]\\s+(?:le|i))\\s+${DAY_NAME}\\p{L}*(?:(?:(?:\\s*,|\\s+e)\\s+(?:il\\s+)?${DAY_NAME}\\p{L}*)+(?=\\s*(?:[.;!?)\\n]|$)))?|\\b${DAY_NAME}\\p{L}*\\s+chiuso\\b`, 'giu');
 const COMES_BACK = new RegExp([`\\b(?:ogni|tutt[ei]\\s+(?:le|i))\\s+(?:\\d|${COUNT}\\b|i{1,3}\\b|iv\\b|prim|second|terz|quart|ultim|mese|week[\\s-]?end|${DAY_NAME})`,
-  `\\b(?:(?:prim|second|terz|quart|ultim)[oaie]|i{2,3}|iv|[1-4]\\s?[ªº°])\\s+${DAY_NAME}`, '\\b(?:al|del)\\s+mese\\b', '\\b(?:mensil|settiman|cadenza\\b|replic(?:a|he)\\b|altern[aei]\\b|mercatin)',
+  `\\b(?:(?:prim|second|terz|quart|ultim)[oaie]|i{2,3}|iv|[1-4]\\s?[ªº°])\\s+${DAY_NAME}`, '\\b(?:al|del)\\s+mese\\b', '\\b(?:mensil|settiman|cadenza\\b|replic(?:a|he)\\b|altern[aei]\\b|mercatin|mostra[\\s-]+mercato)',
   `\\bappuntamenti\\b|\\b(?:${COUNT}|doppio|(?:prim|second|terz|quart|ultim)o)\\s+appuntamento\\b`,
-  '\\b(?:le|seguenti|prossime|nuove|altre)\\s+date\\b', `\\bedizioni\\s+di\\s+(?:gennaio|febbraio|marzo|aprile|maggio|giugno|luglio|agosto|settembre|ottobre|novembre|dicembre)`,
-  `\\b${COUNT}\\s+(?:date\\b|incontr|giornat|serat|spettacol|edizion|${DAY_NAME})`].join('|'), 'i');
+  '\\b(?:le|seguenti|prossime|nuove|altre)\\s+date\\b', `\\bedizioni\\s+di\\s+(?:${MONTHS.join('|')})`,
+  `\\b${COUNT}\\s+(?:date\\b|incontr|lezion|giornat|serat|spettacol|edizion|${DAY_NAME})`].join('|'), 'i');
+/** What makes an exhibition of a period (DEC-057), and the days of the week on which one says it is open: on
+ *  the others the page would be wrong. A day of the week with its date is a day; one written short counts
+ *  before another one or before its hours, since «mar» is a month too. */
+const SHOW = /\b(?:mostr[ae]|esposizion[ei]|exhibitions?)\b/i;
+const SHORT_DAY = '(?:lun|mar|mer|gio|ven|sab|dom)\\b';
+const HOUR = '(?:ore\\s+|h\\.?\\s*)?\\d{1,2}(?:[.:]\\d\\d)?';
+const OPEN_ON = new RegExp(`\\b(?:${SHORT_DAY}\\.?(?=\\s*(?:[-–—,/]|(?:e|al?)\\s)\\s*${SHORT_DAY}|\\s*(?::\\s*)?(?:(?:dalle\\s+)?${HOUR}\\s*[-–—]\\s*\\d|dalle\\s+${HOUR}\\s*alle\\b))|(?:(?:luned|marted|mercoled|gioved|venerd)[iì]|sabat[oi]\\b|domenic(?:a|he)\\b)(?!\\s+\\d{1,2}[°º]?(?:\\s+(?:${MONTHS.join('|')})|/(?:1[0-2]|0?[1-9])(?!\\d)))|week[\\s-]?end|festiv[io]\\b|ferial[ei]\\b|(?:mon|tues|wednes|thurs|fri|satur|sun)days?\\b)`, 'i');
 const EXTENDED = /prorog|prolung|estes|posticip|nuova\s+(?:data\s+di\s+)?chiusura/i;
 const SIGN_UP = /(?:iscri|prevend|prenot|bigliett|scont|promozion|offert|candidat|domand|adesion)[^.!?\n]{0,40}$/i;
-const MONTHS = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'];
 const DAY_WORDS = ['(?:primo|uno)', 'due', 'tre', 'quattro', 'cinque', 'sei', 'sette', 'otto', 'nove', 'dieci', 'undici', 'dodici', 'tredici', 'quattordici', 'quindici', 'sedici', 'diciassette', 'diciotto', 'diciannove',
   'venti', 'ventuno', 'ventidue', 'ventitr[eé]', 'ventiquattro', 'venticinque', 'ventisei', 'ventisette', 'ventotto', 'ventinove', 'trenta', 'trentuno'];
 /** Midnight written as an hour, not as the end of one: «a mezzanotte», «ore 24», «00:00», but not «dalle 21 alle 24» nor
@@ -290,21 +298,25 @@ function occurrencesOf(source, ownEnd, old, now) {
 /** The announcement, name and text. */
 const written = (source) => `${source.event_name || ''}\n${source.source_description || ''}`;
 
-/** The days on which the announcement says the event closes, as `month-day` or `year-month-day`: «dal 14
+/** The periods the announcement writes, `opens` and `closes`, each a day with the month and the year it has: «dal 14
  *  settembre al 7 marzo», «14/9/2026 - 7/3/2027», «fino al 7 marzo», «prorogata al 7 marzo». */
-function closingDays(source) {
+function writtenPeriods(source) {
   const day = `(?:(?:${['luned', 'marted', 'mercoled', 'gioved', 'venerd'].map((d) => `${d}[iì]`).join('|')}|sabato|domenica)\\s+)?(?:0?[1-9]|[12]\\d|3[01])[°º]?`;
   const month = `(?:\\s+(?:${MONTHS.join('|')})|[/.](?:1[0-2]|0?[1-9])(?!\\d))`;
   const year = '(?:(?:\\s+|[/.])20\\d\\d)?';
   const to = "a(?:l(?:l['’])?)?\\s*";
-  const said = new RegExp(`(?:da(?:l(?:l['’])?)?\\s*${day}(?:${month}${year})?,?\\s+${to}|(?<!\\d)${day}${month}${year}\\s*[-–—]\\s*|(?:fino|sino|prorogat[aoie])\\s+${to})(${day}${month}${year})(?!\\d)`, 'gi');
+  const said = new RegExp(`(?:da(?:l(?:l['’])?)?\\s*(${day}(?:${month}${year})?),?\\s+(?:(?:fino|sino)\\s+)?${to}|(?<!\\d)(${day}${month}${year})\\s*[-–—]\\s*|(?:fino|sino|prorogat[aoie])\\s+${to})(${day}${month}${year})(?!\\d)`, 'gi');
   const all = written(source);
-  return new Set([...all.matchAll(said)].filter((m) => !SIGN_UP.test(all.slice(0, m.index))).map(([, last]) => {
-    const [d, m, y] = last.toLowerCase().replace(/^\D+/, '').split(/[°º]?[\s/.]+/);
-    const pad = (n) => String(n).padStart(2, '0');
-    return `${y ? `${y}-` : ''}${pad(MONTHS.indexOf(m) + 1 || m)}-${pad(d)}`;
-  }));
+  const parts = (s) => { const [d, m, y] = s.toLowerCase().replace(/^\D+/, '').split(/[°º]?[\s/.]+/); return { d: parseInt(d, 10), m: m && (MONTHS.indexOf(m) + 1 || Number(m)), y: y && Number(y) }; };
+  return [...all.matchAll(said)].filter((m) => !SIGN_UP.test(all.slice(0, m.index))).map(([, from, dashed, last]) => {
+    const closes = parts(last);
+    const opens = from || dashed ? parts(from || dashed) : null;
+    return { closes, opens: opens && !opens.m ? Object.assign(opens, { m: closes.m, y: closes.y }) : opens };
+  });
 }
+const isDay = ({ d, m, y }, iso) => { const [Y, M, D] = iso.split('-').map(Number); return D === d && M === m && (!y || Y === y); };
+/** How many days a written day is from another; without its year, from the nearest one. */
+const daysOff = ({ d, m, y }, iso) => Math.min(...(y ? [y] : [-1, 0, 1].map((n) => Number(iso.slice(0, 4)) + n)).map((Y) => Math.abs(Date.UTC(Y, m - 1, d) - Date.parse(iso)) / DAY_MS));
 
 /** Whether the text writes this day, with its month: «15 novembre», «15 e 29 novembre», «15/11»,
  *  «15-11-2026», «2026-11-15», «quindici novembre». */
@@ -315,11 +327,13 @@ function writes(all, day) {
   return new RegExp(`(?<![\\d\\p{L}])(?:(?:0?${d}[°º]?|${DAY_WORDS[d - 1]})${name}|0?${d}(?:[/.]0?${m}(?!\\d)|-0?${m}-(?:20)?\\d\\d(?!\\d))|20\\d\\d-0?${m}-0?${d}(?!\\d))`, 'iu').test(all);
 }
 
-/** What the dates of the source are: `repeats`, as Phase 3.4 reads them; a `period`, when the
- *  announcement says it and closes it on the last date; `unclear`, when they only look like one, when
- *  the announcement also speaks of an event that comes back, or when one of the dates is cancelled. Of three
- *  dates the one in the middle is the old closing: written without a word of an extension, it is a repeat.
- *  A last date without a duration ends when it starts (Phase 3.3): that is no closing to write as exact. */
+/** What the dates of the source are: `repeats`, as Phase 3.4 reads them; a `period`, when the announcement
+ *  of an exhibition says it, opens it on the first date and closes it on the last; `unclear`, when they only
+ *  look like one, when the announcement also speaks of an event that comes back or of the days of the week on
+ *  which it is open, or when one of the dates is cancelled. Of three dates the one in the middle is the old
+ *  closing: written without a word of an extension, it is a repeat. A last date that ends in the night closes
+ *  on the day before; one without a duration ends when it starts (Phase 3.3): that is no closing to write as
+ *  exact. */
 function datesOf(source, ownEnd = null) {
   const dates = (source.start_at_utc && occurrencesOf(source, ownEnd, null, 0)) || [];
   const day = (o) => rome(o.start_at_utc).date;
@@ -327,11 +341,17 @@ function datesOf(source, ownEnd = null) {
   const long = dates.map((o) => Date.parse(o.end_at_utc) - Date.parse(o.start_at_utc) >= PERIOD.min_hours * 3600000);
   const last = dates[dates.length - 1];
   const all = written(source);
-  const said = [...closingDays(source)];
-  const closes = said.length > 0 && said.every((d) => day(last).endsWith(d));
-  const comesBack = COMES_BACK.test(all.replace(CLOSED, ' ')) || (dates.length === 3 && writes(all, day(dates[1])) && !EXTENDED.test(all));
-  if (closes && last.end_at_utc > last.start_at_utc && long.some(Boolean) && !comesBack && !dates.some((o) => o.status === 'cancelled')) return { reading: 'period', start_at_utc: dates[0].start_at_utc, end_at_utc: last.end_at_utc };
-  return { reading: closes || long.every(Boolean) ? 'unclear' : 'repeats' };
+  const said = writtenPeriods(source);
+  const closesOn = (days) => said.length > 0 && said.every(({ closes }) => days.some((iso) => isDay(closes, iso)));
+  const end = last.end_at_utc ? rome(last.end_at_utc).date : day(last);
+  const before = last.end_at_utc && rome(last.end_at_utc).time < PERIOD.night_until ? new Date(Date.parse(end) - DAY_MS).toISOString().slice(0, 10) : end;
+  const closes = closesOn([end, before]);
+  const opens = said.every((p) => !p.opens || daysOff(p.opens, day(dates[0])) <= PERIOD.max_days_off);
+  const dated = said.some((p) => p.closes.y) || day(last) <= Number(day(dates[0]).slice(0, 4)) + PERIOD.max_years_unsaid + day(dates[0]).slice(4);
+  const open = all.replace(CLOSED, ' ');
+  const comesBack = COMES_BACK.test(open) || OPEN_ON.test(open) || (dates.length === 3 && writes(all, day(dates[1])) && !EXTENDED.test(all));
+  if (SHOW.test(all) && closes && opens && dated && last.end_at_utc > last.start_at_utc && long.some(Boolean) && !comesBack && !dates.some((o) => o.status === 'cancelled')) return { reading: 'period', start_at_utc: dates[0].start_at_utc, end_at_utc: last.end_at_utc };
+  return { reading: closes || closesOn([day(last)]) || long.every(Boolean) ? 'unclear' : 'repeats' };
 }
 
 const live = (occurrences) => (occurrences || []).filter((o) => o.status === 'scheduled');
@@ -342,15 +362,30 @@ function effectiveEnd(source, end, occurrences) {
   return ends.length === 0 ? end || source.start_at_utc : ends.reduce((a, b) => (a > b ? a : b));
 }
 
-/** The flags on the dates that the file already has. A source that now lists or writes less than before does
- *  not settle them: a person does, with an answer (`pilot.review`) or by taking the flag off the file. */
-const TO_CONFIRM = 'period_to_confirm', UNCLEAR = 'period_or_repeats_unclear';
+/** What the file already says of the dates: a doubt, or a period, the one file with the identity of a series
+ *  and no series in it. A source that now lists or writes less than before does not make repeats of them: a
+ *  person does, with an answer (`pilot.review`) or by taking the flag off the file. An answer holds for the
+ *  dates it was given on: other dates, or a period in between, are a new question. */
+const UNCLEAR = 'period_or_repeats_unclear';
 const flagged = (old, flag) => [object(old.quality).review_flags].flat().includes(flag);
-const inDoubt = (old) => [TO_CONFIRM, UNCLEAR].some((flag) => flagged(old, flag) && ![object(object(old.pilot).review).answered].flat().includes(flag));
+const wasPeriod = (old) => !old.series && /-series$/.test(old.content_id);
+const dateList = (dates) => JSON.stringify((dates || []).map((o) => [Date.parse(o.start_at_utc), Date.parse(o.end_at_utc), o.status]));
+const sameQuestion = (old, occurrences) => dateList(occurrences) === dateList(old.occurrences);
+function inDoubt(old, occurrences) {
+  const answered = [object(object(old.pilot).review).answered].flat().includes(UNCLEAR);
+  return wasPeriod(old) || (answered ? !sameQuestion(old, occurrences) : flagged(old, UNCLEAR));
+}
+/** `pilot.review` of the file, as it is but for the answers on a question that is over. */
+function reviewOf(old, occurrences) {
+  const review = object(old.pilot).review;
+  if (sameQuestion(old, occurrences) || !review) return {};
+  const without = ['answered', 'skipped'].filter((k) => Array.isArray(review[k])).map((k) => ({ [k]: review[k].filter((code) => code !== UNCLEAR) }));
+  return { review: Object.assign({}, review, ...without) };
+}
 
 /** When an event is on: a period has a start and an end, as a single event has, and no repeats. A date
  *  still listed that only the file knows to be cancelled (T38) makes it uncertain, as one the source says,
- *  and so do repeats where the file has a doubt on the dates. */
+ *  and so do repeats where the file has a period or a doubt. */
 function calendar(item, old, now) {
   const end = object(item.event).end_at_utc || null;
   const dates = datesOf(item, end);
@@ -358,7 +393,7 @@ function calendar(item, old, now) {
   const listed = [item, ...(object(item.extra).child_events || [])].map((d) => d.start_at_utc);
   const off = (occurrences || []).some((o) => o.status === 'cancelled' && listed.includes(o.start_at_utc));
   if (dates.reading === 'period' && !off) return { reading: dates.reading, start: dates.start_at_utc, end: dates.end_at_utc, occurrences: null };
-  const reading = dates.reading === 'period' || (occurrences && inDoubt(old)) ? 'unclear' : dates.reading;
+  const reading = dates.reading === 'period' || (occurrences && inDoubt(old, occurrences)) ? 'unclear' : dates.reading;
   return { reading, start: item.start_at_utc, end, occurrences };
 }
 
@@ -440,22 +475,33 @@ function rejectReason({ item, geography, geoReject, editorial, verification, tit
   return codes[0] || (item.source_image_url ? null : 'no_image');
 }
 
+/** The id of an event without a file. Of a series (DEC-058) it is the one of its first date, because the one
+ *  Facebook gives is that of the date it shows, and changes with it. Of two dates at one hour the order of the
+ *  list says nothing. */
+function firstDateId({ source_event_id: id, start_at_utc: start, extra }) {
+  const dates = [{ id, start_at_utc: start }, ...(object(extra).child_events || []).filter((c) => c.id !== id)];
+  const [first] = dates.filter((d) => /^\d+$/.test(d.id) && d.start_at_utc).map((d) => `${d.start_at_utc} ${d.id}`).sort();
+  return first ? first.split(' ')[1] : id;
+}
+
 /** The identity the event keeps (Phase 2.1): the one of its file, when it has one. */
 function identity(item, isSeries, old) {
   const id = item.source_event_id;
   if (typeof id !== 'string' || !/^\d+$/.test(id)) throw new Error(`source_event_id: a Facebook event id required, not ${String(JSON.stringify(id)).slice(0, 40)}`);
-  if (old.content_id === undefined) return { key: id, content_id: `qn:roma:evt:facebook:${id}${isSeries ? '-series' : ''}` };
+  const key = firstDateId(item);
+  if (old.content_id === undefined) return { key, content_id: `qn:roma:evt:facebook:${key}${isSeries ? '-series' : ''}` };
   const m = CONTENT_ID.exec(old.content_id);
   if (!m || !identities(item).includes(m[1])) throw new Error(`${id}: the previous file is of ${old.content_id}`);
   return { key: m[1], content_id: old.content_id, changed: Boolean(m[2]) !== isSeries };
 }
 
-/** Phase 3.1: `image_removed` is a person's decision, and it holds for whatever image comes next. */
+/** Phase 3.1: `image_removed` is a person's decision, and it holds for whatever image comes next. Two
+ *  addresses with one path are one image (DEC-056). */
 function mediaOf(item, old) {
   const kept = object((Array.isArray(old.media) ? old.media : [])[0]);
   const removed = kept.image_removed === true || kept.copyright_status === 'do_not_use';
   if (!item.source_image_url) return removed ? [Object.assign({}, kept, { image_removed: true })] : [];
-  const path = (url) => String(url || '').replace(/[?#].*$/, '');
+  const path = (url) => String(url || '').replace(/^https?:\/\/[^/?#]*|[?#].*$/gi, '');
   const same = path(kept.source_image_url) === path(item.source_image_url);
   const file = same ? kept : {};
   return [{
@@ -510,6 +556,7 @@ function sinceFusion(event, pilot, read, same) {
 const CONTRADICTS = ['outside_rome', 'name_coord_mismatch'];
 const GEOGRAPHY = ['municipality_code', 'municipality_candidates', 'publication_zone_id', 'neighbourhood_id', 'geo_level', 'geo_basis',
   'geo_verification_status', 'geo_conflict', 'human_verified_at', 'human_verified_by', 'geo_logic_revision'];
+const UNDETERMINED = 'municipality_undetermined'; // DEC-054: it goes with `municipality_candidates`
 
 /** An event read from another address, a page's for one, waits for the owner whatever the run says of itself. */
 const foundAs = (item, run) => (run.discovery_strategy !== MANUAL || item.own_address === true ? run : Object.assign({}, run, { discovery_strategy: REGISTRY, collected_at: null }));
@@ -539,7 +586,7 @@ function canonicalEvent(given, runValue, now, previous, zoneNames = []) {
   const silent = object(item.review).no_answer || [];
   // The hash holds neither the other dates of a series nor an end; the hour a copy corrected is the fusion's.
   const was = (k) => (`event.${k}` in object(before.pilot.native) ? before.pilot.native[`event.${k}`] : before.event[k]);
-  const when = (dates, from, to) => JSON.stringify(Array.isArray(dates) ? dates.map((o) => [Date.parse(o.start_at_utc), Date.parse(o.end_at_utc), o.status]) : [Date.parse(from), Date.parse(to)]);
+  const when = (dates, from, to) => (Array.isArray(dates) ? dateList(dates) : JSON.stringify([Date.parse(from), Date.parse(to)]));
   const sameDates = when(occurrences, startsAt, end) === when(old.occurrences, was('start_at_utc'), was('end_at_utc'));
   const unchanged = sameDates && before.source.source_hash === object(item.source).source_hash;
   if (old.content_id && silent.length) throw new Error(`${id.key}: no answer for ${silent.join(', ')}, the file it has stays${unchanged ? '' : ', but its source has changed'}`);
@@ -575,11 +622,7 @@ function canonicalEvent(given, runValue, now, previous, zoneNames = []) {
     day: next ? next.start_at_utc : reading === 'unclear' ? null : startsAt, lastDay: reading === 'period' ? end : null });
   const verification = stale ? Object.assign({}, answer, { passed: false, flags: ['second_verification_of_another_record', ...(answer.flags || [])] }) : answer;
   const toApprove = strategy !== MANUAL;
-  // While DEC-057 is open a period waits in the queue (DEC-049, point 5): the flag tells a person why, and the
-  // code it brings stops it in the fusion and on the site. Once in the file the flag stays, whatever the source
-  // says next, until the owner confirms and this list is emptied.
-  const toConfirm = reading === 'period' || flagged(old, TO_CONFIRM) ? [TO_CONFIRM] : [];
-  const reject = rejectReason({ item, geography, geoReject, editorial, verification, title, toApprove: toApprove || toConfirm.length > 0 });
+  const reject = rejectReason({ item, geography, geoReject, editorial, verification, title, toApprove });
   const aiZone = String(geo.ai_zone || '').split(' | ').filter((n) => zoneNames.includes(n)).join(' | ') || null; // a model's free text is not kept
   const start = rome(startsAt);
   // The place a person saw when setting the zone stays with it, while the source says no other one, nor that it is online.
@@ -592,10 +635,11 @@ function canonicalEvent(given, runValue, now, previous, zoneNames = []) {
     event_mode: eventMode(item), venue: at.venue, address: at.address, latitude: at.latitude, longitude: at.longitude,
     cost_type: 'unknown', price_text: item.cost_raw, booking_url: item.booking_url_raw, organizer_name: item.organizer.name,
   }, before.pilot, read, same);
-  const warnings = [...(item.cost_raw ? [] : ['unknown_cost']), ...(Array.isArray(geo.warnings) ? geo.warnings : []),
+  const warnings = [...(item.cost_raw ? [] : ['unknown_cost']), ...(Array.isArray(geo.warnings) ? geo.warnings : []).filter((w) => w !== UNDETERMINED),
+    ...((geography.municipality_candidates || []).length ? [UNDETERMINED] : []), // of the zone on the file, which may be a person's
     ...(Date.parse(startsAt) > Date.parse(now) + FAR_FUTURE_DAYS * DAY_MS ? ['implausible_far_future_date'] : [])];
   const flags = [...new Set([...(verification.checks ? [] : ['second_verification_missing']),
-    ...(Array.isArray(verification.flags) ? verification.flags : []), ...(title ? [] : ['title_missing']), ...(reading === 'unclear' ? [UNCLEAR] : []), ...toConfirm,
+    ...(Array.isArray(verification.flags) ? verification.flags : []), ...(title ? [] : ['title_missing']), ...(reading === 'unclear' ? [UNCLEAR] : []),
     ...(rome(next ? next.start_at_utc : startsAt).time === '00:00' && !writesMidnight(item) ? ['start_time_unknown'] : []), ...(toApprove ? ['owner_url_required'] : []),
     ...(REVERSIBLE.includes(object(old.lifecycle).status) ? ['reactivated'] : []),
     ...(item.is_cancelled_source_flag ? ['occurrence_cancelled'] : []), ...(geography.geo_conflict === true ? ['geo_conflict'] : [])])];
@@ -639,7 +683,7 @@ function canonicalEvent(given, runValue, now, previous, zoneNames = []) {
       execution_id: work.execution_id || null, generated_at: object(old.workflow).generated_at || now, updated_at: now,
     },
     publication: old.publication || { desired_status: 'pending', wordpress_post_id: null },
-    pilot: Object.assign({}, before.pilot, pilot, {
+    pilot: Object.assign({}, before.pilot, pilot, reviewOf(old, occurrences), {
       workstream: 'C', registro_id: item.extra.registro_id || before.pilot.registro_id || null, costo: object(item.costo).usd === undefined ? before.pilot.costo || null : item.costo,
       source_title: item.event_name, first_written_at: before.pilot.first_written_at || now, originale: run.original,
       verifica: Object.assign({}, verification, { passed: verification.passed === true, stato: reject === null || FLAGGING.has(reject) ? 'verificato' : 'bozza non verificata' }),
@@ -654,7 +698,7 @@ function canonicalEvent(given, runValue, now, previous, zoneNames = []) {
 /* ----- context switch: module under plain Node, adapter inside n8n ------- */
 
 if (typeof $input === 'undefined') {
-  module.exports = { MANUAL, REGISTRY, BLOCKING, FLAGGING, instant, pageKey, registryId, sourceObject, geoInput, sourceEvents, identities, occurrencesOf, closingDays, datesOf, effectiveEnd,
+  module.exports = { MANUAL, REGISTRY, BLOCKING, FLAGGING, instant, pageKey, registryId, sourceObject, geoInput, sourceEvents, identities, occurrencesOf, datesOf, effectiveEnd,
     claim, rome, slug, eventMode, rejectReason, canonicalEvent };
   return;
 }
