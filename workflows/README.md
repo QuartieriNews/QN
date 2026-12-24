@@ -41,11 +41,12 @@ refused a change to one of them; since then it saves one, as it saved this timeo
 node that writes the cost file, carries «Google Drive account» like the other two Drive nodes of the
 workflow since 18 November 2026 (T-C-costo). Still open:
 
-- `staging_C_fusion`: nothing sets `pilot.review_pending` before «Fusione», as
-  `docs/pilota/CONTRATTI.md` («C · La fusione dei doppioni») requires.
 - `staging_C_fusion`: nothing reads `pilot.geo_recompute`, so an event whose venue, address or
   coordinates came from another source keeps its old geography; the gazetteer resolution has
   to run before «Aggiorna», leaving `human_verified` geography as it is.
+- `staging_C_fusion`: while the editorial filter has not passed its calibration every Facebook event
+  is written with `editorial_uncertain`, so every group with a Facebook copy waits; and nothing yet
+  writes into the file the decision a person takes in the queue, so no such group can merge.
 - `staging_C_fusion` and the canonical write (below) can run at the same time, and fusion then
   writes back a copy older than the one the write wrote; the two have to run one after the
   other, or the write has to check the revision it read. Fusion does not take the write's
