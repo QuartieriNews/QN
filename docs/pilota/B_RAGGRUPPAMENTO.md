@@ -57,7 +57,13 @@ hanno il solo giorno, quello che l'elenco scrive per ogni voce (DEC-041); quelli
     forma («due», «2 persone») è una risposta fuori forma (sezione 6). Due parole diverse per la
     stessa cosa («auto», «vettura») non sono uguali: la scheda allora non si fonde da sola, va in
     dubbio;
-  - `case_status` e `persone`, i segnali dei casi di DEC-034, punto 5, come la scheda della fase 2;
+  - `case_status` e `persone`, i segnali dei casi di DEC-034, punto 5, come la scheda della fase 2.
+    Il codice mette `persone` anche quando il modello non lo dice: un'età sotto i 18 anni, una parola
+    per un minore nella `sintesi`, il tipo `morte` (R-C05; per ogni morte, anche con la causa nota, è
+    PROVVISORIO);
+  - `nel_comune`: sì, no o vuoto; no se almeno un luogo del fatto è fuori dal Comune di Roma, vuoto
+    se il testo non lo dice. `fatto_minore`: sì o no, una persona sola fermata o denunciata per un
+    fatto di poco conto. Li chiede B-R2: una scheda salvata prima non li ha;
   - `fa_nomi`: sì o no, e nient'altro. Sì quando il testo che il modello legge del record indica per
     nome almeno una persona coinvolta nel fatto di quella scheda, anche con il solo cognome o le
     sole iniziali; non conta chi il fatto lo comunica o lo commenta. In un record con più fatti ogni
@@ -69,7 +75,14 @@ hanno il solo giorno, quello che l'elenco scrive per ogni voce (DEC-041); quelli
     Una scheda con `aggiornamento` è di cronaca e porta il `tipo` e la `data_fatto` del fatto a cui
     l'aggiornamento si riferisce, non quelli della convalida o della sentenza (R-C01: l'aggiornamento
     è dello stesso fatto);
-  - `sintesi`: una riga.
+  - `sintesi`: una riga; `sintesi_da_rivedere`, che scrive il codice: i motivi per cui una persona la
+    legge prima di una pagina (età, iniziali, parole di colpa, nazionalità, casa, contatti, forse un
+    nome). Ne vede circa la metà.
+- **Che cosa una scheda dice contro la pubblicazione** del suo fatto, anche con le fonti giuste, in
+  quest'ordine: `persone`; `fuori_comune`, per `nel_comune` no o per un luogo di livello `altro` che
+  non è Roma (R-C07; per un fatto fuori solo in parte PROVVISORIO, DEC-055, domanda 5);
+  `comune_non_detto`, quando nessuna scheda del fatto dice sì (DEC-042, regola 1); `fatto_minore`
+  (PROVVISORIO, DEC-055, domanda 4). Basta una scheda.
 - **I fatti,** uno per gruppo: il `content_id` di CONTRATTI sulla scheda che lo ha aperto;
   `aperto_il`, l'istante UTC della prima scrittura, che non cambia; lo stato (`aperto`,
   `in_dubbio`, `unito`); i record, con il ruolo `apre`, `stesso_fatto` o `aggiornamento` (una
