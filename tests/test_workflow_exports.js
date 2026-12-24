@@ -1196,6 +1196,59 @@ check('the download keeps the run_limit the reading passes', runLimit({ run_limi
     new Set(tables).size === 3 && G.nodes.filter((n) => n.type === 'n8n-nodes-base.googleDrive').map((n) => n.name).join() === 'Salva su Drive');
 }
 
+// T-B-V-30: staging_B_voce (workflows/README.md, «La voce delle notizie»). The runs are in tests/test_news_item_run.js.
+{
+  const V = JSON.parse(fs.readFileSync(path.join(DIR, 'staging_B_voce.json'), 'utf8'));
+  const node = (name) => V.nodes.find((n) => n.name === name) || { parameters: {} };
+  const to = (name, out) => (((V.connections[name] || {}).main || [])[out || 0] || []).map((x) => x.node).join();
+  const reach = (from, avoid) => {
+    const seen = new Set();
+    const queue = [from];
+    while (queue.length) {
+      const n = queue.shift();
+      if (seen.has(n) || n === avoid) continue;
+      seen.add(n);
+      for (const br of (V.connections[n] || {}).main || []) for (const x of br || []) queue.push(x.node);
+    }
+    return seen;
+  };
+  const start = V.nodes.find((n) => n.type === 'n8n-nodes-base.manualTrigger').name;
+  const calls = V.nodes.filter((n) => /api\.openai\.com/.test(n.parameters.url || '')).map((n) => n.name);
+  const said = fs.readFileSync(path.join(DIR, '..', 'prompts', 'CHANGELOG.md'), 'utf8').split(/^---$/m).filter((e) => /^Files?: .*`NOTIZIE_VOCE\.md`/m.test(e));
+  check('T-B-V-30 the entry of its prompts says who uses them', said.length > 0 && /^Revision: .*`staging_B_voce`/m.test(said[0]) && !said.some((e) => /No workflow uses them/.test(e)));
+  check('T-B-V-30 it is off, and only a person starts it', V.active === false && V.nodes.filter((n) => /trigger|webhook/i.test(n.type)).length === 1);
+  check('T-B-V-30 no execution is saved, neither one that succeeds nor one that fails, and its errors reach the alert flow',
+    V.settings.saveDataSuccessExecution === 'none' && V.settings.saveDataErrorExecution === 'none' && V.settings.saveManualExecutions === false && V.settings.saveExecutionProgress === false &&
+    V.settings.errorWorkflow === JSON.parse(fs.readFileSync(path.join(DIR, 'staging_B_avviso.json'), 'utf8')).id);
+  check('T-B-V-30 every Code node is one of the three files of the step', V.nodes.filter((n) => n.type === 'n8n-nodes-base.code').every((n) => /^\/\*\*\s*\n \* news-(item|item-run|fact)\.js —/.test(n.parameters.jsCode)));
+  const params = String(node('Parametri').parameters.jsonOutput);
+  check('T-B-V-30 the parameters come first, and a bound of the spend has to be given', to(start) === 'Parametri' && /^=\{\{ \{ max_voci: 5, tetto_usd: null, only: \[\], /.test(params));
+  const { MODELS } = require(path.join(CODE, 'news-item.js'));
+  let prices = null;
+  try { prices = new Function('$now', '$execution', `return (${params.replace(/^=\{\{/, '').replace(/\}\}$/, '')}).prezzi;`)({ toUTC: () => ({ toISO: () => '' }) }, {}); } catch (e) { prices = e.message; }
+  check('T-B-V-30 the prices are those of news-item.js', JSON.stringify(prices) === JSON.stringify(MODELS), JSON.stringify(prices));
+  const block = (name) => /```text\n([^]*?)\n```/.exec(fs.readFileSync(path.join(ROOT, 'prompts', name), 'utf8'))[1];
+  const given = Object.fromEntries((node('Testi dei prompt').parameters.assignments || { assignments: [] }).assignments.map((a) => [a.name, a.value]));
+  check('T-B-V-30 the two prompts are those of prompts/, byte for byte', given.scrittura === block('NOTIZIE_VOCE.md') && given.verifica === block('NOTIZIE_VERIFICA.md'));
+  check('T-B-V-30 the run is opened on Drive before the list of the runs is read', to('Apri la corsa') === 'Elenco delle prove' && !reach(start, 'Apri la corsa').has('Elenco delle prove'));
+  check('T-B-V-30 no call goes without its check of the spend and its mark on Drive, one after the other', calls.length === 2 &&
+    [['Prima chiamata', 'Si scrive?', 'In file: prima', 'Segna la prima', 'Modello: voce'], ['Seconda chiamata', 'Si verifica?', 'In file: seconda', 'Segna la seconda', 'Modello: verifica']].every((way) =>
+      way.slice(1).every((n, i) => to(way[i]) === n && Object.values(V.connections).flatMap((c) => c.main.flat()).filter((x) => x.node === n).length === 1) &&
+      node(way[1]).parameters.conditions.conditions[0].leftValue === '={{ $json.marca.chiedi }}' && to(way[1], 1) === 'Chiusura: dati'));
+  check('T-B-V-30 a call to the model is never sent again by itself, and waits one minute at the most', calls.every((n) => !node(n).retryOnFail && node(n).parameters.options.timeout === 60000));
+  // Two calls, the writes and the report after the last start: they end before n8n stops the run, and that before another may start.
+  const { PRESA_MS, INIZIO_MS } = require(path.join(CODE, 'news-item-run.js'));
+  check('T-B-V-30 the last fact ends inside the timeout, and the timeout inside the time another run waits', INIZIO_MS + 2 * 60000 + 120000 <= V.settings.executionTimeout * 1000 && V.settings.executionTimeout * 1000 < PRESA_MS);
+  const COSTI = '1nA9_-WOaPrjP8gU37pKIcuB3FGzSbyeG';
+  const writes = V.nodes.filter((n) => n.type === 'n8n-nodes-base.googleDrive').map((n) => n.parameters.folderId.value);
+  check('T-B-V-30 it writes in the folder it found or made in prove, and its costs in costi; it only reads the Data tables', writes.length === 5 &&
+    writes.every((f) => f === "={{ $('Cartella').first().json.id }}" || f === "={{ $('Uno per documento').item.json.cartella }}") && params.includes(`"costi": "${COSTI}"`) &&
+    JSON.parse(node('Crea la cartella').parameters.jsonBody).parents.join() === '18fpYsHWhxZA_P3G2K1vv-EMB_ioH-DQ7' &&
+    V.nodes.filter((n) => n.type === 'n8n-nodes-base.dataTable').every((n) => n.parameters.operation === 'get'));
+  const strings = (v) => (typeof v === 'string' ? [v] : v && typeof v === 'object' ? Object.values(v).flatMap(strings) : []);
+  check('T-B-V-30 no expression has two braces that close inside it: n8n would end it there', V.nodes.every((n) => strings(n.parameters).filter((x) => x[0] === '=').every((x) => x.split('}}').length <= 2)));
+}
+
 console.log('');
 if (failures === 0) {
   console.log(`ALL PASS (${checks} checks)`);
