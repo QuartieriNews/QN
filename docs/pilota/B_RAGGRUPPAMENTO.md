@@ -34,8 +34,8 @@ automatica solo con le prove, il resto va in dubbio.
 Dall'11 al 14 novembre 2026: circa 60 record nuovi al giorno (29 di Abitare a Roma, 28 di Il Faro
 Online, 2–3 della Questura, meno di uno dei Carabinieri). Dai titoli, è cronaca circa un terzo dei
 record delle due testate, forse meno, e quasi tutti quelli della Questura. I record della Questura
-non hanno data: `news-parse.js` non ne legge (in una sonda del 15 novembre l'elenco mostrava un
-giorno per voce: da verificare). Le testate chiuse non entrano: B non ha una fonte `news_index`
+hanno il solo giorno, quello che l'elenco scrive per ogni voce (DEC-041); quelli raccolti prima che
+`news-parse.js` lo leggesse non hanno data. Le testate chiuse non entrano: B non ha una fonte `news_index`
 (scelta 4).
 
 ## 3. Che cosa esce
