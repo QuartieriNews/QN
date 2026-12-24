@@ -524,7 +524,8 @@ const maskContacts = (() => {
 /** The messages of one pass, the same for both: neither sees the other's answer, and neither sees
  *  `isOnline`, the coordinates, `location.id` (gazetteer.json → resolution) or a contact of the source. */
 function modelInput(ctx, geo) {
-  const cut = (s, max) => [...maskContacts(s).trim().slice(0, 2 * max)].slice(0, max).join('');
+  // Square brackets are only our marks («[telefono]»): the source's own become round.
+  const cut = (s, max) => [...maskContacts(s.replace(/[[［]/g, '(').replace(/[\]］]/g, ')')).trim().slice(0, 2 * max)].slice(0, max).join('');
   const field = (v) => cut(text(v), MAX_FIELD);
   const record = {
     title: cut(ctx.title, MAX_TEXT),

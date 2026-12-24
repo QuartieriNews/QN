@@ -55,6 +55,59 @@ Revision bumped: **none.** `generation_revision` belongs to the article of the p
 
 ---
 
+## 24 December 2026 — Sitting check: what denies a fact, and two questions first
+
+File: `code-nodes/sitting-facts.js` (`CHECK` and the form of its answer). `READ` and
+`REWRITE` do not change.
+
+What changed:
+
+- For a voted act the minute of the outcome of that act is enough. A true detail heard at
+  another minute does not change the outcome: the model gives the minute in `altri_minuti`,
+  and the code makes a doubt of one more than five minutes away from the fact.
+- When only the main minute is wrong the outcome is «dubbio»; the code imposes it. The right
+  one has its own field, `minuto_giusto`.
+- Before it judges, the model says twice, for the transcript and for our title and
+  summary, whether the thing is begun, taken up again or finished, and whether it is
+  done, going on or still to do. The code compares the two and makes a doubt of a difference.
+
+Why: on one sitting read twice (4043, 4050) the check had stopped two true facts, one for its
+minute, and had not seen that works «begun» were works taken up again.
+
+Revision bumped: **none, and none applies**, as below. `schema_version` stays
+`pilot-sitting-facts-0.4`: the first reading does not change, so a saved one can be
+checked again without asking the reader.
+
+---
+
+## 24 December 2026 — Sitting reader: private people, «all'unanimità», a second writing
+
+File: `code-nodes/sitting-facts.js` (`READ`, `CHECK` and the new `REWRITE`). These
+prompts live in the node that sends them, and this is their first entry.
+
+What changed:
+
+- `READ` and `CHECK`: nothing on who a person without a public office is, not even
+  without the name (trade, kinship, story, illness, death). Who speaks for a committee,
+  an association or a firm keeps that role, as DEC-105 wants: provisional. When a place
+  is named after somebody, only the place, the day and what changes.
+- `READ` and `CHECK`: «all'unanimità» only if the transcript says it.
+- `REWRITE`, new: title and summary of a fact dropped only for copied words, once more
+  in our words, with the same content. It gets those words and the places, not the
+  transcript. The title of an act is to be said in other words, because the check for
+  copied words pardons only the names of places.
+
+Why: on the five recordings read on 24 December one fact told of a person who could be
+recognised without a name, the second model called a vote unanimous that the
+transcript does not call so, and one voted act was lost for copied words. In the two
+runs since (4049, 4050) the first two did not come back, and `REWRITE` ran once.
+
+Revision bumped: **none, and none applies.** `generation_revision` and
+`geo_logic_revision` belong to the events pipeline. The node's `schema_version` goes to
+`pilot-sitting-facts-0.4`, so a first reading made with the earlier words is not resumed.
+
+---
+
 ## 24 December 2026 — Channel B grouping prompts added
 
 Files: `NOTIZIE_SCHEDA.md` (the schede of a record, text `f20c13f0c75e1525`), `NOTIZIE_CONFRONTO.md` (the
