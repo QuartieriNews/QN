@@ -114,6 +114,44 @@ handling of each item as the input it was given. «Piano» throws each to its er
 item with the error of the reading (T29): a listing of `C Eventi/` that does not show `scritture/`,
 an empty one too, stops the call before any canonical write, with its outcome (T-C-elenco-vuoto).
 
+### The canonical run
+
+`staging_C_canonico` takes a saved original of `C Eventi/originali/` or `C Eventi/fixture/` and gives
+the canonical file of each event: `canonical-event.js`, `geo-resolve.js`, `event-review.js` and
+`canonical-run.js`, in the order of the specification. It reads no source and starts no Apify run. The
+call is a POST with the header credential of the staging webhooks:
+`{"file_id": "<Drive id>", "discovery_strategy": "manual_url_collection", "retrieved_at": "<UTC>"}`,
+and, if wanted, `original` (the file's name), `collected_at`, `event_ids`, `limit`, `write` and
+`only_new` (`code-nodes/canonical-run.js`). One event at a time goes through the models: the second
+verification keeps to the pace the account has with its provider, so a run takes few events, and one
+that is late stops asking and says which events it left. The account has 100 second verifications a day:
+past them a new event is made all the same, and stays in the queue with `second_verification_missing`;
+one that has a file keeps it as it is, and is among those not made. So does one whose title comes back
+empty while its source and its dates are the same.
+
+Every run leaves one file, `canonico_<execution>.json`, also when it makes no event. It goes to
+`C Eventi/prove/`, or to `C Eventi - da approvare/`, beside `C Eventi/`, when it read pages of the
+registry (DEC-024, point 3). It is the only record of a run that succeeds, because n8n keeps none: the
+originals have the contacts of people in them. It has what was asked, the events, how many rows the
+original had and what became of each, the calls to the models with their answers' status and tokens, and
+the cost, which goes to `C Eventi/costi/` too; `costs_not_saved` names the entries that did not get there.
+A run that fails may leave no file, and n8n keeps it, original included, until it deletes it by itself.
+
+A file goes to `C Eventi/` only through `staging_C_write_canonical`, which has to be on, and only when
+the call has `write: true` and `collected_at`, the event was read from its own address, not from a page
+(DEC-102), and, unless `only_new` is `false`, it has no file yet. That address is the `source.url` of the
+file, also when the row that stays is one a page gave, until its date leaves the series. It is off, and
+nothing calls it on a schedule. A run takes the first events of the original that can still have a file,
+so the next run goes on from there. Nothing marks the events of a run that writes none, a reading of registry pages first of all,
+or of one that rewrites with `only_new: false`: these ask for their events with `event_ids`, five at a
+time. A reading of pages is called with `registry_page`, and goes to `C Eventi - da approvare/`, never to
+`C Eventi/prove/`. One run at a time: `only_new` reads the folder when the run starts, so a second run started
+before the first has ended takes the same events, pays them again and writes them again.
+
+Of the defects listed above it closes one for its own events: the cost of the models reaches
+`pilot.costo`. The cost of the Apify run that read the original does not yet. The others are of the
+fetch and of the fusion and stay open.
+
 ### Prova senza Apify
 
 `staging_C_fb_events_fetch` also takes, in place of `startUrls`, a request for a saved dataset, so

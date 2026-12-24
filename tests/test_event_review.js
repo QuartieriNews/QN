@@ -28,7 +28,7 @@ const event = (over) => Object.assign({
   source_event_id: '1', source_name: 'Facebook', source_url: 'https://www.facebook.com/events/1/', event_name: 'Il mercato racconta', source_description: 'Un incontro inventato sulla storia del mercato rionale, aperto a tutti.',
   start_at_utc: '2026-09-25T18:00:00.000Z', location: { name: 'Biblioteca Inventata', address: 'Via Inventata 10', city: 'Roma', latitude: null, longitude: null }, organizer: { name: 'Associazione Inventata' },
   retrieved_at: '2026-08-31T10:00:00.000Z', source_image_url: 'https://cdn.example/a.jpg', event: { end_at_utc: '2026-09-25T20:00:00.000Z', date_precision: 'exact' },
-  extra: { has_child_events: false, child_events: [] }, geo: { needs_model: false, reject_reason: null },
+  extra: { has_child_events: false, child_events: [] }, own_address: true, geo: { needs_model: false, reject_reason: null },
   geography: { publication_zone_id: 'prati', municipality_code: 'I', geo_level: 'zone' },
 }, over);
 const reply = (content, over) => Object.assign({ statusCode: 200, headers: {}, statusMessage: 'OK', body: { choices: [{ finish_reason: 'stop', message: { content: typeof content === 'string' ? content : JSON.stringify(content) } }],
@@ -281,6 +281,17 @@ console.log('DEC-015 — who answered');
 console.log('A provider that refuses');
 {
   check('an error is no answer, whatever comes with it', run(event(), [reply(LOCAL), reply(TITLE), ...[1, 2].map(() => reply(OK, { statusCode: 502, body: Object.assign({ model: r.MODELS.second.id }, reply(OK).body) }))]).done.verification.flags, ['second_verification_missing']);
+  const limit = (message, code) => { const x = run(event(), [reply(LOCAL), reply('', { statusCode: 429, body: { error: { message, code } } }), reply(TITLE), reply(OK)]); return [x.steps.length, x.item.review.no_answer]; };
+  check('a limit of the day is not asked again, one of the minute is; a step without an answer is named',
+    [limit('Rate limit reached on requests per day (RPD): Limit 100'), limit('You exceeded your quota', 'insufficient_quota'), limit('on tokens per minute (TPM)')], [[2, ['title']], [2, ['title']], [4, undefined]]);
+  const unused = (...replies) => run(event(), replies).item.review.no_answer;
+  check('an answer that cannot be used is none: a field missing, a value out of its list, a title of three words', [unused(reply({ editorial_class: 'local_interest' })), unused(reply({ ...LOCAL, editorial_class: 'altro' })), unused(reply(LOCAL), reply({ title: 'Il mercato racconta' })), unused(reply(LOCAL), reply(TITLE), reply({ ...OK, date: 'forse' }))],
+    [['class'], ['class'], ['title'], ['verify']]);
+  check('an empty title and a «no» of the second model are answers', [unused(reply(LOCAL), reply({ title: '' })), unused(reply(LOCAL), reply(TITLE), reply({ ...OK, title: 'no', date: 'unsure' }))], [undefined, undefined]);
+  const zones = { geo: { needs_model: true, prompt: { system: 's', user: 'u', schema: { type: 'object', properties: { publication_zone: { type: 'string', enum: ['', 'Prati'] }, geo_basis: { type: 'string', enum: ['context'] } } } } }, review: { calls: [], tries: {}, class: LOCAL } };
+  const placed = (a) => { const n = r.next(Object.assign(event(), zones), ctx); const { geo_answers, review } = r.answer(Object.assign({}, n, by(reply(a), 'gpt-6-luna')), ctx); return [geo_answers, review.no_answer]; };
+  check('a zone out of the list too; no zone is an answer', [{ publication_zone: 'Altrove', geo_basis: 'context' }, { publication_zone: 'Prati' }, { publication_zone: '', geo_basis: 'context' }].map((a) => placed(a)[1]), [['zone'], ['zone'], undefined]);
+  check('and the geography still reads it as it is', placed({ publication_zone: 'Altrove', geo_basis: 'context' })[0], [{ publication_zone: 'Altrove', geo_basis: 'context' }]);
   const again = run(event(), [reply('', { statusCode: 429, body: { error: {} } }), reply(LOCAL), reply(TITLE), reply(OK)]);
   check('is asked again once', [again.steps, again.done.verification.passed], [['class', 'class', 'title', 'verify'], true]);
   const twice = run(event(), [reply(LOCAL), reply(TITLE), { statusCode: 503, body: {} }, { error: 'timeout' }, reply(OK)]);
@@ -317,8 +328,9 @@ console.log('Costs (CONTRATTI.md, section 5)');
 console.log('n8n adapter branch — exact committed file, stubbed $input and $');
 {
   const code = source;
+  let started = null;
   const node = (jsons, g = gazetteer) => new Function('$input', '$', '$workflow', '$execution', 'URL', code)({ all: () => jsons.map((json) => ({ json })) },
-    (name) => { if (name !== 'Gazetteer') throw new Error(name); return { first: () => ({ json: g }) }; }, { name: 'staging_C_prova' }, { id: '7' }, undefined).map((o) => o.json);
+    (name) => { if (name === 'Richiesta' && started) return { first: () => ({ json: { started_at: started } }) }; if (name !== 'Gazetteer') throw new Error(name); return { first: () => ({ json: g }) }; }, { name: 'staging_C_prova' }, { id: '7' }, undefined).map((o) => o.json);
   const [one] = node([event({ stage: 'next', start_at_utc: '2099-09-25T18:00:00.000Z' })]);
   check('next: the request, for the node of its provider', [one.call.servizio, one.call.body.model, one.call.body.response_format.type], ['openai', 'gpt-6-luna', 'json_schema']);
   const [two] = node([Object.assign({}, one, by(reply(LOCAL), 'gpt-6-luna'), { stage: 'answer' })], { data: JSON.stringify(gazetteer) });
@@ -334,6 +346,12 @@ console.log('n8n adapter branch — exact committed file, stubbed $input and $')
   const pair = node([broken, Object.assign({}, one, by(reply(LOCAL), 'gpt-6-luna'), { stage: 'answer' })]);
   check('answer: one broken event stops alone, and the answer paid for the other is kept', [typeof pair[0].failed, pair[1].review.class], ['string', LOCAL]);
   check('next: an event whose date cannot be written stops alone', node([event({ stage: 'next', start_at_utc: 'presto' }), event({ stage: 'next' })]).map((j) => [typeof j.failed, Boolean(j.call)]), [['string', false], ['undefined', true]]);
+  const late = (seconds) => { started = new Date(Date.now() - seconds * 1000).toISOString(); const [j] = node([Object.assign({}, two, { stage: 'next' })]); started = null; return [Boolean(j.call), j.failed, j.review.calls.length]; };
+  check('next: a run that is late asks nothing more, and keeps the calls it paid', [late(100), late(250)], [[true, undefined, 1], [false, 'no time left in the run', 1]]);
+  started = new Date(0).toISOString();
+  check('an event that has all its answers is finished all the same', node([Object.assign({}, run(event(), [reply(LOCAL), reply(TITLE), reply(OK)]).item, { stage: 'next' })]).map((j) => [j.failed, j.article.title]), [[undefined, TITLE.title]]);
+  started = null;
+  check('and an event the run left asks nothing', node([{ source_event_id: '9', skipped: 'ended', stage: 'next' }]), [{ source_event_id: '9', skipped: 'ended', stage: 'next' }]);
   let stopped = false; try { node([{ stage: 'altro' }]); } catch (e) { stopped = /stage/.test(e.message); }
   check('any other stage stops', stopped, true);
 }
