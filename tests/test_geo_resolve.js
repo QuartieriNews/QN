@@ -109,7 +109,7 @@ const human = { publication_zone_id: 'acilia', neighbourhood_id: 'acilia-nord', 
 let r = run(ev({ name: 'Garbatella', latitude: 45.4 }, { geography: human }));
 check('it stays, whatever the guards say, with the conflict of a lookup marked', [r.geography, r.reject_reason, r.needs_model],
   [Object.assign({ publication_zone_id: 'acilia', neighbourhood_id: 'acilia-nord', geo_level: 'neighbourhood', municipality_code: 'X',
-    geo_basis: 'explicit_address', geo_verification_status: 'human_verified', geo_conflict: true, geo_logic_revision: 5 },
+    geo_basis: 'explicit_address', geo_verification_status: 'human_verified', geo_conflict: true, geo_logic_revision: 6 },
   { human_verified_at: '2026-12-01T10:00:00Z' }), null, false]);
 check('no conflict when the lookup agrees or finds nothing', ['Acilia', 'Sala Inventata'].map((name) => run(ev({ name }, { geography: human })).geography.geo_conflict), [false, false]);
 check('a registry record that disagrees is a conflict', run(ev({ id: '900', name: 'x' }, { geography: human })).geography.geo_conflict, true);
@@ -122,7 +122,7 @@ check('and its Municipio is the neighbourhood\'s own', short({ geography: { geo_
 const decided = (fields) => short({ municipality_code: 'V', geography: Object.assign({ geo_verification_status: 'human_verified', publication_zone_id: '', geo_level: 'city' }, fields) });
 check('every field the person left stays, a null too, and a blank is empty: only a missing one is filled in, and with a zone the level and the Municipio that follow from it', [{ municipality_code: null }, { publication_zone_id: null, municipality_code: ' ' }, {},
   { geo_level: 'municipality', municipality_code: null }, { geo_level: 'municipality' }, { publication_zone_id: 'eur', geo_level: null, municipality_code: null }].map(decided),
-[...Array(3).fill(['', null, 'city', null, null]), ['', null, 'municipality', null, null], ['', null, 'municipality', 'V', null], ['eur', null, 'zone', 'IX', null]]);
+[...Array(3).fill(['', null, 'city', null, null]), ['', null, 'municipality', null, null], ['', null, 'municipality', 'V', null], ['eur', null, 'zone', null, null]]);
 check('any other status is computed again', short(ev({ name: 'Tufello' }, { geography: Object.assign({}, human, { geo_verification_status: 'ai_agreement' }) })),
   ['montesacro', 'tufello', 'neighbourhood', 'III', null]);
 
@@ -327,7 +327,7 @@ check('inferred, unknown, or no street address: two', [short(street, [says('Prat
   ['pass 2', 'pass 2', 'pass 2', null]);
 r = run(bare, [says('Prati', 'explicit_address'), says('Prati', 'inferred')]);
 check('the same zone: accepted, no neighbourhood, the weaker basis', [r.geography, r.needs_model, r.reject_reason, r.ai_zone],
-  [{ publication_zone_id: 'prati', neighbourhood_id: null, geo_level: 'zone', municipality_code: 'I', geo_basis: 'inferred', geo_verification_status: 'ai_agreement', geo_conflict: false, geo_logic_revision: 5 }, false, null, 'Prati']);
+  [{ publication_zone_id: 'prati', neighbourhood_id: null, geo_level: 'zone', municipality_code: 'I', geo_basis: 'inferred', geo_verification_status: 'ai_agreement', geo_conflict: false, geo_logic_revision: 6 }, false, null, 'Prati']);
 check('different zones, one empty, both empty', [[says('Prati', 'inferred'), says('Ostia', 'inferred')], [says('Prati', 'inferred'), null], [null, says('Prati', 'inferred')], [null, null]].map((a) => short(street, a)[4]),
   ['ai_disagreement', 'zone_unknown', 'zone_unknown', 'zone_unknown']);
 check('a value outside the list keeps its own code', short(street, [says('Ostia Lido', 'inferred'), says('Ostia', 'inferred')])[4], 'zone_not_in_list');
@@ -346,6 +346,30 @@ const once = (streetAddress) => short(ev({ name: 'Sala Inventata', streetAddress
 check('streetAddress counts as a street address only when it says more than the city', ['Via Inventata 5', 'Contrada Inventata', null, 'Roma', 'Roma, Italia', '00184 Roma RM, Italia'].map(once), [null, null, 'pass 2', 'pass 2', 'pass 2', 'pass 2']);
 check('so does a street of any kind in another field', ['Piazza Inventata', 'Sala, viale Inventato 5', 'Borgo Inventato', 'P.zza Inventata', 'Sala, V.le Inventato 5'].map((name) => short(ev({ name }), [says('Prati', 'explicit_address')])[4]), Array(5).fill(null));
 check('not a `via` that is the city', short(news([['Roma', 'via']]), [says('Prati', 'explicit_zone')])[4], 'pass 2');
+
+console.log('T-GEO-20 the Municipio of a zone that lies in more than one (DEC-054)');
+const straddling = GAZ.publication_zones.filter((z) => z.spans_municipalities);
+const lies = (z) => z.spans_municipalities.split(';');
+const where = (x) => [x.geography.municipality_code, x.geography.municipality_candidates, x.warnings];
+const OPEN = (z) => [null, lies(z), ['municipality_undetermined']];
+const byModel = (z, extra) => run(news([['Via Inventata', 'via']], extra), [says(z.name_display, 'explicit_address')]);
+const byPerson = (z, extra, more) => run(Object.assign({ geography: Object.assign({ geo_verification_status: 'human_verified', publication_zone_id: z.publication_zone_id }, extra) }, more));
+check('the six of the gazetteer, the principal one first', straddling.map((z) => [z.publication_zone_id, z.primary_municipality === lies(z)[0]]), ['agro-romano', 'appia-antica', 'eur', 'pisana', 'torrevecchia', 'tuscolano-quadraro'].map((z) => [z, true]));
+const paged = straddling.filter((z) => z.is_page);
+check('from the model: none, the warning, and the ones it may be', paged.map((z) => where(byModel(z))), paged.map(OPEN));
+const own = Object.fromEntries(GAZ.neighbourhoods.map((n) => [n.neighbourhood_id, n.municipality_code])); // EUR, Pisana and Torrevecchia are also neighbourhoods
+check('from its own name, also the zone without a page', straddling.map((z) => where(run(ev({ name: z.name_display })))), straddling.map((z) => (own[z.publication_zone_id] ? [own[z.publication_zone_id], undefined, []] : OPEN(z))));
+check('left out by a person, or left null by an earlier run', straddling.flatMap((z) => [{}, { municipality_code: null, municipality_candidates: ['I'] }].map((g) => where(byPerson(z, g)))), straddling.flatMap((z) => [OPEN(z), OPEN(z)]));
+const GIVEN = (z) => lies(z).map((c) => [c, undefined, []]);
+check('the one the source gives, from the model and to a person', [paged.map((z) => lies(z).map((c) => where(byModel(z, { municipality_code: c })))), paged.map((z) => lies(z).map((c) => where(byPerson(z, {}, { municipality_code: c }))))], [paged.map(GIVEN), paged.map(GIVEN)]);
+check('the one a person chose stays', where(byPerson(paged[0], { municipality_code: lies(paged[0])[1] })), [lies(paged[0])[1], undefined, []]);
+const inside = GAZ.neighbourhoods.filter((n) => n.resolvable && !n.spans_municipalities && straddling.some((z) => z.publication_zone_id === n.publication_zone_id && z.name_display !== n.name_display));
+check('the one of the neighbourhood, when it lies in one', [inside.length > 30, inside.filter((n) => { const x = byPerson({ publication_zone_id: n.publication_zone_id }, { neighbourhood_id: n.neighbourhood_id }); return where(x).join() !== `${n.municipality_code},,`; }).map((n) => n.neighbourhood_id)], [true, []]);
+check('not when it lies in two, nor when two of them differ', [run(ev({ name: 'Quadraro' })), run(news([['Quadraro', 'quartiere'], ['Quadraretto', 'quartiere']]))].map((x) => [x.geography.publication_zone_id, ...where(x)]), Array(2).fill(['tuscolano-quadraro', null, ['V', 'VII'], ['municipality_undetermined']]));
+const one = GAZ.publication_zones.filter((z) => z.is_page && !z.spans_municipalities);
+check('a zone in one Municipio has its own, and nothing beside it', [one.length, one.filter((z) => where(byModel(z)).join() !== `${z.primary_municipality},,`).map((z) => z.publication_zone_id)], [84, []]);
+check('a zone that has none in the gazetteer is not one that lies in two', where(run(news([['Other', 'quartiere']]))), [null, undefined, []]);
+check('the zone, the level and the reject do not change', short(ev({ name: 'Tuscolano-Quadraro' })), ['tuscolano-quadraro', null, 'zone', null, null]);
 
 console.log('T-GEO-16 hostile records: an answer for each, never an exception');
 const hostile = [null, undefined, 5, 'Tufello', [], {}, { location: 5 }, { location: [] }, { location: { name: { a: 1 } } }, { places: 'Tufello' }, { places: [null, 5, {}, { testo: null }, { testo: ' ', livello: 'constructor' }] },

@@ -164,6 +164,16 @@ def test_every_item_carries_its_zone_label():
         assert re.search(rf'<span class="tag( here)?">{label}</span>', b.event_li(item, ZONES, "za", REF)), label
 
 
+def test_dec_054_a_zone_in_two_municipalities_has_its_page_and_no_other():
+    # T-GEO-20: no municipality is known, so the item is under none, and no page says «Municipio None»
+    evs = [ev("a cavallo", "zb", None, "zone"), ev("quartiere", "zb", None, "neighbourhood"), ev("noto", "zb", "V")]
+    assert ids(section(evs, "zone", "zb")) == ["a cavallo", "noto", "quartiere"]
+    assert ids(section(evs, "municipality", "za")) == ["noto"] and levels(evs[:2], "za") == []
+    for shown, zone in ((evs, "zb"), (evs, "za"), (evs, "zc")):
+        assert not re.search(r"\b(None|null)\b", text(page(shown, zone))), zone
+    assert '<span class="tag">Zb</span>' in b.event_li(evs[0], ZONES, "za", REF)
+
+
 def test_no_date_in_the_past_and_every_date_has_its_year():
     evs = [ev(f"v{i}", "za", "V", venue="Teatro", start=f"2026-12-{18 + i * 4}", end=f"2026-12-{27 + i}" if i < 3 else None) for i in range(4)] + \
           [ev("show", "za", "V", start="2026-10-01", end="2027-02-01"), ev("trip", "za", "V", start="2026-12-30", end="2027-01-02", start_time="18:00")]

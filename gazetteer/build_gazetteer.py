@@ -80,9 +80,13 @@ RESOLUTION = {
         "publication_zone": "display name, derived — never a key",
         "geo_level": "how precisely the item is placed. See geo_levels below.",
         "municipality_code": (
-            "always, when known. Roman numerals I-XV. Derived from the zone's "
-            "primary_municipality at zone level; the ONLY routing key at municipality "
-            "level, where publication_zone_id is empty by definition."
+            "always, when known. Roman numerals I-XV. At zone level: the one the source "
+            "gives, else that of a recognised neighbourhood lying in one municipality, else "
+            "the zone's primary_municipality if the zone lies in one; when "
+            "spans_municipalities leaves it open, null with the warning "
+            "municipality_undetermined and the zone's municipalities in "
+            "municipality_candidates. The ONLY routing key at municipality level, where "
+            "publication_zone_id is empty by definition."
         ),
     },
     "municipality_code_note": (
