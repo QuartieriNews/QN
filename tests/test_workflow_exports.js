@@ -61,11 +61,14 @@ for (const f of files) {
 // takes each file from the listing (one Facebook series, one web series, one event; all invented).
 {
   const F = JSON.parse(fs.readFileSync(path.join(DIR, 'staging_C_fusion.json'), 'utf8'));
-  const code = F.nodes.find((n) => n.name === 'Cambiati').parameters.jsCode;
+  const [code, active] = ['Cambiati', 'Attivi'].map((name) => F.nodes.find((n) => n.name === name).parameters.jsCode);
+  const taken = (docs) => new Function('$input', active)({ all: () => docs.map((data) => ({ json: { data } })) }).map((o) => o.json);
+  check('C fusion: it takes the active events and the ones discarded or removed on request, by which it knows their copies, and no other',
+    taken(['active', 'discarded', 'archived', 'ended', 'cancelled_at_source', 'removed_on_request'].map((status) => ({ lifecycle: { status } }))).map((d) => d.lifecycle.status).join() === 'active,discarded,removed_on_request');
   const drive = [['roma__evt__facebook__900.json', 'qn:roma:evt:facebook:900-series'], ['roma__evt__web__aaaa.json', 'qn:roma:evt:web:aaaa-series'], ['roma__evt__facebook__5.json', 'qn:roma:evt:facebook:5'], ['roma__evt__facebook__6.json', 'qn:roma:evt:facebook:6']]
     .map(([name, content_id], i) => ({ name, id: `drive-${i}`, doc: { content_id, lifecycle: { status: i === 2 ? 'archived' : 'active' } } }));
   const run = (changed, read) => {
-    const nodes = { Elenco: drive.map(({ name, id }) => ({ name, id })), Leggi: read || drive.map((f) => ({ data: f.doc })), Attivi: drive.map((f) => f.doc).filter((d) => d.lifecycle.status === 'active') };
+    const nodes = { Elenco: drive.map(({ name, id }) => ({ name, id })), Leggi: read || drive.map((f) => ({ data: f.doc })), Attivi: taken(drive.map((f) => f.doc)) };
     const out = nodes.Attivi.map((d) => (changed.includes(d.content_id) ? Object.assign({ changed: true }, d) : d));
     const all = (list) => ({ all: () => list.map((json) => ({ json })) });
     try { return new Function('$', '$input', 'Buffer', code)((n) => all(nodes[n]), all(out), Buffer); } catch (e) { return e.message; }

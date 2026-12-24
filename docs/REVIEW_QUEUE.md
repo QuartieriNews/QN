@@ -70,7 +70,7 @@ Two tabs: `queue` and `archive`, identical columns.
 | `source_id` | The publishing page or group id. The write key for `fix_target = source` — and the beginning of the page registry the posts channel will need. |
 | `matched_neighbourhood_id` | Which gazetteer row the lookup hit, if any. The write key for `fix_target = gazetteer`. |
 | `when` | Start date, or the next occurrence for a series. |
-| `reject_reason` | From the enum. The column the queue is sorted by. |
+| `reject_reason` | From the enum; a code nobody foresaw follows it by name (see *Rules*). The column the queue is sorted by. |
 | `editorial_class` | `local_interest` · `commercial_routine` · `promotion` · `uncertain`. |
 | `editorial_basis` | Why the classifier decided. |
 | `ai_zone` | What the model returned, including when it was rejected. |
@@ -123,6 +123,20 @@ Discarding it would be the most expensive mistake available in this part of the 
 written back* are indistinguishable, and a failed write-back is invisible. It also measures
 the lag between ingestion and decision, which is the number that says whether the queue is
 converging or growing.
+
+**In the archive, an empty `decided_at` beside a filled `decision` means the decision was not applied
+to the item.** Not a judgement on the event: never count it when measuring the filter. What it taught
+the venue registry (`fix_target = venue`) holds all the same. `queued_at` is that of the last row: a
+row replaced because its question changed starts again, so the lag measured on it is a minimum.
+
+PROVISIONAL, until the owner answers: a decision other than `discard` is not applied when the event
+has changed since the row was written, nor `publish` when it is over; and a row nobody has written
+on leaves the queue by itself when what it asks is over. A row with anything in the reviewer's
+columns, a note included, stays. A code nobody foresaw, which is not in the enum, makes the event wait
+(DEC-053): its name is in `reject_reason`, after the code of the enum, and `publish` is refused as long
+as the event has it, also after a `discard`. When it is over, the row is written again without it.
+An answer counts for what the row showed: another cancelled date, another copy removed, or another place
+given by a copy, is asked again, and an equal reading is not. A new doubtful copy is asked on its own row.
 
 **Every decision asks a second question:** does this fix belong in the gazetteer, the venue
 registry or the source registry? A fix applied to the item alone solves one item. This is
