@@ -382,6 +382,9 @@ check('days in a row and an early hour stay', rows.map(m.maskContacts), rows);
 const contacts = { title: 'Festa @nome', description: 'Garbatella, 333 1234567' };
 check('masked in every field of the input, not in the item the tables read', [Object.values(JSON.parse(m.buildModelInput(ev({ name: 'Sala 06 1234567', city: 'nome@sito.it', address: 'sito.it' }, contacts), geo).user.split('\n')[1])), m.readItem(ev({}, contacts), geo).description],
   [['Festa [profilo]', 'Garbatella, [telefono]', 'Sala [telefono]', '[email]', '[link]'], contacts.description]);
+const brackets = m.buildModelInput({ title: '[ANNULLATO] Festa @nome', description: '［Rinviata］ [telefono] 333 1234567, nome[at]sito[dot]it', places: [{ testo: 'Sala [B] 06 1234567', livello: 'luogo' }] }, geo);
+check('a square bracket of the source becomes round, a mark keeps its own', Object.values(JSON.parse(brackets.user.split('\n')[1])),
+  ['(ANNULLATO) Festa [profilo]', '(Rinviata) (telefono) [telefono], [email]', ['Sala (B) [telefono]']]);
 const masking = fs.readdirSync(path.dirname(FILE)).map((f) => read('code-nodes', f)).filter((s) => s.includes('maskContacts')).map((s) => (s.match(/\/\* -+ contacts: [^]*?end of contacts -+ \*\//) || ['none'])[0]);
 check('every node that masks carries the same text', [new Set(masking).size, masking.includes('none')], [1, false]);
 
