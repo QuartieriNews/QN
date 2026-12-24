@@ -290,7 +290,12 @@ function inReview(doc) {
 }
 
 /** What the zone was resolved from. */
-const place = (doc) => JSON.stringify([...LOCATION].map((p) => (empty(get(doc, p)) ? null : get(doc, p))));
+const place = (doc) => Object.fromEntries([...LOCATION].map((p) => [p.slice(6), empty(get(doc, p)) ? null : get(doc, p)]));
+const humanZone = (doc) => ((doc.geography || {}).geo_verification_status) === 'human_verified';
+
+/** The same JSON whatever the order of the keys: a run that changes nothing leaves the file as it was. */
+const sorted = (v) => (v === null || typeof v !== 'object' ? v : Array.isArray(v) ? v.map(sorted) : Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted(v[k])])));
+const equal = (a, b) => JSON.stringify(sorted(a)) === JSON.stringify(sorted(b));
 
 function mergeDuplicateEvents(docs) {
   const out = docs.map((d) => JSON.parse(JSON.stringify(d)));
@@ -322,7 +327,8 @@ function mergeDuplicateEvents(docs) {
       for (const u of units(Object.keys(d.pilot.filled_from).filter((p) => p !== 'pilot.lead_url'))) {
         const stillDerived = u.every((p) => !Object.prototype.hasOwnProperty.call(derived, p) ||
           value(p) === JSON.stringify(derived[p]));
-        if (!stillDerived) continue;
+        // A person verified the zone of the place the merge had put there: that place is now the element's own.
+        if (!stillDerived || (humanZone(d) && u.some((p) => LOCATION.has(p)))) continue;
         for (const p of u) {
           if (Object.prototype.hasOwnProperty.call(native, p)) set(d, p, native[p]); else set(d, p, null);
         }
@@ -389,7 +395,7 @@ function mergeDuplicateEvents(docs) {
     const derived = Object.assign({}, element.pilot.derived);
     // DEC-025 rule 2: a human_verified geography is never recalculated, so no location
     // evidence moves into it; different evidence sends the element to the queue instead.
-    const verified = ((element.geography || {}).geo_verification_status) === 'human_verified';
+    const verified = humanZone(element);
     // Every copy's place evidence is checked against a verified geography, not only the
     // fields that would be filled: different evidence goes to the queue.
     if (verified && members.some((k) => k !== keep && [...LOCATION].some((p) => {
@@ -443,12 +449,16 @@ function mergeDuplicateEvents(docs) {
     }
   }
   // The zone of a file goes with the place in it: when this run leaves another place, the gazetteer
-  // resolves it again (DEC-025 rule 2). Who does it takes the mark away, and an equal run leaves it so.
-  out.forEach((d, i) => {
-    if (((d.geography || {}).geo_verification_status) === 'human_verified') { if (d.pilot) delete d.pilot.geo_recompute; }
-    else if (place(d) !== place(docs[i])) d.pilot = Object.assign({}, d.pilot, { geo_recompute: true });
+  // resolves it again (DEC-025 rule 2). The mark is the place the zone was resolved for, so it goes
+  // away when that place comes back; who resolves the zone takes it away too.
+  return out.map((d, i) => {
+    if (d.pilot) {
+      const resolvedFor = (docs[i].pilot || {}).geo_recompute || place(docs[i]);
+      delete d.pilot.geo_recompute;
+      if (!humanZone(d) && !equal(resolvedFor, place(d))) d.pilot.geo_recompute = resolvedFor;
+    }
+    return equal(d, docs[i]) ? JSON.parse(JSON.stringify(docs[i])) : d;
   });
-  return out;
 }
 
 /* ----- context switch: module under plain Node, adapter inside n8n ------- */
