@@ -44,7 +44,7 @@ const GIORNI = 7;
 const DRAFT = 'bozza non verificata';
 
 /** The reasons that exclude for sure; any other one, unknown ones included, asks for a person. */
-const SCARTA = new Set(['regola_confronto', 'in_dubbio', 'unito', 'fonti', 'non_cronaca', 'fuori_comune', 'fuori_tempo',
+const SCARTA = new Set(['regola_confronto', 'in_dubbio', 'unito', 'fonti', 'non_cronaca', 'fuori_comune', 'fatto_minore', 'fuori_tempo',
   'fatto_vecchio', 'lunghezza', 'titolo_della_fonte', 'parole_copiate', 'recapito']);
 /** What the writer may doubt, and what the second model answers, one by one: `si` is always the answer
  *  that passes (DEC-015, «Rule»; the questions are in NOTIZIE_VERIFICA.md). */
@@ -191,9 +191,9 @@ function forbidden({ fact, pubblicazione: p, raggruppamento: g }) {
     (!p || p.pubblicabile !== true || !['ufficiale', 'stampa_tre_fonti'].includes(p.categoria) || !p.capofila || !isLink(p.capofila.url)) && 'fonti',
     (!g || g.pubblicabile !== true) && ((g && g.motivo) || 'raggruppamento_mancante'),
     !every('persone', false) && 'persone',
-    fact.schede.some((t) => t.nel_comune === false) && 'fuori_comune', // PROVISIONAL, DEC-055, question 5
+    fact.schede.some((t) => t.nel_comune === false) && 'fuori_comune', // even in part, until the geography is in the flow (DEC-055, question 5)
     !fact.schede.some((t) => typeof t.nel_comune === 'boolean') && 'comune_non_detto',
-    !every('fatto_minore', false) && 'fatto_minore', // PROVISIONAL, DEC-055, question 4
+    fact.schede.some((t) => t.fatto_minore === true) ? 'fatto_minore' : !every('fatto_minore', false) && 'fatto_minore_non_detto', // DEC-055, question 4, and DEC-060
   ].filter(Boolean);
 }
 
@@ -267,8 +267,9 @@ function prepare(input) {
   const luoghi = [...new Map(fact.schede.filter((x) => x.ruolo !== 'aggiornamento').flatMap((x) => x.luoghi).map((l) => [fold(l.testo), maskContacts(l.testo).normalize('NFC')])).values()];
   const sviluppo = fact.schede.filter((x) => x.aggiornamento).map((x) => x.aggiornamento).pop() || null;
   const named = fact.schede.some((x) => x.ruolo !== 'aggiornamento' && x.luoghi.some(maybeOfSomeone));
-  return { motivi: [...new Set(motivi)], fonti: s.fonti, press, primo, named, fatto: { tipo: primo.tipo, giorno, luoghi, sviluppo },
-    segnali: [...new Set([...t.segnali, ...s.segnali, ...(giorno ? [] : [days.length ? 'giorno_discorde' : 'giorno_non_detto'])])] };
+  const uffici = fact.schede.flatMap((x) => x.luoghi_di_ufficio || []); // kept aside by news-group.js: no place of the fact
+  return { motivi: [...new Set(motivi)], fonti: s.fonti, press, primo, named, uffici, fatto: { tipo: primo.tipo, giorno, luoghi, sviluppo },
+    segnali: [...new Set([...t.segnali, ...s.segnali, ...(uffici.length ? ['luogo_di_ufficio'] : []), ...(giorno ? [] : [days.length ? 'giorno_discorde' : 'giorno_non_detto'])])] };
 }
 
 /* ----- the two requests ------------------------------------------------------- */
@@ -477,7 +478,8 @@ function wrong(news, used, d, attribuzioni) {
     (perhapsName(line, d, cited) || d.named) && 'forse_nome',
     AGE.test(all) && 'eta',
     HOME.test(undated) && 'casa',
-    (without(line, d.fatto.luoghi).match(PLACE) || []).some((m) => ROAD.test(m)) && 'luogo_non_del_fatto', // R-C06: a source may have the street of a home
+    ((without(line, d.fatto.luoghi).match(PLACE) || []).some((m) => ROAD.test(m)) // R-C06: a source may have the street of a home
+      || d.uffici.some((o) => ` ${fold(without(line, d.fatto.luoghi))} `.includes(` ${fold(o).replace(/^roma (?!(?:nord|sud|est|ovest|centro|capitale)$)/, '')} `))) && 'luogo_non_del_fatto',
     (NATION.test(all) || ORIGIN.test(all)) && 'nazionalita',
     SENSITIVE.test(all) && 'parole_sensibili',
     (GUILT.test(line) || CAUGHT.test(line) || (ACCUSED.test(line) && DID.test(line)) || (CONVICTED.test(line) && !/(?<!\p{L})condann/iu.test(textsOf(d)))) && 'parole_di_colpa',

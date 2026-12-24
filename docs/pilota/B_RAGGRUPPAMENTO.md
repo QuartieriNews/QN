@@ -1,7 +1,8 @@
 # Workstream B · Notizie: il raggruppamento dei record in fatti
 
 Stato: progetto, 15 novembre 2026, rivisto il 16. Il 16 l'owner ha preso le scelte 6 e 7, il 17
-la 1, la 2 e la 3, il 18 la 4 e la 5 (sezione 10; DEC-039, DEC-040, DEC-043);
+la 1, la 2 e la 3, il 18 la 4 e la 5 (sezione 10; DEC-039, DEC-040, DEC-043); il 24 dicembre, dopo la
+prova, ha rivisto la 2, la lista tagliata e il traguardo (DEC-055);
 B-R1 (`code-nodes/news-group.js`, sezione 9), unita con le PR #61, #63 e #66, porta i passi 1, 3 e 5.
 Le regole stanno altrove e qui si rimanda: elemento, identità, capofila e pubblicabilità in
 `docs/pilota/CONTRATTI.md`, sezione 7, «B · Notizie»; le regole della cronaca in DEC-034 (R-C01,
@@ -48,7 +49,21 @@ hanno il solo giorno, quello che l'elenco scrive per ogni voce (DEC-041); quelli
   - `data_fatto`: il giorno di Roma in cui il fatto è avvenuto, non quello del comunicato (R-C08), o
     vuota;
   - `luoghi`: ognuno con il testo della fonte e il livello (`via`, `luogo`, `quartiere`, `altro`);
-    la geografia è della fase 4, con R-C06;
+    la geografia è della fase 4, con R-C06. Un luogo, di livello `via`, `luogo` o `quartiere`, che nel
+    testo dato al modello compare solo come nome di un ufficio di polizia, Carabinieri, Polizia
+    locale, Guardia di finanza o Vigili del fuoco («i Carabinieri della Stazione di …») non è il luogo
+    del fatto: il codice lo toglie da `luoghi` e lo tiene in `luoghi_di_ufficio`, dove né la fusione né
+    la geografia né la voce lo cercano. Se compare anche altrove, vale. Vale anche quando il testo dice
+    che il fatto è avvenuto lì: «davanti a», «di fronte a», «nei pressi di» o «contro»
+    un ufficio, non le persone che ci lavorano. La Polizia Ferroviaria non conta come un ufficio, perché
+    lavora nelle stazioni: «gli agenti della Polizia Ferroviaria della stazione …» dice un luogo. Una
+    `sintesi` che dice un luogo tolto così è da rivedere (`luogo_di_ufficio`), e la voce lo segnala. Le
+    parole che fanno il nome di un ufficio, e quelle che dicono «lì», sono del builder, PROVVISORIO
+    (DEC-049, punto 5; `officePlaces` in `news-group.js`). I limiti: un ufficio detto senza dire di chi è
+    («la Stazione di …») non si riconosce, e nemmeno quello di una scheda salvata prima di questa regola;
+    un fatto accaduto dentro o davanti a un ufficio perde il suo luogo se il testo lo dice con altre
+    parole («fuori dal commissariato …», «all'interno della caserma di …», che si scrive anche di chi ci
+    viene portato); il comune e `nel_comune` restano quelli del modello;
   - `dettagli`: ognuno con un genere e un valore. `eta` e `persone` sono numeri interi (gli anni,
     quante persone); `oggetto` e `mezzo` un testo breve. Due dettagli sono uguali quando hanno lo
     stesso genere e lo stesso valore: i numeri come numeri, i testi normalizzati come quelli dei
@@ -63,7 +78,9 @@ hanno il solo giorno, quello che l'elenco scrive per ogni voce (DEC-041); quelli
     PROVVISORIO);
   - `nel_comune`: sì, no o vuoto; no se almeno un luogo del fatto è fuori dal Comune di Roma, vuoto
     se il testo non lo dice. `fatto_minore`: sì o no, una persona sola fermata o denunciata per un
-    fatto di poco conto. Li chiede B-R2: una scheda salvata prima non li ha;
+    fatto minore (DEC-055, domanda 4). Che cosa è minore lo ha deciso l'owner (DEC-060) e lo chiede
+    al modello `prompts/NOTIZIE_SCHEDA.md`, «FATTO_MINORE». Li chiede B-R2: una scheda salvata prima
+    non li ha;
   - `fa_nomi`: sì o no, e nient'altro. Sì quando il testo che il modello legge del record indica per
     nome almeno una persona coinvolta nel fatto di quella scheda, anche con il solo cognome o le
     sole iniziali; non conta chi il fatto lo comunica o lo commenta. In un record con più fatti ogni
@@ -77,13 +94,14 @@ hanno il solo giorno, quello che l'elenco scrive per ogni voce (DEC-041); quelli
     è dello stesso fatto);
   - `sintesi`: una riga; `sintesi_da_rivedere`, che scrive il codice: i motivi per cui una persona la
     legge prima di una pagina (età, iniziali, parole di colpa, nazionalità, casa, contatti, forse un
-    nome). Ne vede circa la metà.
+    nome, il luogo di un ufficio). Dei motivi sulle persone ne vede circa la metà.
 - **Che cosa una scheda dice contro la pubblicazione** del suo fatto, anche con le fonti giuste, in
   quest'ordine: `persone`; `fuori_comune`, per `nel_comune` no o per un luogo di livello `altro` che
-  non è Roma (R-C07; per un fatto fuori solo in parte PROVVISORIO, DEC-055, domanda 5);
-  `comune_non_detto`, quando nessuna scheda del fatto dice sì (DEC-042, regola 1); `fatto_minore`
-  (PROVVISORIO, DEC-055, domanda 4). Basta una scheda. In fondo `sintesi_da_rivedere`, quando
-  nessuna scheda del fatto ha una sintesi pulita (PROVVISORIO, DEC-049, punto 5).
+  non è Roma (R-C07; un fatto fuori solo in parte resta fermo finché la geografia non è nel flusso:
+  DEC-055, domanda 5); `comune_non_detto`, quando nessuna scheda del fatto dice sì (DEC-042, regola
+  1); `fatto_minore` (DEC-055, domanda 4), o `fatto_minore_non_detto` quando una scheda non lo dice.
+  Basta una scheda. In fondo `sintesi_da_rivedere`, quando nessuna scheda del fatto ha una sintesi
+  pulita (PROVVISORIO, DEC-049, punto 5).
 - **I fatti,** uno per gruppo: il `content_id` di CONTRATTI sulla scheda che lo ha aperto;
   `aperto_il`, l'istante UTC della prima scrittura, che non cambia; lo stato (`aperto`,
   `in_dubbio`, `unito`); i record, con il ruolo `apre`, `stesso_fatto` o `aggiornamento` (una
@@ -171,32 +189,46 @@ inventati.
   tre schede e quest'ordine sono proposte del builder, senza una fonte. Dove il codice non ha niente
   da confrontare (nessun luogo di livello `via` o `luogo`, nessun dettaglio uguale) decide la
   vicinanza per data, che per un aggiornamento o un comunicato lontani dal loro fatto dice poco:
-  oltre i 10 quel fatto non arriva al passo 4. Che cosa vuol dire allora una lista tagliata lo dice
-  «La lista tagliata», qui sotto; la prova conta le liste tagliate (sezione 8). Le date sono giorni
-  di Roma.
+  oltre i 10 quel fatto non arriva al passo 4. Nemmeno un quartiere in comune, che a «Certa» basta,
+  mette un fatto fra i primi: cambiare l'ordine cambia le liste, e i giudizi salvati non varrebbero
+  più. Che cosa vuol dire allora una lista tagliata lo dice «La lista tagliata», qui sotto; la prova
+  conta le liste tagliate (sezione 8). Le date sono giorni di Roma.
 - **Certa,** la scheda si aggiunge da sola: il modello dice `stesso` e il codice trova, nella scheda
   e nella scheda del fatto che il modello cita, una di quelle che ha visto, la stessa famiglia di
-  tipo, lo stesso luogo di livello `via` o `luogo` (testi normalizzati uguali; un quartiere non
-  basta; una strada lunga qui non si riconosce, e la prova conta le fusioni fatte su una via), i
-  dettagli che la regola chiede con lo stesso valore, e le date a posto (la regola di confronto
-  della prova, sezione 8, si accontenta del quartiere e di nessun dettaglio); e la scheda e le
-  schede del fatto non fanno nomi insieme: se fa nomi la scheda e ne fa almeno una scheda del fatto,
-  anche una che il modello non cita, la scheda non è certa (sesta scelta, sezione 10); se ne fa una
-  parte sola, o nessuna, questa condizione non entra. Le date sono a posto in due casi: le due
-  schede stanno nella finestra della ricerca per data; oppure la scheda ha un `aggiornamento` senza
-  la data del fatto e la scheda citata viene prima di lei, a qualunque distanza (la data del fatto
-  della scheda citata o, se manca, il giorno del suo record non è dopo il giorno del record
-  dell'aggiornamento), perché un aggiornamento si aggancia al suo fatto (R-C01). Un aggiornamento
-  che dice il giorno del suo fatto vale come le altre schede: conta la finestra. Fuori da questi due
-  casi niente è certo, e la scheda va in dubbio: quando ha trovato il fatto solo per luogo, quando è
-  un comunicato senza la data del fatto a più di 7 giorni dal suo fatto, quando la scheda citata è
-  un aggiornamento senza la data del fatto. Quanti dettagli è la scelta 2. Una scheda le cui date
-  vengono solo da `retrieved_at` non è mai certa, e nemmeno una scheda che cita una scheda le cui
-  date vengono solo da lì (una proposta del builder). Un giorno del fatto che il codice non prende per
-  buono (quello di un comunicato senza l'ora, uguale al suo giorno; uno di anni prima) resta da parte
-  nella scheda, `data_letta`: il testo può dirlo davvero, quindi le date devono essere a posto anche
-  con quello. Può impedire una fusione, mai farla. Il codice controlla che le prove ci siano, non che
-  il modello abbia ragione: quello lo misura la prova (sezione 8).
+  tipo, lo stesso luogo di livello `via`, `luogo` o `quartiere` (DEC-055, domanda 1: il quartiere
+  basta; testi normalizzati uguali; una strada lunga qui non si riconosce, e la prova conta le
+  fusioni fatte su una via), i dettagli che il modello cita con lo stesso valore, anche nessuno, e
+  le date a posto (la regola di confronto della prova, sezione 8, non si accontenta del quartiere e
+  vuole due dettagli). Il nome della città non è un luogo in comune, a nessun livello; un'area larga
+  («periferia est», «Roma nord», «pieno centro», un Municipio, l'Agro romano) non lo è nemmeno quando la
+  scheda la scrive come quartiere o come luogo, ma vale il nome di una strada. L'elenco è del builder,
+  e «centro storico» non c'è, cioè resta un quartiere: tutte e due le cose PROVVISORIO (DEC-049, punto
+  5; `CITTA` e `AREA` in `news-group.js`). La stessa via o lo stesso luogo uniscono anche quando i
+  quartieri delle due schede sono diversi, perché le testate chiamano la stessa strada con quartieri
+  vicini: nelle prove è successo in una coppia di schede unite su 29 (in un'altra il quartiere è lo
+  stesso, scritto in due modi), e nelle prime 60 unioni si guarda. Due freni mandano in dubbio una scheda che sarebbe certa (motivo `prove`), e non uniscono
+  mai (PROVVISORIO, DEC-049, punto 5; `heldBack`): quando la scheda e il fatto dicono delle età e
+  nessuna è uguale, anche se è solo perché un articolo dice quella del fermato e l'altro quella della
+  vittima; e quando una scheda che non è un aggiornamento non ha le date a posto anche con
+  quella che ha aperto il fatto, così una catena di articoli, ognuno vicino a quello prima, non
+  porta un fatto lontano dai suoi giorni. Di quelle 29 coppie non ne fermano nessuna. In più la
+  scheda e le schede del fatto non fanno nomi insieme: se fa nomi la scheda e ne fa almeno una scheda
+  del fatto, anche una che il modello non cita, la scheda non è certa (sesta scelta, sezione 10); se ne fa una parte sola, o
+  nessuna, questa condizione non entra. Le date sono a posto in due casi: le due schede stanno nella
+  finestra della ricerca per data; oppure la scheda ha un `aggiornamento` senza la data del fatto e
+  la scheda citata viene prima di lei, a qualunque distanza (la data del fatto della scheda citata
+  o, se manca, il giorno del suo record non è dopo il giorno del record dell'aggiornamento), perché
+  un aggiornamento si aggancia al suo fatto (R-C01). Un aggiornamento che dice il giorno del suo
+  fatto vale come le altre schede: conta la finestra. Fuori da questi due casi niente è certo, e la
+  scheda va in dubbio: quando ha trovato il fatto solo per luogo, quando è un comunicato senza la
+  data del fatto a più di 7 giorni dal suo fatto, quando la scheda citata è un aggiornamento senza
+  la data del fatto. Una scheda le cui date vengono solo da `retrieved_at` non è mai certa, e
+  nemmeno una scheda che cita una scheda le cui date vengono solo da lì (una proposta del builder).
+  Un giorno del fatto che il codice non prende per buono (quello di un comunicato senza l'ora,
+  uguale al suo giorno; uno di anni prima) resta da parte nella scheda, `data_letta`: il testo può
+  dirlo davvero, quindi le date devono essere a posto anche con quello. Può impedire una fusione,
+  mai farla. Il codice controlla che le prove ci siano, non che il modello abbia ragione: quello lo
+  misura la prova (sezione 8).
 - **Dubbio:** un `stesso` senza prove verificate, o un `forse`; un `stesso` con le prove quando la
   scheda e una del fatto fanno nomi (motivo `nomi`); una scheda certa con un fatto e, con un altro,
   `forse` o `stesso` senza prove; anche una scheda certa con due fatti, perché un ponte non fonde
@@ -206,23 +238,15 @@ inventati.
   pubblica. Evitarlo vorrebbe dire aggiungerlo da solo a uno dei due fatti, quando l'altro è un
   dubbio aperto proprio su quello: è una fusione automatica in più, e allargarla è dell'owner
   (scelta 2). La prova conta questi ponti (sezione 8).
-- **La lista tagliata:** quando nessuno dei dieci è `stesso` o `forse`, la scheda va in dubbio se
-  fra i fatti rimasti fuori ce n'è uno che può essere il suo e che il codice non ha avuto modo di
-  tenere nella lista: per una scheda che cerca fra tutti i fatti (un aggiornamento, un comunicato
-  senza la data del fatto), qualunque fatto rimasto fuori; per ogni altra scheda, un fatto senza
-  data (qui sopra, terzo modo) nel suo limite. Un fatto senza data è **nel limite** della scheda
-  quando il fatto della scheda può essere avvenuto prima di quel primo record: la data del fatto
-  della scheda, se c'è, non viene dopo il giorno del primo record del fatto; senza, il giorno del
-  record della scheda non viene più di 7 giorni dopo, perché la stampa scrive di un fatto nei giorni
-  in cui avviene (la finestra della ricerca per data: una proposta del builder). Un fatto rimasto
-  fuori per data o per luogo, invece, ha lasciato il posto a dieci con più cose uguali o più vicini,
-  e la scheda può aprire un fatto suo. Una lista tagliata con uno `stesso` che regge fra i dieci è
-  certa: la prova conta quante (sezione 8). La scheda in dubbio apre il suo fatto con il motivo
-  `lista_tagliata` e senza candidati: i fatti rimasti fuori non li ha giudicati nessuno, e il suo
-  può essere fra quelli (R-C01). Capita a chi cerca fra tutti i fatti quando la tabella cresce; e
-  a una scheda di stampa quando nel suo limite c'è un fatto senza data della sua famiglia e la lista
-  è piena di fatti trovati per data, cioè quasi sempre finché le pagine non danno ai comunicati la
-  data del fatto (scelta 1).
+- **La lista tagliata** (DEC-055, domanda 2)**:** quando nessuno dei dieci è `stesso` o `forse`, la
+  scheda va in dubbio solo se fra i fatti rimasti fuori ce n'è uno che le somiglia: una sua scheda
+  ha in comune con lei un luogo, di qualunque livello ma non il nome della città, o un dettaglio.
+  Vale per ogni scheda, anche per un comunicato senza la data del fatto e per un aggiornamento, che
+  se non trova il suo fatto va in dubbio comunque (qui sotto). Se nessuno degli esclusi le somiglia,
+  la scheda apre un fatto suo: il prezzo è qualche doppione in più, contato in DEC-055. Una lista
+  tagliata con uno `stesso` che regge fra i dieci è certa: la prova conta quante (sezione 8). La
+  scheda in dubbio apre il suo fatto con il motivo `lista_tagliata` e senza candidati: i fatti
+  rimasti fuori non li ha giudicati nessuno, e il suo può essere fra quelli (R-C01).
 - **Un aggiornamento che non trova il suo fatto** (nessun candidato, o `diverso` per tutti) non apre
   un fatto ordinario: apre il suo fatto in dubbio, con il motivo `aggiornamento_senza_fatto` e
   senza candidati, anche quando dice il giorno del suo fatto. È una proposta del builder da R-C01,
@@ -337,17 +361,16 @@ schede: certa. Il fatto resta `qn:roma:nws:<chiave del comunicato>-f1`, con due 
 
 ## 7. Costo
 
-Circa 60 chiamate al giorno per le schede (una per record, da circa 1.500 token in entrata e 150 in
-uscita) e una ventina per i giudizi (circa 1.600 e 100: di solito uno per scheda di cronaca, perché
-quasi tutte hanno candidati): al mese circa 3,7 milioni di token in entrata e 0,3 in uscita. Al
-listino di `gpt-4.1-mini` (0,40 $ e 1,60 $ per milione, letto il 15 novembre 2026) sono circa 2 $,
-circa 1,8 €, sugli 8 € della quota di B (CONTRATTI, sezione 5: la tabella comprende già gli
-spostamenti del 14 e del 15 novembre), che paga anche la scrittura. È solo un riferimento: quel
-modello si spegne il 14 gennaio 2027 (`WORKSTREAM_A.md`, sezione 6), e B-R2 rilegge il prezzo del
-suo. La lettura delle pagine (scelta 1) aggiunge qualche decina di centesimi. Nella prova, la
-regola di confronto riusa le schede e la maggior parte dei giudizi, e chiede un giudizio nuovo solo
-dove i suoi fatti hanno schede diverse: la spesa massima della sezione 8 vale per le due regole
-insieme.
+Misurato in staging sugli otto giorni dal 16 al 23 dicembre 2026, con le due regole insieme: 580
+record, 583 chiamate per le schede (circa 4.100 token in entrata, quasi tutti il prompt, e 200 in
+uscita) e 219 per i giudizi (circa 2.400 e 280), 0,21 $ in tutto. A quel ritmo è meno di 1 $ al mese,
+sulla quota di B (CONTRATTI, sezione 5), che paga anche la scrittura. Il modello e il suo listino,
+con il giorno in cui è stato letto, stanno in `MODEL` di `code-nodes/news-model.js`. Le schede costano
+poco perché il prompt, uguale a ogni chiamata, si paga quasi sempre al prezzo della cache: con pochi
+record per corsa, come in esercizio, può andarne in cache meno, e quanto salga la spesa non è misurato.
+Quella settimana i comunicati della Questura avevano solo il titolo: con il testo (scelta 1) le
+schede costano di più, e nemmeno questo è misurato. La regola di confronto riusa le schede e la
+maggior parte dei giudizi, e chiede un giudizio nuovo solo dove i suoi fatti hanno schede diverse.
 
 ## 8. La prova in staging, senza pubblicare
 
@@ -360,8 +383,8 @@ La prova scrive solo nelle Data table della sezione 3, in `B Notizie/prove/` e i
    o perché già nella tabella, un aggiornamento che si aggancia al suo fatto dopo mesi, un
    comunicato senza data del fatto che va in dubbio, un comunicato senza la data del fatto ritrovato
    da una scheda arrivata dopo, la scelta dei 10 che tiene il fatto con le prove e quello dei giorni
-   vicini, una lista tagliata che manda in dubbio chi cerca fra tutti i fatti e una scheda di stampa
-   con un fatto senza data nel suo limite, ma non per uno fuori dal limite, il giorno di un
+   vicini, una lista tagliata che manda in dubbio solo se un fatto escluso ha un luogo o un dettaglio
+   della scheda, il giorno di un
    aggiornamento che non vale come giorno del fatto, un aggiornamento che non trova il suo fatto,
    dettagli uguali per valore e non per forma, un aggiornamento con il tipo di un'altra famiglia, un
    fatto con molte schede di cui il modello ne vede tre, `source_id` dall'URL del record e il canale
@@ -384,20 +407,25 @@ La prova scrive solo nelle Data table della sezione 3, in `B Notizie/prove/` e i
    comunicato arrivati dopo mesi li provano solo i test del punto 1. E rilegge record senza la
    pagina: nel suo conto mancano i nomi che stanno solo nelle pagine.
    **La regola di confronto** (settima scelta, DEC-043). La stessa replica gira una seconda volta
-   sugli stessi record con una regola larga, l'altro estremo: per «certa» basta il luogo di livello
-   `quartiere`, e non serve nessun dettaglio. Tutto il resto resta uguale: il tipo della stessa
-   famiglia, le date a posto, i nomi della sesta scelta, il ponte, la lista tagliata, e il modo di
-   scegliere i candidati. Le schede e le risposte sono quelle di `staging_B_schede`; i fatti vanno
-   in `staging_B_fatti_confronto`, e da lì non si pubblica niente: ogni fatto dice con quale regola è
-   stato scritto, e un fatto della regola di confronto non è mai pubblicabile. Perché la regola larga
-   possa fondere, il prompt dei giudizi (B-R2) deve lasciare al modello citare come prova anche un
-   luogo di livello `quartiere`: lo fissa B-R2. Il rapporto dà gli stessi numeri
-   per le due regole.
+   sugli stessi record con l'altro estremo. Fino al 24 dicembre 2026 era la regola larga; da quando
+   l'owner l'ha scelta per l'esercizio (DEC-055, domanda 1) il confronto è la regola stretta di
+   prima: per «certa» vuole una via o un luogo e due dettagli. Così ogni prova dice ancora che cosa
+   cambia fra le due (il confronto lo tiene il builder, l'owner non l'ha chiesto). Tutto il resto
+   resta uguale: il tipo della stessa famiglia, le date a posto, i nomi della sesta scelta, il ponte,
+   la lista tagliata, e il modo di scegliere i candidati. Le schede e le risposte sono quelle di
+   `staging_B_schede`; i fatti vanno in `staging_B_fatti_confronto`, e da lì non si pubblica niente:
+   ogni fatto dice con quale regola è stato scritto, e un fatto della regola di confronto non è mai
+   pubblicabile. Perché la regola larga possa fondere, il prompt dei giudizi lascia al modello citare
+   come prova anche un luogo di livello `quartiere`. Il rapporto dà gli stessi numeri per le due
+   regole.
 3. **La stessa replica un'altra volta,** sulle stesse tabelle: nessuna chiamata, gli stessi fatti,
    per tutte e due le regole.
 4. **La ripresa:** svuotata solo `staging_B_fatti` (e, per la regola di confronto, solo
    `staging_B_fatti_confronto`), una replica interrotta a metà e ripresa, con le risposte salvate:
-   nessuna chiamata, gli stessi fatti della 2.
+   nessuna chiamata, gli stessi fatti della 2. Allo stesso modo si fa valere una regola di fusione
+   cambiata: una `versione` nuova riscrive le righe dei fatti, ma non rifà le unioni. Si svuotano
+   `staging_B_fatti`, tranne la riga `corsa`, e `staging_B_fatti_confronto`; mai `staging_B_schede`,
+   che tiene le risposte già pagate (`workflows/README.md`, «`versione`»).
 5. **La misura,** da un revisore che non ha costruito il flusso (un subagent con il rapporto e gli
    originali su Drive): ogni fusione automatica, ogni dubbio, e 50 coppie dello stesso tipo, nella
    finestra, non fuse. Poi i fatti che le due regole decidono in modo diverso: per ogni fusione
@@ -405,11 +433,15 @@ La prova scrive solo nelle Data table della sezione 3, in `B Notizie/prove/` e i
    sbagliata (due notizie diverse fuse); e quali fatti diventano pubblicabili con una sola delle
    due. Così si vedono i due rischi sui casi concreti. Un limite da sapere: le due regole scelgono i
    dieci candidati allo stesso modo, con la via o il luogo, così le risposte salvate servono a tutte
-   e due; oltre i dieci, un fatto che ha in comune solo il quartiere può restare fuori, e la regola
-   larga risulta un po' meno larga di quanto è. Nel passaggio solo i numeri.
+   e due; oltre i dieci, un fatto che ha in comune solo il quartiere può restare fuori, e allora la
+   scheda va in dubbio (sezione 5, «La lista tagliata»). Nel passaggio solo i numeri. Con la regola
+   nuova le prime 60 unioni circa si controllano una per una (DEC-055, domanda 1), e fra queste
+   quelle con la stessa via o lo stesso luogo e quartieri diversi (sezione 5, «Certa»).
 
-Spesa massima dichiarata: 1 €; la replica si ferma se la supera. L'esito che la prova deve dare, e
-che cosa succede alla regola dopo, sono in DEC-039, punto 2, e in DEC-043.
+Spesa massima dichiarata: 1 €; la replica si ferma se la supera. L'esito che la prova deve dare è in
+DEC-039, punto 2, con il traguardo dei dubbi di DEC-055, domanda 3: vale per i fatti ufficiali
+(`ufficiali` e `dubbi.ufficiali` nel rapporto), e quello della stampa si guarda e basta. La misura
+della prima settimana è in DEC-055, «Contesto».
 
 Che cosa mostrerà comunque: pochi fatti di stampa arrivano a due editori, perché a giugno la seconda
 fonte era quasi sempre una testata chiusa (`CRONACA_PROCESSO_2026-10.md`, sezione 4.6). Dal 23 novembre
@@ -430,7 +462,8 @@ L'owner le ha prese per delega il 15 novembre 2026 e poi espresse il 16 (6 e 7),
 18 novembre (4 e 5). Le scelte 1–5 sono in DEC-039, la 6 in DEC-040 e la 7 in DEC-043, che vincono su
 questa sezione. Qui sotto restano con il consiglio del builder, com'erano alla domanda tranne i rimandi
 alle entry e due frasi che vengono dalla revisione: nella scelta 1 quella sulla lista tagliata, nella
-3(b) quella sull'aggiornamento in dubbio. In DEC-039 sono letture del builder.
+3(b) quella sull'aggiornamento in dubbio. In DEC-039 sono letture del builder. Dopo la prova l'owner
+ha rivisto la scelta 2 e quello che la 1 dice della lista tagliata: vince DEC-055.
 
 1. **Leggere la pagina di ogni record nuovo** della Questura, dei Carabinieri e di Abitare a Roma:
    circa 30 richieste al giorno, con le regole della raccolta. Senza, un riepilogo della Questura si
@@ -446,7 +479,8 @@ alle entry e due frasi che vengono dalla revisione: nella scelta 1 quella sulla 
    sezione 4.6). Più fusioni automatiche vogliono una decisione dell'owner, come per gli eventi
    (DEC-025, regola 4). Il builder consiglia due dettagli, con le soglie della sezione 8, e di
    rivederla dopo la prova. **Scelta presa dall'owner il 17 novembre 2026: due dettagli, da rivedere
-   dopo la prova** (`REGOLE` in `news-group.js`).
+   dopo la prova. Rivista il 24 dicembre 2026: basta il quartiere** (DEC-055, domanda 1; `REGOLE` in
+   `news-group.js`).
 3. **Che cosa diventa un dubbio quando si pubblicherà:** (a) una riga nella coda, con due decisioni
    nuove («stesso fatto di …», «fatto diverso») e un ritmo quotidiano per le notizie, che la coda oggi
    non ha (DEC-034, «Blocks»; `docs/REVIEW_QUEUE.md`); oppure (b) un fatto in dubbio, anche ufficiale, non si
@@ -488,7 +522,7 @@ alle entry e due frasi che vengono dalla revisione: nella scelta 1 quella sulla 
    al progetto. Per questo la prova fa girare accanto alla regola di esercizio una regola larga di
    confronto (sezione 8, punto 2), e la misura (punto 5) conta che cosa cambia fra le due. Dopo la
    prova l'owner sceglie sui numeri: tenere la regola, allargarla o stringerla. La scelta è in
-   DEC-043.
+   DEC-043; la risposta sui numeri, in DEC-055.
 
 ## 11. Che cosa chiede ai contratti
 

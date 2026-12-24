@@ -413,27 +413,7 @@ console.log('T-B-R1-09 the cap of 10 and the cut list');
   const l = g.candidates(s, t);
   check('T-B-R1-09 at most 10 candidates', [l.candidati.length, l.esclusi], [10, 3]);
   check('T-B-R1-09 the fact that can be certain comes first', l.candidati[0].content_id, g.factId(proof));
-  check('T-B-R1-09 a press scheda with no undated fact left out is not cut', l.tagliata, false);
-
-  // An undated fact of the family left out and in its limit cuts the list of a press scheda.
-  const undated = one(rec('quest', 'senza-data', null, '2026-11-10T08:00:00Z'), {});
-  const tu = open(t, undated);
-  const press = one(rec('abit', 'stampa', '2026-11-11T09:00:00Z'), {});
-  const lp = g.candidates(press, tu);
-  check('T-B-R1-09 a press scheda with an undated fact in its limit left out goes in doubt',
-    [lp.candidati.some((c) => c.content_id === g.factId(undated)), lp.tagliata], [false, true]);
-  const farPress = one(rec('abit', 'stampa-dopo', '2026-11-25T09:00:00Z'), { data_fatto: '2026-11-24' });
-  // Twelve facts of the 24th fill the list by date; the undated fact opened on the 10th is left out.
-  let tf = [];
-  for (let i = 0; i < 12; i += 1) {
-    tf = open(tf, one(rec('abit', `tardi-${String(i).padStart(2, '0')}`, '2026-11-24T07:00:00Z'), { luoghi: [VIA(`Via ${i}`)] }));
-  }
-  tf = open(tf, undated);
-  const lf = g.candidates(farPress, tf);
-  check('T-B-R1-09 …but not one outside its limit (the fact after the first record)', [lf.candidati.some((c) => c.content_id === g.factId(undated)), lf.tagliata],
-    [false, false]);
-  const upd = one(rec('faro', 'aggiornamento', '2026-11-11T09:00:00Z'), { aggiornamento: 'processo' });
-  check('T-B-R1-09 an update that looks among all facts is cut by any fact left out', g.candidates(upd, t).tagliata, true);
+  check('T-B-R1-09 …and nothing left out looks like the scheda: the list is not cut', l.tagliata, false);
 }
 
 /* ----- T-B-R1-10 the schede shown ------------------------------------------------------ */
@@ -530,24 +510,6 @@ console.log('T-B-R1-24 more of section 8, point 1: the candidates');
   const lm = g.candidates(mid, many);
   check('T-B-R1-24 over the cap, the facts of the nearest days stay in the list', [lm.esclusi,
     many.filter((f) => !lm.candidati.some((c) => c.content_id === f.content_id)).map((f) => f.schede[0].giorno)], [2, ['2026-11-01', '2026-11-02']]);
-  const undated = open([], one(rec('quest', 'senza-data', null, '2026-11-01T08:00:00Z'), {}))[0];
-  const p7 = one(rec('abit', 'sette', '2026-11-08T07:00:00Z'), {});
-  const p8 = one(rec('abit', 'otto', '2026-11-09T07:00:00Z'), {});
-  check('T-B-R1-24 a press scheda without the day of its fact: an undated fact is in its limit up to 7 days', [g.inLimit(p7, undated), g.inLimit(p8, undated)],
-    [true, false]);
-  const dated = one(rec('abit', 'datata', '2026-11-20T07:00:00Z'), { data_fatto: '2026-10-31' });
-  check('T-B-R1-24 …with the day of its fact, when the fact is not after the first record', [g.inLimit(dated, undated),
-    g.inLimit(Object.assign({}, dated, { data_fatto: '2026-11-02' }), undated)], [true, false]);
-  // A record published before the opening one, which joined the fact later (a stopped record restarted):
-  // the limit still counts from the record that opened the fact.
-  const earlier = Object.assign({}, one(rec('quest', 'prima', null, '2026-10-25T08:00:00Z'), {}), { ruolo: 'stesso_fatto' });
-  const joined = Object.assign({}, undated, { schede: [earlier].concat(undated.schede) });
-  check('T-B-R1-24 …from the day of the record that opened the fact, not the earliest record joined to it',
-    [g.inLimit(p7, joined), g.inLimit(Object.assign({}, dated, { data_fatto: '2026-10-28' }), joined), g.inLimit(p8, joined)], [true, true, false]);
-  let full = [];
-  for (let i = 0; i < 11; i += 1) full = open(full, one(rec('abit', `pieno-${String(i).padStart(2, '0')}`, '2026-11-10T07:00:00Z'), {}));
-  const release = one(rec('quest', 'comunicato', '2026-11-11T07:00:00Z'), {});
-  check('T-B-R1-24 a release without the day of its fact, with facts left out, has a cut list', g.candidates(release, full).tagliata, true);
 }
 
 /* ----- T-B-R1-26 a judgment in the adapter --------------------------------------- */
@@ -619,21 +581,164 @@ console.log('T-B-R1-13 proofs that do not hold, and the comparison rule');
   const s = one(rec('abit', 'b', '2026-11-11T07:00:00Z'), { luoghi: [VIA('Via X'), Q('Quartiere Y')], dettagli: [ETA(30), PERS(1)] });
   const l = g.candidates(s, t);
   const dec = (v, rule) => g.decide(s, l, judge(l, { [id]: Object.assign({ verdetto: 'stesso' }, v) }), t, rule || 'esercizio');
-  check('T-B-R1-13 place and two details: certain', dec({ luogo: 'Via X', dettagli: [ETA(30), PERS(1)] }).azione, 'unisci');
+  const each = (v) => [dec(v), dec(v, 'confronto')].map((d) => d.stato || d.azione);
+  check('T-B-R1-13 place and two details: certain with either rule', each({ luogo: 'Via X', dettagli: [ETA(30), PERS(1)] }), ['unisci', 'unisci']);
   check('T-B-R1-13 a cited detail that is not there: doubt, prove', dec({ luogo: 'Via X', dettagli: [ETA(30), PERS(1), ETA(31)] }).motivi,
     [{ content_id: id, motivo: 'prove' }]);
   check('T-B-R1-13 a cited place that is not there: doubt', dec({ luogo: 'Via Z', dettagli: [ETA(30), PERS(1)] }).stato, 'in_dubbio');
   check('T-B-R1-13 a cited scheda the model did not see: doubt', dec({ scheda_id: 'https://x.it/y#1', luogo: 'Via X', dettagli: [ETA(30), PERS(1)] }).stato,
     'in_dubbio');
-  check('T-B-R1-13 one detail only (owner choice 2): doubt', dec({ luogo: 'Via X', dettagli: [ETA(30)] }).stato, 'in_dubbio');
-  check('T-B-R1-13 the same detail twice counts once', dec({ luogo: 'Via X', dettagli: [ETA(30), ETA(30)] }).stato, 'in_dubbio');
-  check('T-B-R1-13 a quarter only: doubt with the rule in use', dec({ luogo: 'Quartiere Y' }).stato, 'in_dubbio');
-  check('T-B-R1-13 a quarter only and no detail: certain with the comparison rule', dec({ luogo: 'Quartiere Y' }, 'confronto').azione, 'unisci');
-  check('T-B-R1-13 no place at all is never certain, with either rule', [dec({ luogo: null, dettagli: [ETA(30), PERS(1)] }).stato,
-    dec({ luogo: null }, 'confronto').stato], ['in_dubbio', 'in_dubbio']);
+  check('T-B-R1-13 the comparison rule wants two details, and the same one twice counts once', [[ETA(30)], [ETA(30), ETA(30)]].map((dettagli) => dec({ luogo: 'Via X', dettagli }, 'confronto').stato), ['in_dubbio', 'in_dubbio']);
+  check('T-B-R1-13 no place at all is never certain, with either rule', each({ luogo: null, dettagli: [ETA(30), PERS(1)] }), ['in_dubbio', 'in_dubbio']);
   check('T-B-R1-13 forse is a doubt', g.decide(s, l, judge(l, { [id]: { verdetto: 'forse' } }), t, 'esercizio').motivi, [{ content_id: id, motivo: 'forse' }]);
   check('T-B-R1-13 diverso opens a fact of its own', g.decide(s, l, judge(l, {}), t, 'esercizio'), { azione: 'apri', stato: 'aperto', motivi: [] });
   check('T-B-R1-13 an unknown rule is refused', thrown(() => g.decide(s, l, judge(l, {}), t, 'larga')), 'regola_unknown');
+}
+
+/* ----- T-B-R4-01, 02 the rules of DEC-055 ------------------------------------------- */
+
+console.log('T-B-R4-01 DEC-055, question 1: the same quarter, type and dates are enough');
+{
+  /** What the rule in use does with an article of the 11th that the model finds the same as one of the 10th. */
+  const meets = (luogo, livello, x = {}, rule = 'esercizio') => {
+    const a = one(rec('faro', 'a', '2026-11-10T07:00:00Z'), Object.assign({ luoghi: [{ testo: luogo, livello }] }, x.prima));
+    const t = open([], a);
+    const s = one(rec('abit', 'b', x.uscito || '2026-11-11T07:00:00Z'), Object.assign({ luoghi: [{ testo: x.luogo || luogo, livello }] }, x.scheda));
+    const l = g.candidates(s, t);
+    const d = l.candidati.length ? g.decide(s, l, judge(l, { [g.factId(a)]: { verdetto: 'stesso', luogo, dettagli: x.dettagli || [] } }), t, rule) : { stato: 'fuori' };
+    return d.stato || d.azione;
+  };
+  check('T-B-R4-01 a quarter, with no detail: one fact; a doubt with the rule of before', [meets('Borgata Finta', 'quartiere'), meets('Borgata Finta', 'quartiere', {}, 'confronto')], ['unisci', 'in_dubbio']);
+  check('T-B-R4-01 a street or a place are more than a quarter', [meets('Via X', 'via'), meets('Parco Finto', 'luogo')], ['unisci', 'unisci']);
+  check('T-B-R4-01 a place of another level is no quarter', meets('Borgata Finta', 'altro'), 'in_dubbio');
+  check('T-B-R4-01 another quarter, another type, a cited detail that is not there: never', [meets('Borgata Finta', 'quartiere', { luogo: 'Borgata Seconda' }), meets('Borgata Finta', 'quartiere', { scheda: { tipo: 'incendio' } }),
+    meets('Borgata Finta', 'quartiere', { dettagli: [ETA(30)] })], ['in_dubbio', 'fuori', 'in_dubbio']);
+  check('T-B-R4-01 …nor when the days are out of place', meets('Borgata Finta', 'quartiere', { uscito: '2026-11-25T07:00:00Z' }), 'fuori');
+  check('T-B-R4-01 the city is no quarter, whatever the level says', ['Roma', 'Roma Capitale', 'Comune di Roma', 'la Capitale'].flatMap((x) => [meets(x, 'quartiere'), meets(x, 'luogo')]), Array(8).fill('in_dubbio'));
+  const WIDE = ['periferia est', 'Quadrante nord-est della Capitale', 'litorale romano', 'Municipio X', 'X Municipio', 'zona nord', 'Roma nord', 'Roma sud', 'Roma est', 'Roma Ovest', 'Roma centro', 'centro', 'centro città', 'centro di Roma',
+    'area nord di Roma', 'zona sud-est della Capitale', 'tutta Roma', 'Provincia di Roma', 'Castelli Romani', 'hinterland romano', 'Lazio', 'Città metropolitana di Roma',
+    'pieno centro', 'in pieno centro', 'nel centro di Roma', 'nel pieno centro della Capitale', 'Roma e provincia', 'Agro romano'];
+  check('T-B-R4-01 …nor is a wide area of it, also when the level says a place', WIDE.filter((x) => meets(x, 'quartiere') !== 'in_dubbio' || meets(x, 'luogo') !== 'in_dubbio'), []);
+  check('T-B-R4-01 …but a quarter whose name begins alike is one, the historic centre too (PROVISIONAL)', ['Zona Finta', 'Romanina Finta', 'Centro Finto', 'Centroborgo', 'Pieno Finto', 'Agro Finto', 'Roma Finta', 'centro storico'].filter((x) => meets(x, 'quartiere') !== 'unisci'), []);
+  check('T-B-R4-01 …and so is a street, whatever its name', ['Via Provincia Finta', 'Quadrante Finto', 'Centro'].filter((x) => meets(x, 'via') !== 'unisci'), []);
+  check('T-B-R4-01 the ages of the two are all different: a doubt, one the same is enough', [[[30], [31]], [[30, 40], [40, 50]], [[30], []], [[], [31]]].map(([a, b]) => meets('Borgata Finta', 'quartiere', { prima: { dettagli: a.map(ETA) }, scheda: { dettagli: b.map(ETA) } })), ['in_dubbio', 'unisci', 'unisci', 'unisci']);
+  const two = { prima: { dettagli: [ETA(30), PERS(1), OGG('bicicletta')] }, scheda: { dettagli: [ETA(31), PERS(1), OGG('bicicletta')] }, dettagli: [PERS(1), OGG('bicicletta')] };
+  check('T-B-R4-01 …the comparison keeps the rule of before', [meets('Via X', 'via', two), meets('Via X', 'via', two, 'confronto')], ['in_dubbio', 'unisci']);
+}
+
+console.log('T-B-R4-05 DEC-055, question 1: a chain of articles, each near the one before, does not carry a fact away from its days');
+{
+  /** The third scheda, on day `giorno`, that the model finds the same as the second of the fact. */
+  const third = (giorno, x = {}) => {
+    const at = (d) => `2026-11-${d}T07:00:00Z`;
+    const a = one(rec('faro', 'a', at('10')), { luoghi: [Q('Borgata Finta')] });
+    const b = one(rec('abit', 'b', at('12')), { luoghi: [Q('Borgata Finta')] });
+    const id = g.factId(a);
+    const t = join(open([], a), b, id);
+    const s = one(rec('faro', 'c', at(giorno)), { luoghi: [Q('Borgata Finta')], ...x.scheda });
+    const l = g.candidates(s, t);
+    const d = g.decide(s, l, judge(l, { [id]: { verdetto: 'stesso', scheda_id: b.scheda_id, luogo: 'Borgata Finta' } }), t, 'esercizio');
+    return [d.stato || d.azione, d.motivi.map((m) => m.motivo)];
+  };
+  check('T-B-R4-05 near the second and far from the one that opened the fact: a doubt', [third('17'), third('19')], [['unisci', []], ['in_dubbio', ['prove']]]);
+  check('T-B-R4-05 …but for an update, which comes later by its nature', third('25', { scheda: { aggiornamento: 'convalida', data_fatto: '2026-11-19' } })[0], 'unisci');
+}
+
+console.log('T-B-R4-08 DEC-055, question 1: the ages of a fact are those of all its schede, not of the one that opened it');
+{
+  const at = (d) => `2026-11-${d}T07:00:00Z`;
+  const [a, b] = [one(rec('faro', 'a', at('10')), { luoghi: [Q('Borgata Finta')], dettagli: [ETA(30)] }), one(rec('abit', 'b', at('11')), { luoghi: [Q('Borgata Finta')], dettagli: [ETA(50)] })];
+  const id = g.factId(a);
+  const third = (eta) => {
+    const s = one(rec('faro', 'c', at('12')), { luoghi: [Q('Borgata Finta')], dettagli: [ETA(eta)] });
+    const t = join(open([], a), b, id);
+    const l = g.candidates(s, t);
+    const d = g.decide(s, l, judge(l, { [id]: { verdetto: 'stesso', luogo: 'Borgata Finta' } }), t, 'esercizio');
+    return d.stato || d.azione;
+  };
+  check('T-B-R4-08 the age of the first, the age of the second alone, the age of none', [third(30), third(50), third(70)], ['unisci', 'unisci', 'in_dubbio']);
+}
+
+console.log('T-B-R4-02 DEC-055, question 2: over ten, in doubt only for a fact left out that looks like the scheda');
+{
+  const near = (x) => { let t = []; for (let i = 0; i < 10; i += 1) t = open(t, one(rec('abit', `vicino-${i}`, '2026-11-11T07:00:00Z'), { luoghi: [VIA('Via Comune'), VIA(`Via ${i}`)], dettagli: [ETA(20 + i)] })); return open(t, x); };
+  /** The list of a scheda with the ten facts above and one more, which stays out for its place in the order. */
+  const cut = (mine, other, who = 'faro', at = '2026-11-11T09:00:00Z') => {
+    const out = one(rec(other.official ? 'quest' : 'abit', 'escluso', other.at || '2026-11-09T07:00:00Z', other.read), other.scheda || {});
+    const s = one(rec(who, 'arriva', at), Object.assign({ luoghi: [VIA('Via Comune')] }, mine, { luoghi: [VIA('Via Comune')].concat(mine.luoghi || []) }));
+    const t = near(out);
+    const l = g.candidates(s, t);
+    if (l.candidati.some((c) => c.content_id === g.factId(out))) throw new Error('not left out');
+    return [l.esclusi, l.tagliata, g.decide(s, l, judge(l, {}), t, 'esercizio').stato];
+  };
+  const DOUBT = [1, true, 'in_dubbio'];
+  const OPEN = [1, false, 'aperto'];
+  check('T-B-R4-02 the same quarter, or a place of any level', [cut({ luoghi: [Q('Borgata Finta')] }, { scheda: { luoghi: [Q('Borgata Finta')] } }),
+    cut({ luoghi: [{ testo: 'Municipio X', livello: 'altro' }] }, { scheda: { luoghi: [{ testo: 'municipio x', livello: 'altro' }] } })], [DOUBT, DOUBT]);
+  check('T-B-R4-02 the same detail', cut({ dettagli: [ETA(70)] }, { scheda: { dettagli: [ETA(70)] } }), DOUBT);
+  // The same place, or the same detail, may be in any scheda of the fact, not in the one that opened it alone.
+  const later = (mine, second) => {
+    const out = one(rec('abit', 'escluso', '2026-11-09T07:00:00Z'), {});
+    const t = join(near(out), one(rec('faro', 'escluso-2', '2026-11-09T09:00:00Z'), second), g.factId(out));
+    const s = one(rec('faro', 'arriva', '2026-11-11T09:00:00Z'), { ...mine, luoghi: [VIA('Via Comune')].concat(mine.luoghi || []) });
+    const l = g.candidates(s, t);
+    return [l.esclusi, l.tagliata];
+  };
+  check('T-B-R4-02 …also when only the second scheda of the fact has it', [later({ luoghi: [Q('Borgata Finta')] }, { luoghi: [Q('Borgata Finta')] }), later({ dettagli: [ETA(70)] }, { dettagli: [ETA(70)] }), later({ dettagli: [ETA(70)] }, { dettagli: [ETA(71)] })],
+    [[1, true], [1, true], [1, false]]);
+  check('T-B-R4-02 nothing the same: a fact of its own', [cut({}, {}), cut({ luoghi: [Q('Borgata Finta')], dettagli: [ETA(70)] }, { scheda: { luoghi: [Q('Borgata Seconda')], dettagli: [ETA(71)] } })], [OPEN, OPEN]);
+  check('T-B-R4-02 …and Rome is nothing the same', ['Roma', 'Roma Capitale', 'la Capitale'].map((x) => cut({ luoghi: [{ testo: x, livello: 'altro' }] }, { scheda: { luoghi: [{ testo: x, livello: 'altro' }] } })), Array(3).fill(OPEN));
+  check('T-B-R4-02 a release without the day of its fact, or an official fact without one, are as the others', [cut({}, {}, 'quest'), cut({}, { official: true, at: null, read: '2026-11-10T08:00:00Z' })], [OPEN, OPEN]);
+  check('T-B-R4-02 an update that finds nothing is in doubt all the same, for its own motive', cut({ aggiornamento: 'processo' }, {}), [1, false, 'in_dubbio']);
+}
+
+console.log('T-B-R4-06 the name of an office of police, Carabinieri, Vigili del fuoco… is not the place of the fact');
+{
+  const office = (testo, luogo, livello = 'quartiere', letto = {}) => g.officePlaces([{ luoghi: [{ testo: luogo, livello }] }], { titolo: 'Un titolo inventato', testo, ...letto }).length === 1;
+  const wrong = (expected, list) => list.filter(([testo, luogo, livello]) => office(testo, luogo, livello) !== expected).map((x) => x[0]);
+  check('T-B-R4-06 said only as the name of an office', wrong(true, [
+    ['Gli agenti del commissariato Prati hanno arrestato un uomo.', 'Prati'], ['Commissariato di P.S. Lido Finto: due denunce', 'Lido Finto'],
+    ['I Carabinieri della Stazione di Roma Borgata Finta hanno fermato due persone', 'Roma Borgata Finta'], ['I Carabinieri della Stazione di Roma Borgata Finta hanno fermato due persone', 'Borgata Finta'],
+    ['I Carabinieri della Stazione Borgata Finta hanno fermato due persone', 'Roma Borgata Finta'], ['i militari delle Stazioni di Prati, Ostia e Borgata Finta', 'Prati'], ['i militari delle Stazioni di Prati, Ostia e Borgata Finta', 'Borgata Finta'],
+    ['i Carabinieri del Nucleo Radiomobile e della Compagnia Roma Eur', 'Eur'], ['la Guardia di Finanza della Compagnia di Ostia', 'Ostia'], ['le Fiamme Gialle di Ostia', 'Ostia'], ['gli agenti del III Distretto Borgata Finta', 'Borgata Finta'],
+    ['la Polizia Locale del IX Gruppo Eur ha chiuso un locale', 'EUR'], ['i vigili del fuoco del distaccamento di Ostia', 'Ostia'], ['i Carabinieri di Ostia', 'Ostia'], ['portato nella caserma di via dei Mandorli Finti', 'via dei Mandorli Finti', 'via'],
+    ['gli agenti del posto di polizia dell’ospedale Finto', 'ospedale Finto', 'luogo'], ['Indaga il commissariato Prati', 'commissariato Prati', 'luogo'], ['gli uomini della Compagnia di Borgata Finta', 'Borgata Finta'],
+    ['Gli agenti del commissariato “Prati” hanno arrestato un uomo', 'Prati'], ['gli agenti del commissariato "Borgata Finta"', 'Borgata Finta'], ['gli agenti del commissariato di «Prati»', 'Prati'],
+    ['i militari delle Stazioni di “Prati”, “Ostia” e “Borgata Finta”', 'Ostia'], ['i militari delle Stazioni di “Prati” e “Borgata Finta”', 'Borgata Finta'],
+    ['i Carabinieri della Compagnia Roma – Borgata Finta', 'Borgata Finta'], ['i Carabinieri della Stazione di Roma — Borgata Finta', 'Roma Borgata Finta']]), []);
+  check('T-B-R4-06 anywhere else in the text, it is a place', wrong(false, [
+    ['i Carabinieri della Stazione di Ostia hanno fermato in via dei Mandorli Finti a Ostia due uomini', 'Ostia'], ['Ostia, due arresti dei Carabinieri della Stazione di Ostia', 'Ostia'],
+    ['Un uomo è stato portato all’ospedale di Ostia', 'Ostia'], ['lite con gli agenti dell’ospedale Finto', 'ospedale Finto', 'luogo'], ['Rapina alla stazione di Trastevere', 'Trastevere'], ['Rapina alla stazione Termini', 'stazione Termini', 'luogo'],
+    ['controlli dei Carabinieri nella stazione di Trastevere', 'Trastevere'], ['fermato dai carabinieri all’Aventino', 'Aventino'], ['fermato dai Carabinieri. Ostia, notte di paura', 'Ostia'], ['la polizia è a Ostia', 'Ostia'],
+    ['l’ex caserma di via dei Mandorli Finti', 'via dei Mandorli Finti', 'via'], ['le strisce gialle di via dei Mandorli Finti', 'via dei Mandorli Finti', 'via'], ['il distretto del Gazometro si accende', 'Gazometro'],
+    ['la compagnia teatrale di Ostia', 'Ostia'], ['i Carabinieri della Stazione di Prati, Ostia in lutto', 'Ostia'],
+    ['gli agenti del commissariato Prati, Ostia in lutto', 'Ostia'], ['due arresti della Polizia, Ostia ringrazia', 'Ostia'], ['controlli della Polizia, stazione Trastevere chiusa', 'Trastevere'], ['i Carabinieri della Compagnia Nord', 'Roma nord'],
+    ['due arresti dei Carabinieri – Ostia ringrazia', 'Ostia'], ['gli agenti del commissariato Prati – Ostia in lutto', 'Ostia'], ['«Un grazie ai Carabinieri» Ostia ringrazia', 'Ostia']]), []);
+  check('T-B-R4-06 …and so is a railway station, where the Polizia Ferroviaria works', wrong(false, [
+    ['gli agenti della Polizia Ferroviaria della stazione Tiburtina', 'Tiburtina'], ['gli agenti della polizia ferroviaria della stazione Tiburtina', 'stazione Tiburtina', 'luogo'], ['gli agenti della Polfer della stazione Tiburtina', 'Tiburtina'],
+    ['i poliziotti del posto Polfer di Tiburtina', 'Tiburtina']]), []);
+  check('T-B-R4-06 …and the office itself, when the fact was in front of it, near it or against it', wrong(false, [
+    ['Lite davanti alla Stazione dei Carabinieri di Ostia', 'Ostia'], ['Lite davanti al commissariato Prati', 'Prati'], ['Lite davanti al commissariato “Prati”', 'commissariato Prati', 'luogo'], ['Molotov contro la caserma di via dei Mandorli Finti', 'via dei Mandorli Finti', 'via'],
+    ['Sassi contro il Comando della Compagnia Carabinieri di Ostia', 'Ostia'], ['un incendio di fronte alla Questura di Ostia', 'Ostia'], ['Rissa nei pressi del distaccamento dei vigili del fuoco di Ostia', 'Ostia'],
+    ['Lite davanti alla tenenza della Guardia di Finanza di Ostia', 'Ostia'], ['davanti al posto di polizia dell’ospedale Finto', 'ospedale Finto', 'luogo'], ['Rissa davanti al Distretto X Borgata Finta', 'Borgata Finta'],
+    ['Lite davanti a una caserma delle Fiamme Gialle di Ostia', 'Ostia'], ['Sassi contro il Comando Provinciale dei Carabinieri di Ostia', 'Ostia']]), []);
+  check('T-B-R4-06 …but not its people, nor an office where someone is taken', wrong(true, [
+    ['si è scagliato contro i Carabinieri della Stazione di Ostia', 'Ostia'], ['la lite è finita davanti agli agenti del commissariato Prati', 'Prati'], ['la lite è finita davanti ai Carabinieri della Stazione di Ostia', 'Ostia'], ['calci contro gli uomini della Compagnia di Ostia', 'Ostia'],
+    ['portato presso la Stazione dei Carabinieri di Ostia', 'Ostia'], ['Un uomo è stato portato all’interno del commissariato Prati', 'Prati'], ['fermato davanti a casa e portato in caserma dai militari della Stazione di Ostia', 'Ostia'],
+    ['Dopo l’incontro la Questura di Ostia ha chiuso un locale', 'Ostia']]), []);
+  check('T-B-R4-06 …in the title or in a section too; a place of level altro stays; one that is not in the text is not of an office', [office('I Carabinieri della Stazione di Ostia', 'Ostia', 'quartiere', { titolo: 'Furto a Ostia' }),
+    office('I Carabinieri della Stazione di Ostia', 'Ostia', 'quartiere', { sezioni: ['Ostia'] }), office('I Carabinieri della Stazione di Ostia', 'Ostia', 'altro'), office('I Carabinieri della Stazione di Ostia', 'Prati')], [false, false, false, false]);
+
+  const of = (luoghi, sintesi = 'Un fatto inventato.') => one({ ...rec('quest', 'uff', '2026-11-11T07:00:00Z'), luoghi_di_ufficio: ['roma borgata finta'] }, { luoghi, sintesi });
+  const aside = of([Q('Roma Borgata Finta'), VIA('Via X')]);
+  check('T-B-R4-06 it is kept aside, and the other places stay', [aside.luoghi, aside.luoghi_di_ufficio], [[VIA('Via X')], ['Roma Borgata Finta']]);
+  check('T-B-R4-06 …a scheda without one does not say it', 'luoghi_di_ufficio' in of([VIA('Via X')]), false);
+  check('T-B-R4-06 …and the same words at level altro stay where they stop the fact', of([{ testo: 'Roma Borgata Finta', livello: 'altro' }]).luoghi.length, 1);
+  check('T-B-R4-06 …and a synthesis that names it is to be read again', [of([Q('Roma Borgata Finta')], 'Un furto a Borgata Finta.').sintesi_da_rivedere, aside.sintesi_da_rivedere], [['luogo_di_ufficio'], []]);
+  const [mine, theirs] = ['faro', 'abit'].map((src, i) => one({ ...rec(src, `u${i}`, '2026-11-11T07:00:00Z'), luoghi_di_ufficio: ['borgata finta'] }, { luoghi: [Q('Borgata Finta')] }));
+  const t = open([], mine);
+  const l = g.candidates(theirs, t);
+  check('T-B-R4-06 two facts of the same office are never joined by its name', g.decide(theirs, l, judge(l, { [g.factId(mine)]: { verdetto: 'stesso', luogo: 'Borgata Finta' } }), t, 'esercizio').motivi.map((x) => x.motivo), ['prove']);
 }
 
 /* ----- T-B-R1-14 days from retrieved_at ------------------------------------------- */
@@ -882,8 +987,8 @@ console.log('T-B-R1-21 publication and the day\'s doubts (owner choice 3(b))');
 console.log('T-B-R1-29 more of section 8, point 1: the place');
 {
   let full = [];
-  for (let i = 0; i < 11; i += 1) full = open(full, one(rec('abit', `pieno-${String(i).padStart(2, '0')}`, '2026-11-10T07:00:00Z'), {}));
-  const release = one(rec('quest', 'comunicato', '2026-11-11T07:00:00Z'), {});
+  for (let i = 0; i < 11; i += 1) full = open(full, one(rec('abit', `pieno-${String(i).padStart(2, '0')}`, '2026-11-10T07:00:00Z'), { luoghi: [Q('Quartiere Y')] }));
+  const release = one(rec('quest', 'comunicato', '2026-11-11T07:00:00Z'), { luoghi: [Q('Quartiere Y')] });
   const lr = g.candidates(release, full);
   check('T-B-R1-29 a release without the day of its fact, with a cut list, all diverso: doubt, lista_tagliata',
     g.decide(release, lr, judge(lr, {}), full, 'esercizio').motivi, [{ content_id: null, motivo: 'lista_tagliata' }]);
@@ -937,20 +1042,20 @@ console.log('T-B-R1-30 the two rules of the trial, the order of writing');
   };
   // A replay is a later run: its facts are the same, written at the instants of that run.
   const sansTime = (facts) => facts.map((f) => Object.assign({}, f, { aperto_il: null }));
-  const first = replay('esercizio', {});
-  const both = replay('confronto', first.giudizi);
-  const again = replay('esercizio', both.giudizi);
-  const againWide = replay('confronto', both.giudizi);
-  check('T-B-R1-30 the two rules give different facts on the same records: the quarter merges only with the comparison rule',
+  const first = replay('confronto', {});
+  const both = replay('esercizio', first.giudizi);
+  const again = replay('confronto', both.giudizi);
+  const againUsed = replay('esercizio', both.giudizi);
+  check('T-B-R1-30 the two rules give different facts on the same records: the quarter merges only with the rule in use',
     [first.facts.map((f) => f.stato), both.facts.map((f) => f.schede.length)], [['aperto', 'in_dubbio', 'in_dubbio'], [3]]);
-  check('T-B-R1-30 the comparison rule reused the judgments whose list is the same', both.calls, 1);
+  check('T-B-R1-30 the second rule reused the judgments whose list is the same', both.calls, 1);
   check('T-B-R1-30 a replay of either rule after both makes no call and gives the same facts',
-    [again.calls, againWide.calls, JSON.stringify(sansTime(again.facts)) === JSON.stringify(sansTime(first.facts)),
-      JSON.stringify(sansTime(againWide.facts)) === JSON.stringify(sansTime(both.facts))],
+    [again.calls, againUsed.calls, JSON.stringify(sansTime(again.facts)) === JSON.stringify(sansTime(first.facts)),
+      JSON.stringify(sansTime(againUsed.facts)) === JSON.stringify(sansTime(both.facts))],
     [0, 0, true, true]);
   check('T-B-R1-30 the facts of the comparison rule say so, and are never published',
-    [both.facts.every((f) => f.regola === 'confronto'), g.groupingAllows(both.facts[0], { pubblicabile: true }).motivo], [true, 'regola_confronto']);
-  const oneRun = g.placeAll({ records: recs, schede: answers, giudizi: again.giudizi, facts: [], now: NOW, regola: 'esercizio' });
+    [first.facts.every((f) => f.regola === 'confronto'), g.groupingAllows(first.facts[0], { pubblicabile: true }).motivo], [true, 'regola_confronto']);
+  const oneRun = g.placeAll({ records: recs, schede: answers, giudizi: again.giudizi, facts: [], now: NOW, regola: 'confronto' });
   const written = [...first.facts, ...both.facts];
   check('T-B-R1-30 every state, role and motive written is in its list', [
     written.every((f) => g.STATI.includes(f.stato)),
@@ -1005,7 +1110,7 @@ console.log('T-B-R2-12 the signals that hold a fact (DEC-034 point 5, R-C07, DEC
     'Due minori fermati.', 'Un adolescente ferito.'].map(line), Array(10).fill('persone'));
   check('T-B-R2-12 …not those that look like one', ['Un diciottenne ferito.', 'Soccorso al Bambino Gesù.', 'Un uomo condannato a 5 anni.', 'Condannato in appello a 8 anni.', 'Un Daspo di 5 anni.', 'Un uomo di 61 anni ferito.', 'Sequestri per tre decenni.'].map((t) => one(r, { sintesi: t }).persone), Array(7).fill(false));
   check('T-B-R2-12 a death never by itself, whatever the model says (CRONACA_PROCESSO 4.4)', [motive({ tipo: 'morte' }), motive({ tipo: 'incidente' })], ['persone', null]);
-  check('T-B-R2-12 a fact out of the Comune never, even in part', [motive({ nel_comune: false }), motive({}, { nel_comune: false })], ['fuori_comune', 'fuori_comune']);
+  check('T-B-R2-12 a fact out of the Comune never, even in part (DEC-055, question 5)', [motive({ nel_comune: false }), motive({}, { nel_comune: false })], ['fuori_comune', 'fuori_comune']);
   check('T-B-R2-12 …nor one whose places say so while the model says no', motive({ luoghi: [Q('Finta Marina'), ALTRO('Comune Inventato')] }), 'fuori_comune');
   check('T-B-R2-12 …Rome and its parts are in it', ['Roma', 'Roma Capitale', 'Comune di Roma', 'X Municipio', 'Municipio Roma X', 'Municipi V e VI', 'Municipio 7', 'periferia est', 'litorale romano', 'Ostia',
     'Roma Centro', 'Roma sud-est', 'Roma intera', 'centro storico', 'la Capitale', 'Municipio X di Roma', 'X Municipio di Roma Capitale', 'Municipio VI delle Torri', 'Municipio XIII Aurelio',
@@ -1015,8 +1120,8 @@ console.log('T-B-R2-12 the signals that hold a fact (DEC-034 point 5, R-C07, DEC
   check('T-B-R2-12 …a quartiere is not asked: its zone is the geography\'s', motive({ luoghi: [Q('Finta Marina')] }), null);
   check('T-B-R2-12 a fact that no scheda places in the Comune waits; one is enough', [motive({ nel_comune: null }), motive({ nel_comune: null }, {}), motive({}, { nel_comune: null }),
     motive({ nel_comune: null }, { nel_comune: false })], ['comune_non_detto', null, null, 'fuori_comune']);
-  check('T-B-R2-12 one person stopped for a minor fact never by itself, nor when a scheda does not say', [motive({ fatto_minore: true }), motive({}, { fatto_minore: true }), motive({}, { fatto_minore: undefined })],
-    Array(3).fill('fatto_minore'));
+  check('T-B-R4-04 one person stopped for a minor fact never (DEC-055, question 4); a scheda that does not say is another motive', [motive({ fatto_minore: true }), motive({}, { fatto_minore: true }), motive({}, { fatto_minore: undefined }),
+    motive({ fatto_minore: undefined }, { fatto_minore: true })], ['fatto_minore', 'fatto_minore', 'fatto_minore_non_detto', 'fatto_minore']);
   const FLAG = { sintesi: 'Un ventenne arrestato.' };
   check('T-B-R2-12 a fact whose every synthesis a person must read waits; one clean is enough', [motive(FLAG), motive(FLAG, FLAG), motive(FLAG, {}), motive({}, FLAG)],
     ['sintesi_da_rivedere', 'sintesi_da_rivedere', null, null]);
@@ -1109,6 +1214,8 @@ console.log('T-B-R2-39 the counts of the report (section 8, point 2)');
       put(day('abit', 'e', 15), Object.assign({ aggiornamento: 'indagini' }, X, { luoghi: [{ testo: 'Parco X', livello: 'luogo' }] }), 'aggiornamento')] },
   ]);
   check('T-B-R2-39 the doubts of a release, of an update, the bridges and those with names', c.dubbi, { ufficiali: 1, aggiornamenti: 1, ponti: 2, ponti_con_nomi: 0 });
+  const release = (stato) => ({ stato, dubbio: null, schede: [put(day('faro', 'f', 10), X, 'apre'), put(day('quest', 'g', 10), X, 'stesso_fatto')] });
+  check('T-B-R4-03 DEC-055, question 3: the official facts, those of the doubts included, are counted once each', [c.ufficiali, g.counts([release('aperto'), release('aperto'), bridges[0]]).ufficiali], [1, 2]);
   check('T-B-R2-39 the merges on a street, and not those on another place', c.unioni_su_via, 1);
   check('T-B-R2-39 the lists cut, and how many were certain anyway; what only a place or only the table found, and what stayed in doubt', c.liste,
     { tagliate: 2, tagliate_certe: 1, solo_luogo: 7, solo_luogo_in_dubbio: 2, solo_tabella: 5, solo_tabella_in_dubbio: 5 });

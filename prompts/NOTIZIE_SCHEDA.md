@@ -9,9 +9,9 @@ che controlla ogni risposta, e la forma della risposta la impone lo schema JSON 
 **Regole PROVVISORIE,** del builder, che aspettano l'owner: un servizio di controllo con più fermati è
 una scheda sola, anche se `docs/sources/CRONACA_PROCESSO_2026-10.md`, sezione 2, fase 2, dice «un
 comunicato con sette arresti dà sette schede» (qui si segue R-C01, nella sezione 3 dello stesso
-documento); una dichiarazione su fatti già accaduti è `non_cronaca`; `fatto_minore`; i divieti della
-sintesi oltre ai nomi. `case_status` non si chiede ancora: i suoi valori li fissa la PR del filtro
-(CONTRATTI, sezione 7 B, «Raggruppamento»).
+documento); una dichiarazione su fatti già accaduti è `non_cronaca`; i divieti della sintesi oltre ai
+nomi. Che cosa è un fatto minore lo ha deciso l'owner (DEC-060). `case_status` non si chiede ancora: i
+suoi valori li fissa la PR del filtro (CONTRATTI, sezione 7 B, «Raggruppamento»).
 
 Il nodo «Testi dei prompt» del flusso porta il blocco qui sotto, byte per byte
 (`tests/test_news_model.js`). Un cambiamento passa da qui e da `prompts/CHANGELOG.md`.

@@ -387,7 +387,7 @@ for (const [cut, again] of [['fatti'], [1], ['fatti', 'presa']]) {
   check('T-B-R2-28 a file read again for one record does not ask again for the one that stopped', [next.plan.files.length, next.rapporto.chiamate.schede, due.stato, due.tentativi], [1, 1, 'fermo', 3]);
 }
 
-/** Two articles of one quartiere, the same fact for the comparison rule alone; then two more. */
+/** Two articles of one quartiere, the same fact for the rule in use alone (DEC-055, question 1); then two more. */
 const QUARTER = Object.fromEntries(G.concat('20261117T120000Z').map((i, k) => [i, [Object.assign(record(k % 2 ? 'faro' : 'abit', `q${k}`, i, `incendio|q Borgata Finta|70|${k === 3 ? 3 : 2}`),
   { published_at_utc: `2026-11-1${5 + k}T07:00:00Z`, retrieved_at: `2026-11-1${5 + k}T11:00:05.000Z` })]]));
 const DAYS = { drive: QUARTER, da: G[0], a: '20261117T120000Z' };
@@ -397,7 +397,7 @@ console.log('T-B-R2-38 a scheda with another list in each rule');
   const w = world();
   const out = run(w, DAYS);
   const lists = w.schede.filter((r) => r.tipo === 'giudizio' && r.record_id.endsWith('/q2#1')).length;
-  check('T-B-R2-38 both judgments are asked, kept and read', [lists, Object.values(out.rapporto.regole).map((r) => r.in_attesa), facts(w, 'esercizio').length, facts(w, 'confronto').map((f) => f[2].length)], [2, [0, 0], 4, [1, 3]]);
+  check('T-B-R2-38 both judgments are asked, kept and read', [lists, Object.values(out.rapporto.regole).map((r) => r.in_attesa), facts(w, 'confronto').length, facts(w, 'esercizio').map((f) => f[2].length)], [2, [0, 0], 4, [1, 3]]);
   const late = world();
   const fail = (body) => { const x = JSON.parse(body.messages[1].content); if (!x.fatti) return null; const n = x.scheda_nuova.dettagli.find((d) => d.genere === 'persone').valore;
     return n === 3 || x.fatti.length === 2 ? ERROR : null; };
@@ -595,6 +595,34 @@ console.log('T-B-R2-36 a place that is not in the text proves nothing');
   check('T-B-R2-36 a street that is there does', (() => { const v = world(); run(v, { drive, da: G[0], a: G[1] }); return new Set(where(v).map((x) => x[1])).size; })(), 1);
 }
 
+console.log('T-B-R4-06 the place that the text says only as the name of an office joins nothing and is counted');
+{
+  // Two outlets, two facts, one Station: what the text says of the place is who made the arrests.
+  const drive = told('furto');
+  for (const f of Object.values(drive)) f[0].title = f[0].title.replace('via dei Mandorli Finti', 'q Borgata Finta').replace('furto', 'rapina');
+  const says = (words) => pagesOf(drive).map((p) => Object.assign(p, { body: p.body.replace(/<description>[^<]*/, `<description>${words}`) }));
+  // The title holds the place only for the stand-in model: the request goes on without it.
+  const bare = (body) => { const a = answerTo(body); if (isSchede(body)) { const c = JSON.parse(body.messages[1].content); c.titolo = 'Due arresti'; body.messages[1].content = JSON.stringify(c); } return a; };
+  const go = (words) => { const w = world(); const out = run(w, { drive, da: G[0], a: G[0], pages: says(words), fail: bare }); return [out.rapporto.luoghi_di_ufficio, JSON.parse(rowsOf(w, 'esercizio')[0].fatto).schede.map((s) => [s.luoghi.length, s.luoghi_di_ufficio])]; };
+  check('T-B-R4-06 kept aside in the row of the fact, and counted', go('Due arresti dei Carabinieri della Stazione Borgata Finta'), [1, [[0, ['Borgata Finta']]]]);
+  check('T-B-R4-06 …said elsewhere too, it stands', go('Due arresti dei Carabinieri della Stazione Borgata Finta per una rapina a Borgata Finta'), [0, [[1, null]]]);
+}
+
+console.log('T-B-R4-07 a rule that changes: the rows are written again, the unions only from empty tables');
+{
+  const drive = told('incendio');
+  for (const f of Object.values(drive)) f[0].title = 'incendio|q Borgata Finta|70|2';
+  const w = world();
+  run(w, { drive, da: G[0], a: G[1] });
+  check('T-B-R4-07 the quarter joins with the rule in use, and is not enough for the comparison', [rowsOf(w, 'esercizio').length, rowsOf(w, 'confronto').length], [1, 2]);
+  // The table as a narrower rule would have left it.
+  w.esercizio = [w.esercizio[0]].concat(w.confronto.map((r) => Object.assign({}, r, { regola: 'esercizio', fatto: r.fatto.replace('"confronto"', '"esercizio"') })));
+  const again = run(w, { drive, da: G[0], a: G[1], versione: 'v2' });
+  check('T-B-R4-07 another version writes the rows and leaves the facts as they are', [again.calls, again.scrivi.length > 0, rowsOf(w, 'esercizio').length], [0, true, 2]);
+  Object.assign(w, { esercizio: [w.esercizio[0]], confronto: [] });
+  check('T-B-R4-07 the two tables emptied, all but the lease: joined, and nothing is asked', [run(w, { drive, da: G[0], a: G[1], versione: 'v2' }).calls, rowsOf(w, 'esercizio').length, rowsOf(w, 'confronto').length], [0, 1, 2]);
+}
+
 console.log('T-B-R2-45 a record without a row is not lost when the next run asks for later days (section 6)');
 const LATER = '20261111T110000Z';
 {
@@ -713,7 +741,7 @@ console.log('T-B-R2-37 the rows');
   const w = JSON.parse(JSON.stringify(clean));
   check('T-B-R2-37 the row of a record keeps its prompt, and not its title', [w.schede.filter((r) => r.tipo === 'schede').every((r) => r.prompt === g.sha256('prompt inventato').slice(0, 16) && !('title' in JSON.parse(r.record)) && !('ordine' in JSON.parse(r.record))),
     w.schede.find((r) => r.tipo === 'giudizio').prompt], [true, g.sha256('confronto inventato').slice(0, 16)]);
-  check('T-B-R2-37 another version of the rules of the sources: every fact is decided again', [run(w, { versione: 'v2' }).scrivi.length, run(w, { versione: 'v2' }).scrivi.length], [6, 0]);
+  check('T-B-R2-37 another version of the rules of the sources: every fact is written again', [run(w, { versione: 'v2' }).scrivi.length, run(w, { versione: 'v2' }).scrivi.length], [6, 0]);
   const old = rowsOf(w, 'esercizio')[0];
   w.esercizio.push(Object.assign({}, old, { scritto_il: '2026-01-01T00:00:00.000Z', fatto: old.fatto.replace('"aperto"', '"in_dubbio"') }));
   const out = run(w, { versione: 'v2' });

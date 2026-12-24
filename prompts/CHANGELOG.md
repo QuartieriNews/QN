@@ -95,9 +95,11 @@ in is never sent as its day of publication.
 PROVISIONAL, the builder's, asked to the owner: a round of checks that stops several persons is one
 scheda, never one per person (R-C01, against the example of `docs/sources/CRONACA_PROCESSO_2026-10.md`,
 section 2, phase 2: «un comunicato con sette arresti dà sette schede»); an older fact told as background
-has none; a statement on past facts is `non_cronaca`; `fatto_minore` (DEC-055, question 4); no age, nationality or home in the
-synthesis; every fact of type `morte` waits for a person, even with a known cause; a fact partly out of
-the Comune is out of it (DEC-055, question 5); a rounded count of an operation is no contradiction between two schede.
+has none; a statement on past facts is `non_cronaca`; no age, nationality or home in the synthesis;
+every fact of type `morte` waits for a person, even with a known cause; a rounded count of an operation
+is no contradiction between two schede. The owner has decided the other two: what `fatto_minore` is
+(DEC-055, question 4, and DEC-060) and a fact partly out of the Comune (DEC-055, question 5). The text
+has not changed for it.
 
 `persone` covers minors, sexual and domestic violence, suicides, the health of a person who can be
 recognised, and a death whose cause is still open; the code adds the words of a minor in the synthesis

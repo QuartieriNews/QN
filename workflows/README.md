@@ -264,7 +264,7 @@ and D do.
 sections 4 to 8), and publishes nothing. It reads the files `notizie_righe_` of
 `B Notizie/letture/` between the two starts of «Parametri», the oldest first, with those of any day
 that other runs did not finish, and the pages they came from in `originali/`; it asks the model for the schede of each record and for the judgments,
-and puts the schede in their facts under the two rules of DEC-043. It writes the Data tables
+and puts the schede in their facts under the rule in use (DEC-055) and the comparison rule (DEC-043). It writes the Data tables
 `staging_B_schede`, `staging_B_fatti` and `staging_B_fatti_confronto`, one report per run in
 `B Notizie/prove/` (`raggruppamento_<execution>.json`: numbers, and the ids of the records that
 stopped) and its costs in `B Notizie/costi/`. Its Code nodes are `code-nodes/news-group.js`, `code-nodes/news-model.js` and
@@ -279,8 +279,12 @@ order without n8n.
   not renewed. A run starts no round of judgments after 200 seconds.
 - **`versione`, in «Parametri», is written when the export is built:** the first 16 characters of the
   SHA-256 of `news-fact.js` followed by `news-group.js` (`tests/test_news_run.js`, T-B-R2-41). When
-  either file changes the node bodies and this value change together, and the next run decides every
-  fact again, without asking the model.
+  either file changes the node bodies and this value change together, and the next run writes every
+  row of the facts again. It does not redo the unions: a scheda that has its place keeps it (T-B-R4-07).
+  When what changed is how schede are joined, `staging_B_fatti`, all but its row `corsa`, and
+  `staging_B_fatti_confronto` are emptied by hand, with the flow off; `staging_B_schede` never, because
+  it holds the answers already paid. The next runs then place every scheda again from those answers,
+  and ask only the judgments whose list has changed; `aperto_il` starts again.
 - **An answer that was saved is not paid again; one that was not is.** A run cut in the middle leaves
   its id in the row `corsa`, and the places it took stay: the next one gives a place to the schede that
   are left, from the saved answers, and writes the calls of the cut run in the cost file with its own.
@@ -338,16 +342,17 @@ order without n8n.
   that ends with an error is saved with them and with the whole answers of the service, for as long as
   n8n keeps its executions.
 - **To update it** after a change of its files: the new node bodies, prompts and `versione`, by
-  script, with the flow off, then the export again. `news-fact.js` and `news-group.js` go here before
+  script, with the flow off, then the export again; and, when the way schede are joined has changed, the
+  two tables of facts emptied («`versione`», above). `news-fact.js` and `news-group.js` go here before
   «Righe» of `staging_B_notizie_raccolta` starts to give a day without an hour (DEC-041): with the old
   files a record that has only its day stops, with the reason `data_illeggibile`.
 
 It is off. The schedule in the export, every three hours, is the one the design counts for normal use
 (section 6) and has never run: the trial runs of 24 December 2026 were started one at a time, with a
-schedule switched on and off by hand. With these prompts the model answered in two runs only,
-4062 on 10 records and 4069 on 120, on tables of their own (`staging_B_prova_*`). In the next one,
-4072, the account had no credit, and every call was refused. `news-group.js` changed after them: what
-is here has run in the tests alone. The runs of before, on more records, had other prompts; the cuts,
+schedule switched on and off by hand. With these prompts it read the records from 16 to 23 December,
+in runs 4069 to 4088, on tables of their own (`staging_B_prova_*`). `news-group.js` changed after them
+(DEC-055): what is here has run in the tests, and on the answers of those runs without calling the
+model, but not yet in n8n. The runs of before, on more records, had other prompts; the cuts,
 the bounds and the notice of the credit were tried with invented answers.
 
 ### La voce delle notizie
