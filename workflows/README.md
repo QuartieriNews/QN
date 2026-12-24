@@ -147,6 +147,43 @@ quota: «Controllo PDF» of `staging_D_attiweb_download` (execution 1903) had a 
 PDF, and the reading stopped (DEC-033, rule 4). `staging_D_attiweb_list` was then switched off,
 and it stays off until the owner decides.
 
+### La raccolta delle notizie
+
+`staging_B_notizie_raccolta` reads the sources of channel B every hour (CONTRATTI.md, section 7 B,
+«Raccolta»), with `code-nodes/news-collect.js` in its three Code nodes and `code-nodes/news-parse.js`
+in «Righe». The state of each host is in the flow's static data, `global.news_collect.hosts.<source>`:
+`stopped` (`at`, `reason` and `resume`), `errors_in_row`, `retry_day`, `robots_day`, `robots_allowed`. The register of
+every run lists the stopped hosts with `since`, `reason` and `resume`.
+
+**A stop that resumes by itself.** `resume: daily` is the stop that the daily retry of the row
+«Raccolta» covers (DEC-047): the register marks the requests of the retry `retry` and, when the
+retry reaches the page, says whether the host `resumed`. Nobody clears it by hand, unless the owner
+asks.
+
+**A stop that waits for the owner.** `resume: owner` is every other stop of that row. The run that
+stops a host writes `AVVISO_notizie_<start>.json` in `letture/`; a failed daily retry writes none.
+The host restarts only when the owner says so, after a person has read, in a browser, what stopped
+it. A stop is never cleared to see whether the block is still there.
+
+**Restarting a host, once the owner has said so.** The coordinator, with n8n's API
+(docs/pilota/WORKSTREAM_A.md, section 8):
+1. no execution of the flow is running (`GET /executions?status=running`), and the hour is not
+   within five minutes of its run, at :07;
+2. `GET /workflows/{id}`, and in its `staticData` only the host changes: `stopped`, `retry_day`,
+   `robots_day` and `robots_allowed` to `null`, `errors_in_row` to 0, so that the next run reads
+   the rules again before the page. The index of the URLs already seen (`news_seen`), the other
+   hosts and the trigger's own entry go back as they were read;
+3. `PUT /workflows/{id}` with the name, the nodes, the connections and the settings as they were
+   read, and that `staticData`: n8n's API takes `staticData` with an update of the workflow. An
+   update that changes nothing else kept the `versionId` on 20 November 2026, when the stop of
+   carabinieri.it was cleared, so the export in this folder stayed as it was. The flow is then
+   switched off and on again;
+4. a second `GET` shows the host not stopped, the rest of the `staticData` as it was and the nodes
+   equal to the export;
+5. the register of the next run shows the host asked for its robots.txt and, if the rules allow
+   it, for its page;
+6. the hand-off note says who asked, when, and what the stop was.
+
 ### La misura di GDELT
 
 `staging_B_gdelt_misura` is the two-week measure of DEC-039, point 4, read as DEC-045 says
