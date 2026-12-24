@@ -279,6 +279,7 @@ console.log('T31 — cancelled at source: the file it has is marked, and nothing
   throws('nor one older than the archiving', () => doc({}, {}, RUN, Object.assign({}, first, { source: off.source, lifecycle: { status: 'archived' } })), /read later/);
   const tie = doc({}, {}, at('2026-09-01T07:00:00Z'), off);
   check('of two readings of the same instant, the cancellation wins', [tie.lifecycle.status, tie.source.last_seen_at], ['cancelled_at_source', '2026-09-01T07:00:00.000Z']);
+  check('and the claim says so, before any model call', c.claim(Object.assign(prepared([raw()], at('2026-09-01T07:00:00Z')).items[0], { previous: off }), NOW).action, 'cancelled_at_source');
   const back = doc({}, {}, LATER, off);
   check('and when the flag clears it is active again, for a person to look at', [back.lifecycle.status, back.lifecycle.cancelled_at_source, back.quality.requires_review, back.quality.review_flags], ['active', false, true, ['reactivated']]);
   const was = (status) => Object.assign({}, first, { lifecycle: { status, removed_from_source_at: NOW } });
@@ -453,6 +454,7 @@ console.log('CONTRATTI.md section 7 — a new reading of an event the fusion had
   const verified = mergeDuplicateEvents([human(partly), copy])[0]; const again = (over) => saved(doc(over, { geography: { publication_zone_id: 'ostia' } }, LATER, verified));
   check('the place whose zone a person set stays too, while the source says no other', [room, { location: null }, elsewhere].map((over) => [again(over).event.venue, ...place(again(over)), again(over).pilot.geo_recompute]),
     [['Biblioteca Inventata', 'Via Inventata 10', 41.9, undefined], ['Biblioteca Inventata', 'Via Inventata 10', 41.9, undefined], ['Altro luogo inventato', null, null, undefined]]);
+  check('not for an event that is online now', ((d) => [d.event.event_mode, d.event.venue, ...place(d)])(again({ location: null, isOnline: true })), ['online', null, null, null]);
   check('and no mark asks for that zone again', 'geo_recompute' in saved(doc(room, {}, LATER, human(partly))).pilot, false);
   check('and the fusion finds nothing to ask', mergeDuplicateEvents([again(room), copy])[0].quality.review_flags, []);
   const doubt = Object.assign({}, human(first), { quality: Object.assign({}, first.quality, { requires_review: true, review_flags: ['geo_conflict', 'duplicate_doubt'] }), pilot: Object.assign({}, first.pilot, { merge_review: { flags: ['geo_conflict'], reject_reason: null } }) });
