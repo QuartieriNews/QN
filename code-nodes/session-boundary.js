@@ -6,7 +6,8 @@
  * point 5 and docs/pilota/WORKSTREAM_A.md, section 5 («Il confine», with the builder's readings and
  * their limits); this file does not restate them. It calls no model (docs/pilota/CONTRATTI.md,
  * section 7 A, row Costi).
- * Acceptance: tests/test_session_boundary.js (T-A3-09…T-A3-12, T-A3-15).
+ * Acceptance: tests/test_session_boundary.js (T-A3-09…T-A3-12, T-A3-15) and, on the invented corpus,
+ * tests/test_session_boundary_corpus.js (T-A3-10).
  *
  * ONE SOURCE, TWO CONTEXTS (code-nodes/README.md): under plain Node `$input` is undefined, so the
  * tail exports and stops; inside the n8n Code node ("Run Once for Each Item") the same file runs
