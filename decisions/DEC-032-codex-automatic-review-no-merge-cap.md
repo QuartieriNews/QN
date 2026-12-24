@@ -4,7 +4,8 @@ Status: DECIDED (9 novembre 2026, owner nella sessione del builder)
 Punto 4 di questa decisione, dove dice che resta «una PR alla volta nel giro di revisione»,
 superato in parte da DEC-038: fino a tre PR nel giro, una per workstream. Vale DEC-038.
 Punto 5, il merge dell'owner: DEC-049 registra l'eccezione dell'owner per una sola sessione, nella notte
-del 24 dicembre 2026 fino alle 9:30 UTC. Dopo, la regola vale di nuovo per intero.
+del 24 dicembre 2026 fino alle 9:30 UTC, prorogata alle 13:00 UTC da DEC-059. Dopo, la regola vale di
+nuovo per intero.
 Supersedes in part: DEC-031, punto 7 (la revisione chiesta dall'owner, circa quattro volte al
 giorno). DEC-031 resta invariata e non si riapre; riceve un rimando sotto la riga `Status:`
 (`decisions/README.md`, regola 2).

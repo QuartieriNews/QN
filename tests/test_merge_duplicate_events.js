@@ -553,6 +553,14 @@ console.log('DEC-025 rule 2 — the zone is resolved again only when the place c
   check('a run that changes nothing gives back the same bytes', JSON.stringify(mergeDuplicateEvents(one)) === text, true);
 }
 
+console.log('Phase 3.4 — a period keeps the identity of its series, and is compared as one');
+{
+  const long = ev('qn:roma:evt:facebook:1-series', 'facebook_event', 'Mercatino di piazza', '2026-10-18T08:00:00Z', { series: null, occurrences: null, event: { start_at_utc: '2026-10-18T08:00:00Z', end_at_utc: '2026-12-20T17:00:00Z', date_precision: 'exact', venue: 'Sala Comune Esempio' } });
+  const web = ev('qn:roma:evt:web:ottobre', 'web_page', 'Mercatino di piazza', '2026-10-18T08:00:00Z');
+  const out = mergeDuplicateEvents([long, web]);
+  check('a period against one date of the same name: a doubt, and no date disappears', out.map((d) => [d.pilot.duplicate_of, d.event.end_at_utc, d.quality.review_flags]), [[undefined, '2026-12-20T17:00:00Z', ['duplicate_doubt']], [undefined, web.event.end_at_utc, ['duplicate_doubt']]]);
+}
+
 console.log('n8n adapter branch — exact committed file, stubbed $input/require');
 {
   const src = fs.readFileSync(FILE, 'utf8');

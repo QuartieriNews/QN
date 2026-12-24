@@ -515,6 +515,279 @@ check('the download keeps the run_limit the reading passes', runLimit({ run_limi
   check('avviso: its own successful runs are not kept', AV.settings.saveDataSuccessExecution === 'none');
 }
 
+// T-A3-16: staging_A_testo, the recordings with the platform's text (WORKSTREAM_A, sections 4 and 5;
+// CONTRATTI section 7 A, rows Testo and «Confine della seduta»). The steps are in text-run.js and its
+// test; here, how the workflow wires them.
+{
+  const T = load('staging_A_testo');
+  const E = load('staging_A_elenco');
+  const node = (name) => T.nodes.find((n) => n.name === name);
+  const out = (name, o) => (((T.connections[name] || {}).main || [])[o || 0] || []).map((x) => x.node);
+  const into = (name) => Object.entries(T.connections)
+    .filter(([, v]) => (v.main || []).some((br) => (br || []).some((x) => x.node === name))).map(([k]) => k);
+  const val = (nm, field) => (node(nm).parameters.assignments.assignments.find((a) => a.name === field) || {}).value;
+  const y = (nm) => node(nm).position[1];
+  const before = (parent, first, second) => out(parent).includes(first) && out(parent).includes(second) && y(first) < y(second);
+  // Every node a branch reaches from `from`, itself included.
+  const reach = (from, o) => {
+    const seen = new Set();
+    const todo = o === undefined ? [from] : out(from, o).slice();
+    while (todo.length) {
+      const nm = todo.pop();
+      if (seen.has(nm)) continue;
+      seen.add(nm);
+      for (const br of ((T.connections[nm] || {}).main || [])) for (const x of br || []) todo.push(x.node);
+    }
+    return seen;
+  };
+  const st = T.settings;
+  check('T-A3-16 testo: n8n keeps no data of its runs, whatever their end', st.saveDataSuccessExecution === 'none' && st.saveDataErrorExecution === 'none' &&
+    st.saveManualExecutions === false && st.saveExecutionProgress === false);
+  check('T-A3-16 testo: a run ends within 300 seconds, in order, and its error reaches staging_A_avviso', st.executionTimeout === 300 && st.executionOrder === 'v1' &&
+    st.errorWorkflow === load('staging_A_avviso').id && st.timezone === 'Europe/Rome');
+  const drives = T.nodes.filter((n) => n.type === 'n8n-nodes-base.googleDrive');
+  const deletes = drives.filter((n) => /delete/i.test(n.parameters.operation || ''));
+  check('T-A3-16 testo: what is deleted is deleted for ever, and only from temporanei/', deletes.map((n) => n.name).sort().join() === 'Cancella testo,Cancella vecchio' &&
+    deletes.every((n) => n.parameters.options.deletePermanently === true) &&
+    ['Elenca suoi testi', 'Elenca temporanei'].every((nm) => node(nm).parameters.queryString.includes('folders.temporanei')) &&
+    into('Cancella vecchio').join() === 'Da cancellare' && into('Da cancellare').join() === 'Pulizia' && into('Cancella testo').join() === 'Un testo' && into('Un testo').join() === 'Testi da cancellare');
+  check('testo: every Drive node carries the credential', drives.length > 0 && drives.every((n) => ((n.credentials || {}).googleDriveOAuth2Api || {}).id === '7nJkjb7aldPHyXv4'));
+  check('testo: it calls no model and no other flow, and asks the sources only through source-guard.js', !T.nodes.some((n) => /openAi|langchain|httpRequest|webhook|executeWorkflow|apify/i.test(n.type)) &&
+    T.nodes.filter((n) => n.type === 'n8n-nodes-base.code').every((n) => n.parameters.mode === 'runOnceForEachItem' &&
+      ['text-run.js', 'recording-text.js', 'session-boundary.js', 'source-guard.js', 'recording-state.js'].some((f) => n.parameters.jsCode === fs.readFileSync(path.join(CODE, f), 'utf8'))));
+  // The lease, the hosts and the renewal are the nodes of staging_A_elenco: the same parameters,
+  // but the text asks as 'text', which does not wait (WORKSTREAM_A, section 4, «La presa»).
+  const shared = ['Presa', 'Prendi?', 'Si prende?', 'Campi presa', 'Scrivi presa', 'Rileggi presa', 'Prepara mia', 'Mia?', 'Presa mia?', 'Rinnova presa', 'Rinnova: prende?', 'Rinnova: si prende?',
+    'Rinnova: campi', 'Rinnova: scrivi', 'Rinnova: rileggi', 'Rinnova: prepara mia', 'Rinnova: mia?', 'Rinnova: tenuta?', 'Presa persa', 'Esito host', 'Campi host', 'Riga host', 'Righe host', 'Stato host', 'Prepara may',
+    'Si legge?', 'Da controllare?', 'Prepara robots', 'Controlla robots', 'Saltato?', 'Prepara regole', 'Regole', 'Host fatto', 'Lascia presa', 'Prepara lascia', 'Lascia', 'Campi lascia', 'Scrivi lascia'];
+  const plain = (n) => JSON.stringify(n.parameters, (k, v) => (k === 'id' && typeof v === 'string' ? undefined : v));
+  const other = shared.filter((nm) => !node(nm) || plain(node(nm)) !== plain(E.nodes.find((n) => n.name === nm)));
+  check('testo: the lease and the hosts are those of staging_A_elenco', other.length === 0, other.join());
+  check('testo: it takes the lease as the text, and without it does nothing', val('Prepara presa', 'who') === 'text' && val('Rinnova: prepara', 'who') === 'text' &&
+    out('Si prende?', 1).length === 0 && out('Presa mia?', 1).length === 0 && out('Presa mia?', 0).join() === 'Righe');
+  check('testo: the lease is renewed before every request, and a host that stops is written first', before('Prepara testo', 'Rinnova presa', 'Guardia testo') && before('Prepara robots', 'Rinnova presa', 'Controlla robots') &&
+    before('Guardia testo', 'Esito host', 'Prepara forma') && before('Regole', 'Esito host', 'Host fatto'));
+  check('testo: only the hosts of the platform\'s text are checked', val('Inizio', 'hosts') === '={{ ["ac104mp.streamcloud.it", "streaming.comune.roma.it"] }}');
+
+  // The whole text: only temporanei/, before the boundary; originali/ gets the open sitting alone.
+  const uploads = drives.filter((n) => n.parameters.folderId);
+  const folder = (nm) => (/folders\.([a-z]+)/.exec(node(nm).parameters.folderId.value) || [])[1];
+  check('T-A3-12 testo: the whole text is written in temporanei/ alone, the open sitting in originali/ alone', uploads.map((n) => `${n.name}:${folder(n.name)}`).sort().join() ===
+    ['Salva avviso host:letture', 'Salva avviso testi:letture', 'Salva registro:letture', 'Salva seduta:originali', 'Salva temporaneo:temporanei'].join() &&
+    val('Testo seduta', 'text') === '={{ $json.sitting }}' && out('Seduta aperta?', 0).join() === 'Testo seduta' && out('Seduta aperta?', 1).join() === 'Esito seduta');
+  check('T-A3-15 testo: the register and the alerts come from text-run.js and source-guard.js, not from a text', into('Testo registro').join() === 'Registro corsa' && into('Testo avviso testi').join() === 'Avviso testi?');
+  check('testo: the file, then the row; the texts of a recording go before its row says it is done', before('Completo', 'Cambio stato', 'Confine') && into('Prepara completo').join() === 'Salva temporaneo' && before('Testo letto?', 'Campi in corso', 'Testo temporaneo') &&
+    before('Esito', 'Elenca suoi testi', 'Cambio stato') && before('Esito', 'Cambio stato', 'Prossima') && into('Scrivi riga').join() === 'Campi riga' && reach("Scheda c'è?", 0).has('Scrivi riga'));
+  check('testo: an error is in the row before its record is read, so that a record nobody can read does not hold the queue', before('Cambio stato', 'In errore?', "Scheda c'è?") && out('In errore?', 0).join() === 'Campi errore' && out('In errore?', 1).length === 0 && out('Campi errore').join() === 'Riga in errore');
+  const resumption = ['Confine già fatto?', 'Scarica seduta', 'Leggi seduta', 'Prepara ripresa', 'Esito ripresa', 'Esito'];
+  check('T-A3-21 testo: an open sitting already in originali/ is read from there, asks nothing and makes no boundary: its texts go, and its row moves', resumption.slice(1).every((nm, i) => out(resumption[i], 0).join() === nm) &&
+    node('Scarica seduta').parameters.operation === 'download' && node('Scarica seduta').parameters.fileId.value === '={{ $json.files.sitting }}' && node('Cerca file').parameters.queryString.includes('folders.originali'));
+  check('T-A3-21 testo: a file nobody can read reaches text-run.js, which says so, and does not end the run', ['Scarica seduta', 'Leggi seduta'].every((nm) => node(nm) && node(nm).onError === 'continueRegularOutput' && node(nm).alwaysOutputData === true) && node('Scarica seduta').retryOnFail === true);
+  check('testo: a text already in temporanei/ is read from there: the source is not asked again', out('Testo già preso?', 0).join() === 'Scarica testo' && out('Testo già preso?', 1).join() === 'Passo' &&
+    into('Testo già preso?').sort().join() === ['Con precedente', 'Da sola'].join() && out('Testo ripreso').join() === 'Già completo?' && out('Già completo?', 0).join() === 'Confine' && out('Già completo?', 1).join() === 'Completo' && node('Cerca file').parameters.queryString.includes('folders.temporanei') &&
+    node('File trovati').parameters.jsonOutput.includes('json.names.text)'));
+  const yes = (nm, a, b) => out(nm, 0).join() === a && out(nm, 1).join() === b;
+  check('testo: a source that stops gives the attempt back and ends the run, one already stopped goes on to the next recording, as a failed attempt does', yes('Fonte ferma?', 'Attesa', 'Esito fallito') &&
+    before('Attesa', 'Campi attesa', 'Fine corsa?') && yes('Fine corsa?', 'Fine', 'Prossima') && val('Esito fallito', 'to') === 'fallito' && out('Esito fallito').join() === 'Esito');
+  check('testo: the attempt is written before any work on the recording, and past the third there is none', out('File trovati').join() === 'Troppi tentativi?' && out('Troppi tentativi?', 0).join() === 'Esito troppi' &&
+    out('Troppi tentativi?', 1).join() === ['Campi tentativo', 'Confine già fatto?'].join() && y('Campi tentativo') < y('Confine già fatto?') && out('Esito troppi').join() === 'Esito' && val('Esito troppi', 'to') === 'fallito');
+  check('testo: the alert of a recording in error is written before its texts go and its row says so', into('Avviso testi?').join() === 'Esito' && before('Esito', 'Avviso testi?', 'Elenca suoi testi') && reach('Avviso testi?', 0).has('Salva avviso testi'));
+  // What chooses what is deleted, asked or resumed, word for word: a change here is a change of rule.
+  const said = (nm) => { const q = (node(nm) || { parameters: {} }).parameters; return q.queryString || q.jsonOutput || (q.conditions ? q.conditions.conditions.map((c) => c.leftValue).join(' | ') : null); };
+  const words = {
+    'Elenca suoi testi': `={{ "'" + $('Inizio').first().json.folders.temporanei + "' in parents and trashed = false and name = '" + $json.names.text + "'" }}`,
+    'Elenca temporanei': `={{ "'" + $('Inizio').first().json.folders.temporanei + "' in parents and trashed = false" }}`,
+    'Testi da cancellare': "={{ JSON.stringify({ remove: [...new Set($('Elenca suoi testi').all().map(f => f.json.id).concat([$('Esito').first().json.temp_id]).filter(id => !!id))] }) }}",
+    'Fonte ferma?': "={{ $json.step === 'stop' || $json.step === 'wait' }}", 'Fine corsa?': "={{ $json.step === 'stop' }}", 'Seduta aperta?': '={{ !!$json.sitting }}', 'Confine già fatto?': '={{ !!$json.files.sitting }}',
+    'Testo già preso?': '={{ !!$json.files.text }}', 'Già completo?': "={{ $json.row.stato === 'testo_completo' }}", 'Troppi tentativi?': '={{ $json.over === true }}', 'Testo letto?': "={{ $json.step === 'text' }}",
+    'Con precedente': "={{ JSON.stringify(Object.assign({}, $('File trovati').first().json, { start_state: $json.data.confine.stato_finale })) }}",
+    'Prepara ripresa': "={{ JSON.stringify(Object.assign({}, $('File trovati').first().json, { stage: 'resume', saved: $json.data || null })) }}",
+    'Campi riga': "={{ JSON.stringify($('Cambio stato').first().json.fields) }}", 'Campi tentativo': '={{ JSON.stringify($json.fields) }}', 'Campi in corso': '={{ JSON.stringify($json.fields) }}', 'Campi attesa': '={{ JSON.stringify($json.fields) }}', 'Campi errore': '={{ JSON.stringify($json.fields) }}', 'In errore?': "={{ $json.stato === 'errore' }}",
+    Fine: '={{ JSON.stringify({ done: $json.done || [], left: ($json.waiting || []).concat($json.left || []), stopped: $json.stopped || null, robots: $json.robots_log || [] }) }}',
+  };
+  const changed = Object.keys(words).filter((nm) => said(nm) !== words[nm]);
+  check('T-A3-18 testo: what is deleted, asked again or resumed is chosen by these expressions', changed.length === 0, changed.join());
+  check('T-A3-18 testo: the cleaning sees every file and every row; the state of a host goes back with its recording', val('Prepara pulizia', 'files') === "={{ $('Elenca temporanei').all().map(i => i.json) }}" &&
+    ['Prepara pulizia', 'Prepara coda'].every((nm) => val(nm, 'rows') === "={{ $('Righe').all().map(i => i.json).filter(r => r.ref) }}") && val('Prepara forma', 'host_states') === '={{ Object.assign({}, $json.host_states, { [$json.host]: $json.host_state }) }}');
+  check('T-A3-12 testo: a recording ends after its sitting is saved, or when no act opens one', into('Esito seduta').sort().join() === ['Salva seduta', 'Seduta aperta?'].join() && !out('Seduta aperta?', 0).includes('Esito seduta') && out('Testo seduta').join() === 'File seduta' && out('File seduta').join() === 'Salva seduta');
+  const folders = (wf) => JSON.parse(/\{\{ (.*) \}\}/.exec(wf.nodes.find((n) => n.name === 'Inizio').parameters.assignments.assignments.find((a) => a.name === 'folders').value)[1]);
+  const [mine, theirs] = [folders(T), folders(E)];
+  check('testo: four folders, all different; three are those of staging_A_elenco', Object.keys(mine).sort().join() === 'letture,originali,registrazioni,temporanei' && new Set(Object.values(mine)).size === 4 &&
+    ['letture', 'originali', 'registrazioni'].every((k) => mine[k] === theirs[k]));
+  check('testo: every end leaves the lease and writes the register', ["C'è lavoro?", "C'è una registrazione?"].every((nm) => out(nm, 1).join() === 'Fine') && reach('Fine').has('Scrivi lascia') && reach('Fine').has('Salva registro'));
+  const carried = node('Prossima').parameters.includeFields.split(',');
+  check('testo: no text goes from a recording to the next', node('Prossima').parameters.include === 'selected' && !carried.some((k) => ['text', 'testo', 'sitting', 'answer', 'row'].includes(k)));
+  const rowWrites = { 'Scrivi riga': 'Cambio stato', 'Conta tentativo': 'Scelta', 'Riga in corso': 'Passo', 'Riga attesa': 'Attesa', 'Riga in errore': 'Cambio stato' };
+  check('testo: a row is written on its ref alone, with the fields of text-run.js', node('Righe').parameters.returnAll === true && Object.entries(rowWrites).every(([nm, from]) => {
+    const q = node(nm).parameters;
+    return q.operation === 'update' && q.matchType === 'allConditions' && q.filters.conditions.length === 1 && q.filters.conditions[0].keyName === 'ref' && q.filters.conditions[0].condition === 'eq' &&
+      q.filters.conditions[0].keyValue === `={{ $('${from}').first().json.${from === 'Cambio stato' ? '' : 'row.'}ref }}` && into(nm).every((x) => /^Campi /.test(x));
+  }));
+  check('testo: the export carries no trial: no deadline and no chosen recording', val('Inizio', 'prova_fino') === '' && val('Inizio', 'only') === '={{ [] }}');
+  const trig = T.nodes.filter((n) => /Trigger$/.test(n.type));
+  check('testo: one schedule, after the list\'s', trig.length === 1 && trig[0].parameters.rule.interval[0].expression === '20 7-21/2 * * *');
+
+  // The nodes of the export in a row, from «Scelta» to the register, with an invented Drive, table and
+  // sources. `dies`: the node at which the run ends. The request is the 'answer' step of source-guard.js,
+  // which gives its answer without a network; the lease and the row of the host are left out.
+  const run = require(path.join(CODE, 'text-run.js'));
+  const play = (world, dies) => {
+    const ran = { Inizio: [{ workflow: 'staging_A_testo', execution_id: '1', started_at: new Date().toISOString(), folders: { registrazioni: 'R', originali: 'O', letture: 'L', temporanei: 'T' } }], Pulizia: [{ remove: [], others: 0 }] };
+    const $ = (nm) => ({ first: () => ({ json: ran[nm][0] }), all: () => ran[nm].map((json) => ({ json })) });
+    const say = (v, j) => (/^=\{\{/.test(v) ? new Function('$json', '$', '$binary', `return (${v.slice(3, -2)})`)(j, $, { data: { fileName: j.name } }) : v);
+    const kinds = {
+      code: (p, j, nm) => {
+        const x = JSON.parse(JSON.stringify(j));
+        if (nm === 'Guardia testo') { world.asked.push(x.kind); Object.assign(x, { stage: 'answer', url: x.request.url, expects: x.request.expects, answer: world.answers[x.kind] }); }
+        return [new Function('$input', '$json', 'require', p.jsCode)({ item: { json: x } }, x, require).json];
+      },
+      set: (p, j) => {
+        if (p.mode === 'raw') return [JSON.parse(say(p.jsonOutput, j))];
+        const o = !p.includeOtherFields ? {} : p.include === 'selected' ? Object.fromEntries(p.includeFields.split(',').filter((k) => k in j).map((k) => [k, j[k]])) : Object.assign({}, j);
+        for (const a of p.assignments.assignments) o[a.name] = say(a.value, j);
+        return [JSON.parse(JSON.stringify(o))];
+      },
+      if: (p, j) => { const c = p.conditions.conditions[0]; return [j, say(c.leftValue, j) === c.rightValue ? 0 : 1]; },
+      dataTable: (p, j) => [Object.assign(world.rows.find((r) => r.ref === say(p.filters.conditions[0].keyValue, j)), j)],
+      googleDrive: (p, j) => {
+        if (p.resource === 'fileFolder') {
+          const q = say(p.queryString, j);
+          const found = world.files.filter((f) => q.includes(`'${f.in}' in parents`) && q.includes(`name = '${f.name}'`));
+          return found.length ? found.map(({ id, name }) => ({ id, name })) : [{}];
+        }
+        const f = p.operation && world.files.find((x) => x.id === say(p.fileId.value, j));
+        if (p.operation === 'deleteFile') { world.files.splice(world.files.indexOf(f), 1); return [{ success: true }]; }
+        if (p.operation === 'download') return [{ text: f.text }];
+        const saved = { id: `file-${j.name}`, in: say(p.folderId.value, j), name: j.name, text: j.text };
+        world.files.push(saved);
+        return [{ id: saved.id, name: saved.name }];
+      },
+      convertToFile: (p, j) => [{ name: j.name, text: j.text }],
+      extractFromFile: (p, j) => [{ data: JSON.parse(j.text) }],
+      splitOut: (p, j) => j[p.fieldToSplitOut].map((v) => ({ [p.fieldToSplitOut]: v })),
+    };
+    const go = (nm, items) => {
+      if (nm === 'Rinnova presa' || nm === 'Esito host') return;
+      if (nm === dies) throw new Error('the run dies');
+      const n = node(nm);
+      const kind = n.type.split('.')[1];
+      let port = 0;
+      try {
+        ran[nm] = (n.executeOnce ? items.slice(0, 1) : items).flatMap((j) => { const r = kinds[kind](n.parameters, j, nm); if (kind !== 'if') return r; port = r[1]; return [r[0]]; });
+      } catch (e) {
+        if (n.onError !== 'continueRegularOutput') throw e;
+        ran[nm] = [{ error: e.message }];
+      }
+      if (ran[nm].length) (nm === 'Fine' ? ['Registro'] : out(nm, port).sort((a, b) => y(a) - y(b))).forEach((x) => go(x, ran[nm]));
+    };
+    const first = Object.assign({ stage: 'pick', started_at: ran.Inizio[0].started_at, host_states: world.hosts, robots_log: [], hosts_stopped: [], done: [], waiting: [], run: { workflow: 'staging_A_testo', execution_id: '1' } }, run.queue(world.rows, []));
+    try { go('Scelta', [JSON.parse(JSON.stringify(first))]); } catch (e) { if (e.message !== 'the run dies') throw e; return null; }
+    return JSON.parse(world.files.find((f) => f.in === 'L' && f.name.startsWith('testo_')).text);
+  };
+  const [JSON_HOST, VTT_HOST] = JSON.parse(/\{\{ (.*) \}\}/.exec(val('Inizio', 'hosts'))[1]);
+  const spoken = (at, phrase) => phrase.split(' ').map((Word, i) => ({ Word, StartTime: `00:00:${at + i}`, EndTime: `00:00:${at + i + 1}` }));
+  const speech = { statusCode: 200, headers: { 'content-type': 'application/json' }, body: { Alternatives: [{ Words: [...spoken(10, 'Dichiaro aperta la seduta.'), ...spoken(20, 'parole MARCA')] }] } };
+  const down = { statusCode: 503, headers: {}, body: '' };
+  const host = (errori_di_fila) => ({ fermo: '', fermo_fino: '', errori_di_fila, robots_giorno: require(path.join(CODE, 'source-guard.js')).romeDay(new Date().toISOString()), motivo: '' });
+  const world = (more) => Object.assign({ files: [], asked: [], answers: { speech, vtt: down }, hosts: { [JSON_HOST]: host(0), [VTT_HOST]: host(0) },
+    rows: [1, 2].map((n) => ({ ref: `romatv:00000000-0000-4000-8000-00000000000${n}`, tipo: 'registrazione', stato: 'nuova', trascrizione_piattaforma: true, tentativi: 0, parlato_url: `https://${JSON_HOST}/${n}.json`,
+      vtt_url: `https://${VTT_HOST}/${n}.vtt`, ora_riferimento_utc: `2026-11-1${n}T09:00:00Z`, durata_secondi: 60, organo: 'Consiglio inventato', municipality_code: 'V', parte_precedente: '', motivo: '', transcript_source: '' })) }, more || {});
+  const one = (more) => { const w = world(more); w.rows.length = 1; return w; };
+  const row = (w) => { const r = Object.assign({}, w.rows[0]); delete r.aggiornata_utc; return JSON.stringify(r); };
+  const whole = one();
+  const log = play(whole);
+  const heard = JSON.stringify([{ ref: whole.rows[0].ref, minuto: '01:00', motivo: 'la registrazione finisce a seduta aperta' }]);
+  const resumed = ['Esito seduta', 'Elenca suoi testi'].map((nm) => {
+    const w = one();
+    const dead = play(w, nm);
+    const left = w.files.map((f) => f.in).join();
+    w.asked = [];
+    return { w, log: play(w), ok: dead === null && left === 'T,O' };
+  });
+  check('T-A3-21 testo: a run that dies between the file of originali/ and the row: the next writes the same row and the same minutes to listen to, asks nothing and leaves no text', whole.rows[0].motivo === 'da ascoltare: 01:00' &&
+    JSON.stringify(log.da_ascoltare) === heard && resumed.every((x) => x.ok && row(x.w) === row(whole) && JSON.stringify(x.log.da_ascoltare) === heard && x.w.asked.length === 0 && x.w.files.map((f) => f.in).join() === 'O,L'),
+    JSON.stringify(resumed.map((x) => [x.w.rows[0], x.log.da_ascoltare])));
+  check('T-A3-15 testo: no word of the sitting is in the row or in the register of a resumption', resumed.every((x) => /MARCA/.test(x.w.files[0].text) && !/MARCA/.test(JSON.stringify([x.w.rows, x.log]))));
+  const broken = one();
+  play(broken, 'Esito seduta');
+  const sitting = broken.files.find((f) => f.in === 'O');
+  sitting.text = 'MARCA {';
+  const third = [1, 2, 3].map(() => {
+    broken.files = broken.files.filter((f) => f.in !== 'L');
+    return [play(broken).recordings.length, broken.rows[0].stato, broken.rows[0].tentativi, broken.files.filter((f) => /^AVVISO_A_/.test(f.name)).length];
+  });
+  check('T-A3-21 testo: a sitting that does not read stays in originali/, its attempts fail and say why, and after the third it is an error with its alert', JSON.stringify(third) === JSON.stringify([[1, 'testo_completo', 1, 0], [1, 'testo_completo', 2, 0], [1, 'errore', 3, 1]]) &&
+    broken.files.includes(sitting) && broken.rows[0].motivo.includes('non si legge: seduta__') && !/MARCA/.test(JSON.stringify(broken.rows)), JSON.stringify([third, broken.rows[0].motivo]));
+
+  // Five server errors in a row stop a host (source-guard.js): the last ends the run, as a block does.
+  const stops = (answers, errors) => {
+    const w = world({ answers, hosts: { [JSON_HOST]: host(errors[0]), [VTT_HOST]: host(errors[1]) } });
+    const l = play(w);
+    return JSON.stringify([w.asked, w.rows.map((r) => [r.stato, r.tentativi]), l.left.length, l.recordings.length, !!l.stopped, w.rows.map((r) => r.motivo).filter(Boolean)]);
+  };
+  const none = [['nuova', 0], ['nuova', 0]];
+  const got = [stops({ speech: down, vtt: speech }, [4, 0]), stops({ speech: { statusCode: 404, headers: {}, body: '' }, vtt: down }, [0, 4]), stops({ speech: down, vtt: down }, [0, 0])];
+  check('T-A2-07 testo: the server error that stops a host ends the run, asks no other source and takes no attempt; one that does not goes on', got[0] === JSON.stringify([['speech'], none, 2, 0, true, []]) &&
+    got[1] === JSON.stringify([['speech', 'vtt'], none, 2, 0, true, [run.VTT_ALONE]]) && JSON.parse(got[2])[0].join() === 'speech,vtt,speech,vtt' && JSON.parse(got[2])[3] === 2, got.join('\n       '));
+}
+
+// T-A4-09: staging_A_lettura, the candidate facts (WORKSTREAM_A, section 5, «La lettura, primo
+// passo»). What is asked and what is kept is in sitting-facts.js and its test; here, the wiring.
+{
+  const L = load('staging_A_lettura');
+  const node = (name) => L.nodes.find((n) => n.name === name);
+  const out = (name, o) => (((L.connections[name] || {}).main || [])[o || 0] || []).map((x) => x.node);
+  const val = (nm, field) => (node(nm).parameters.assignments.assignments.find((a) => a.name === field) || {}).value;
+  const st = L.settings;
+  check('T-A4-09 lettura: the export is off, and n8n keeps no data of its runs, and its error reaches staging_A_avviso', L.active === false && st.saveDataSuccessExecution === 'none' && st.saveDataErrorExecution === 'none' &&
+    st.saveManualExecutions === false && st.saveExecutionProgress === false && st.executionTimeout === 300 && st.errorWorkflow === load('staging_A_avviso').id);
+  const y = (nm) => node(nm).position[1];
+  const into = (name) => Object.entries(L.connections).filter(([, v]) => (v.main || []).some((br) => (br || []).some((x) => x.node === name))).map(([k]) => k);
+  // an expression of the export, run on invented data: `data` gives what $('node') has
+  const run = (v, json, data) => new Function('$', '$json', `return (${String(v).replace(/^=\{\{/, '').replace(/\}\}$/, '')});`)((nm) => ({ isExecuted: nm in data, first: () => ({ json: data[nm] }), item: { json: data[nm] }, all: () => data[nm].map((x) => ({ json: x })) }), json);
+  const cond = (nm, json, data) => !!run(node(nm).parameters.conditions.conditions[0].leftValue, json, data);
+  const raw = (nm, json, data) => JSON.parse(run(node(nm).parameters.jsonOutput, json, data));
+  const codes = L.nodes.filter((n) => n.type === 'n8n-nodes-base.code');
+  check('T-A4-09 lettura: its five Code nodes are sitting-facts.js', codes.length === 5 && codes.every((n) => n.parameters.mode === 'runOnceForEachItem' && n.parameters.jsCode === fs.readFileSync(path.join(CODE, 'sitting-facts.js'), 'utf8')));
+  const http = L.nodes.filter((n) => n.type === 'n8n-nodes-base.httpRequest');
+  check('T-A4-09 lettura: it asks OpenAI alone, twice and once more to write again, never again on its own; the calls fit in a run', http.map((n) => n.name).sort().join() === 'Prima AI: legge,Prima AI: riscrive,Seconda AI: rilegge' &&
+    http.reduce((s, n) => s + n.parameters.options.timeout, 0) <= 250000 &&
+    http.every((n) => n.parameters.url === 'https://api.openai.com/v1/chat/completions' && !n.retryOnFail && n.onError === 'continueRegularOutput' && run(n.parameters.jsonBody, n.name === 'Prima AI: riscrive' ? { rewrite: { a: 1 }, body: { b: 1 } } : { body: { a: 1 }, rewrite: { b: 1 } }) === '{"a":1}'));
+  const drives = L.nodes.filter((n) => n.type === 'n8n-nodes-base.googleDrive');
+  check('T-A4-09 lettura: it reads originali/ and letture/, never temporanei/, writes letture/ and costi/, and deletes and changes nothing', !/temporanei/.test(JSON.stringify(L.nodes.filter((n) => n.type !== 'n8n-nodes-base.code'))) &&
+    drives.map((n) => `${n.name}:${n.parameters.operation || n.parameters.searchMethod || 'upload'}`).sort().join() === 'Cerca file:query,Salva file giudizi:upload,Salva file lettura:upload,Salva file tentativo:upload,Scarica lettura:download,Scarica seduta:download');
+  const only = (o, until) => cond('Sedute da leggere?', { only: o, prova_fino: until });
+  check('T-A4-09 lettura: nothing asked for, or a trial whose time is over: it stops at once', [only([], ''), only(['r'], '2026-01-01T00:00:00Z'), only(['r'], ''), only(['r'], '2999-01-01T00:00:00Z')].join() === 'false,false,true,true' &&
+    out('Sedute da leggere?', 1).length === 0 && !cond("C'è una seduta?", { next: null }) && cond("C'è una seduta?", { next: {} }));
+  const pick = raw('Prepara scelta', {}, { Inizio: { only: ['r'] }, 'Cerca file': [{ id: '1', name: 'a', x: 1, createdTime: 'c', modifiedTime: 'm' }, { id: '2', name: 'b' }] });
+  check('T-A4-09 lettura: sitting-facts.js chooses among all the files of the two folders', JSON.stringify(pick) === JSON.stringify({ stage: 'pick', only: ['r'], files: [{ id: '1', name: 'a', created: 'c', modified: 'm' }, { id: '2', name: 'b' }] }) && ['id', 'name', 'createdTime', 'modifiedTime'].every((x) => node('Cerca file').parameters.options.fields.includes(x)) && node('Prepara scelta').executeOnce === true &&
+    node('Cerca file').parameters.returnAll === true && ["originali + \"' in parents and name contains 'seduta__'", "letture + \"' in parents and (name contains 'fatti__' or name contains 'lettura_')"].every((x) => node('Cerca file').parameters.queryString.includes(x)));
+  check('T-A4-09 lettura: the attempt is saved before the sitting is opened, so that no failure stops the sittings behind it and no run is paid for without end; with none left the run ends in error', out("C'è una seduta?", 0).join() === 'Un file tentativo' && into('Scarica seduta').join() === 'Salva file tentativo' && out("C'è una seduta?", 1).join() === 'Errore?' &&
+    run(node('Scarica seduta').parameters.fileId.value, {}, { Scelta: { next: { sitting_id: 's1' } } }) === 's1');
+  // the words of an error go in an alert: those on a broken file are ours, whatever n8n says of it
+  check('T-A4-09 lettura: a file that cannot be read is told by sitting-facts.js, never by n8n', ['Leggi seduta', 'Leggi lettura'].every((x) => node(x).onError === 'continueRegularOutput') && L.nodes.filter((n) => n.type === 'n8n-nodes-base.extractFromFile').length === 2 &&
+    JSON.stringify(raw('Prepara lettura', { error: 'MARCA' }, { 'Leggi seduta': { error: 'MARCA' }, Scelta: { next: { ref: 'r', reading_id: 'f1', attempt: 1 } } })) === '{"stage":"read","ref":"r","attempt":1}');
+  const start = (id) => raw('Prepara lettura', { data: 'KEPT' }, { 'Leggi seduta': { data: 'SITTING' }, Scelta: { next: { ref: 'r', reading_id: id, attempt: 2 } } });
+  check('T-A4-09 lettura: a first reading that is there is taken from its file, not asked again', JSON.stringify([start('f1'), start(null)]) === JSON.stringify(['KEPT', null].map((kept) => ({ stage: 'read', ref: 'r', sitting: 'SITTING', attempt: 2, kept }))) &&
+    cond('Lettura già fatta?', {}, { Scelta: { next: { reading_id: 'f1' } } }) && !cond('Lettura già fatta?', {}, { Scelta: { next: { reading_id: null } } }) && out('Lettura già fatta?', 0).join() === 'Scarica lettura' && out('Lettura già fatta?', 1).join() === 'Prepara lettura' &&
+    cond('Da leggere?', { ask: 'lettura' }) && !cond('Da leggere?', { ask: 'verifica' }) && out('Da leggere?', 0).join() === 'Prima AI: legge' && out('Da leggere?', 1).join() === 'Seconda AI: rilegge');
+  const facts = raw('Prepara fatti', { answer: 1 }, { Domanda: { a: 1, stage: 'read' } });
+  const judged = (ask, more) => raw('Prepara giudizi', { v: 1 }, Object.assign({ Domanda: { ask, from: 'Domanda' }, Fatti: { from: 'Fatti' } }, more));
+  check('T-A4-09 lettura: the answer of a model goes to sitting-facts.js whole, with what came before it', JSON.stringify(facts) === JSON.stringify({ a: 1, stage: 'facts', answer: { answer: 1 } }) &&
+    [judged('lettura'), judged('verifica')].every((x, i) => x.from === ['Fatti', 'Domanda'][i] && x.stage === 'verdict' && x.answer.v === 1) && val('Senza giudizi', 'stage') === 'verdict' && node('Senza giudizi').parameters.includeOtherFields === true);
+  check('T-A4-09 lettura: the first costs are saved before the second model is asked, and it is asked only when there is something to check', out('Fatti').join() === 'Un file lettura,Da riscrivere?' && y('Un file lettura') < y('Da controllare?') &&
+    cond('Da controllare?', { body: {} }) && !cond('Da controllare?', { body: null }) && out('Da controllare?', 0).join() === 'Seconda AI: rilegge' && out('Da controllare?', 1).join() === 'Senza giudizi' && into('Giudizi').sort().join() === 'Prepara giudizi,Senza giudizi');
+  check('T-A4-15 lettura: the second writing is asked after the first costs are saved, its own are saved before the check, and the check reads what came out of it', y('Un file lettura') < y('Da riscrivere?') && cond('Da riscrivere?', { rewrite: {} }) && !cond('Da riscrivere?', { rewrite: null, body: {} }) &&
+    out('Da riscrivere?', 0).join() === 'Prima AI: riscrive' && out('Da riscrivere?', 1).join() === 'Da controllare?' && out('Prima AI: riscrive').join() === 'Prepara riscritti' && out('Prepara riscritti').join() === 'Riscritti' && out('Riscritti').join() === 'Un file lettura,Da controllare?' &&
+    JSON.stringify(raw('Prepara riscritti', { answer: 1 }, { Fatti: { a: 1, stage: 'facts' } })) === JSON.stringify({ a: 1, stage: 'rewritten', answer: { answer: 1 } }) && judged('lettura', { Riscritti: { from: 'Riscritti' } }).from === 'Riscritti');
+  check('T-A4-09 lettura: a failure ends the run in error, so that the alert goes, after its files are saved', out('Giudizi').join() === 'Un file giudizi,Errore?' && y('Un file giudizi') < y('Errore?') && cond('Errore?', { error: 'x' }) && !cond('Errore?', { error: null }) &&
+    out('Errore?', 0).join() === 'Ferma con errore' && out('Errore?', 1).length === 0 && node('Ferma con errore').type === 'n8n-nodes-base.stopAndError' && node('Ferma con errore').parameters.errorMessage === '={{ $json.error }}');
+  check('T-A4-09 lettura: every file goes in its own folder', ['tentativo', 'lettura', 'giudizi'].every((w) => out(`Un file ${w}`).join() === `Testo file ${w}` && out(`Testo file ${w}`).join() === `File ${w}` && out(`File ${w}`).join() === `Salva file ${w}` &&
+    ['name:n', 'folder:FC', 'text:{\n "a": 1\n}\n'].every((x) => { const [k, v] = [x.slice(0, x.indexOf(':')), x.slice(x.indexOf(':') + 1)]; return run(val(`Testo file ${w}`, k), { files: { name: 'n', folder: 'costi', body: { a: 1 } } }, { Inizio: { folders: { costi: 'FC', letture: 'FL' } } }) === v; }) &&
+    run(node(`Salva file ${w}`).parameters.folderId.value, {}, { [`Testo file ${w}`]: { folder: 'FC' } }) === 'FC'));
+  check('T-A4-09 lettura: it moves no row, and the export has no trial in it', !L.nodes.some((n) => n.type === 'n8n-nodes-base.dataTable') && val('Inizio', 'only') === '={{ [] }}' && val('Inizio', 'prova_fino') === '');
+}
+
 // The canonical write of channel C (code-nodes/canonical-write.js; workflows/README.md, «The
 // canonical write»): the write and the update are one flow under two webhooks, a call reserves
 // before any canonical write, and every call that reserved writes its outcome and answers with it.
@@ -648,6 +921,69 @@ check('the download keeps the run_limit the reading passes', runLimit({ run_limi
     /\$\('Esito'\)\.first\(\)\.json\.status_code/.test(node('Rispondi').parameters.options.responseCode));
   check('C canonical: the only webhook answers only through «Rispondi»',
     CW.nodes.filter((n) => n.type === 'n8n-nodes-base.webhook').length === 1 && CW.nodes.filter((n) => n.type === 'n8n-nodes-base.respondToWebhook').length === 1);
+}
+
+// T-B-R2-30: staging_B_raggruppamento (docs/pilota/B_RAGGRUPPAMENTO.md, section 6; workflows/README.md).
+{
+  const G = JSON.parse(fs.readFileSync(path.join(DIR, 'staging_B_raggruppamento.json'), 'utf8'));
+  const node = (name) => G.nodes.find((n) => n.name === name) || { parameters: {} };
+  const to = (name, out) => (((G.connections[name] || {}).main || [])[out || 0] || []).map((x) => x.node).join();
+  const reach = (from, avoid) => {
+    const seen = new Set();
+    const queue = [from];
+    while (queue.length) {
+      const n = queue.shift();
+      if (seen.has(n) || n === avoid) continue;
+      seen.add(n);
+      for (const br of (G.connections[n] || {}).main || []) for (const x of br || []) queue.push(x.node);
+    }
+    return seen;
+  };
+  const start = 'Avvio';
+  const calls = G.nodes.filter((n) => /api\.openai\.com/.test(n.parameters.url || '')).map((n) => n.name);
+  check('T-B-R2-30 every Code node is one of the three files of the grouping',
+    G.nodes.filter((n) => n.type === 'n8n-nodes-base.code').every((n) => /^\/\*\*\s*\n \* news-(group|model|fact)\.js —/.test(n.parameters.jsCode)));
+  check('T-B-R2-30 the run ends before its lease does, and its errors reach the alert flow',
+    G.settings.executionTimeout < 300 && G.settings.errorWorkflow === JSON.parse(fs.readFileSync(path.join(DIR, 'staging_B_avviso.json'), 'utf8')).id);
+  check('T-B-R2-30 no execution that succeeds is saved, by hand or half-way: it carries the texts of the articles',
+    G.settings.saveDataSuccessExecution === 'none' && G.settings.saveManualExecutions === false && G.settings.saveExecutionProgress === false);
+  check('T-B-R2-30 the lease is an update of its row, never a new row', ['Prendi', 'Chiudi la corsa'].every((n) => node(n).parameters.operation === 'update'));
+  check('T-B-R2-30 nothing is read, asked or written before the lease is taken and read again',
+    to('Prendi') === 'Rileggi la corsa' && to('Rileggi la corsa') === 'È mia?' && !to('È mia?', 1) && !to('Libera?', 1) &&
+    [...calls, 'Righe', 'Salva le schede', 'Salva i fatti'].every((n) => reach(start).has(n) && !reach(start, 'È mia?').has(n)));
+  check('T-B-R2-30 an answer is saved before a scheda takes its place, on the way of each of the two calls',
+    calls.length === 2 && !reach('Modello: schede', 'Salva le schede').has('Metti al posto') && !reach('Modello: giudizi', 'Salva i giudizi').has('Metti al posto'));
+  const filters = (name) => [node(name).parameters.matchType, ...node(name).parameters.filters.conditions.map((c) => `${c.keyName} ${c.condition} ${c.keyValue}`)].join(' | ');
+  check('T-B-R2-30 a run takes the lease it read, and frees its own alone',
+    filters('Prendi') === "allConditions | chiave eq corsa | presa_scade eq ={{ $('Presa').first().json.presa.prima }}" &&
+    filters('Chiudi la corsa') === "allConditions | chiave eq corsa | presa_di eq ={{ String($('Parametri').first().json.execution_id) }}");
+  check('T-B-R2-30 it is off, and its schedule is the one of the design, every three hours', G.active === false &&
+    JSON.stringify(node('Avvio').parameters.rule.interval) === '[{"field":"cronExpression","expression":"22 */3 * * *"}]');
+  check('T-B-R2-30 the bound of the spend is one dollar, and no restart is left on', / tetto_usd: 1, /.test(node('Parametri').parameters.jsonOutput) && / riaccendi: false, /.test(node('Parametri').parameters.jsonOutput));
+  check('T-B-R2-30 a call to the model is never sent again by itself: it would be paid twice', calls.every((n) => !node(n).retryOnFail));
+  check('T-B-R2-30 the two calls go to one address, and a call refused or lost is an answer to read, not the end of the run', calls.length === 2 && calls.every((n) => {
+    const { url, options } = node(n).parameters;
+    return url === 'https://api.openai.com/v1/chat/completions' && node(n).onError === 'continueRegularOutput' && options.response.response.neverError === true && options.response.response.fullResponse === true;
+  }));
+  check('T-B-R2-30 what was paid or decided is written with three tries', ['Salva le schede', 'Salva i giudizi', 'Salva i fatti', 'Salva la lettura', 'Chiudi la corsa'].every((n) => node(n).retryOnFail === true && node(n).maxTries === 3));
+  check('T-B-R2-30 no round of judgments starts after 200 seconds, and a call waits one minute at the most',
+    / < 200000 \}\}$/.test(node('Giudizi da chiedere?').parameters.conditions.conditions[0].leftValue) && calls.every((n) => node(n).parameters.options.timeout === 60000));
+  // The folders of `B Notizie` in staging: read from `letture` and `originali`, written in `prove` and `costi`.
+  const FOLDER = { letture: '1CPtWeMWYd3LthCyocObAAIegVyW5iiJ0', originali: '161R2jguiqHLg9JMvsUpMwj6YP4Vdk97H', prove: '18fpYsHWhxZA_P3G2K1vv-EMB_ioH-DQ7', costi: '1nA9_-WOaPrjP8gU37pKIcuB3FGzSbyeG' };
+  const has = (name, text) => JSON.stringify(node(name).parameters).includes(text);
+  check('T-B-R2-30 the files come from letture and the pages from originali; the report goes in prove and the costs in costi',
+    has('Elenco dei file', `'${FOLDER.letture}' in parents`) && has('Record: dati', `cartella: '${FOLDER.originali}'`) &&
+    has('Documenti', `[{ cartella: '${FOLDER.prove}', name: 'raggruppamento_`) && has('Documenti', `({ cartella: '${FOLDER.costi}', name: 'costo_openai_`));
+  // What news-group.js reads of the run and does without in silence: a link that is missing gives no error.
+  const first = (name, field) => `$('${name}').first().json.${field}`;
+  for (const [name, given] of [['Presa: dati', { da: first('Parametri', 'da'), a: first('Parametri', 'a'), riaccendi: first('Parametri', 'riaccendi') }], ['File: dati', { stato: first('Presa', 'presa.stato') }],
+    ['Giudizi: dati', { restano: first('File da leggere', 'restano') }], ['Risposta: giudizio', { ordine: "$('Uno per giudizio').item.json.ordine" }],
+    ['Posti: dati', { restano: first('File da leggere', 'restano'), persi: first('File da leggere', 'persi') }]]) {
+    for (const [field, from] of Object.entries(given)) check(`T-B-R2-30 «${name}» gives \`${field}\``, new RegExp(`[{,] ${field}: ${from.replace(/[$().]/g, '\\$&')}[, ]`).test(node(name).parameters.jsonOutput));
+  }
+  const tables = G.nodes.filter((n) => n.type === 'n8n-nodes-base.dataTable').flatMap((n) => n.parameters.dataTableId.value.match(/\b[A-Za-z0-9]{16}\b/g));
+  check('T-B-R2-30 it touches three Data tables, and one node writes on Drive',
+    new Set(tables).size === 3 && G.nodes.filter((n) => n.type === 'n8n-nodes-base.googleDrive').map((n) => n.name).join() === 'Salva su Drive');
 }
 
 console.log('');

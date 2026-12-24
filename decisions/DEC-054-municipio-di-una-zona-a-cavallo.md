@@ -1,9 +1,9 @@
 # DEC-054 — Il Municipio di una voce quando il quartiere sta in due Municipi
 
-Status: OPEN (24 dicembre 2026, builder della geografia) — `OWNER_DECISION_REQUIRED`
+Status: DECIDED (24 dicembre 2026, owner nella sessione del coordinatore, sul consiglio posto dal
+coordinatore): **A**.
 Supersedes: nessuna entry. Cambia una regola scritta nel gazetteer e nel prompt della geografia.
-Blocks: solo la correzione in `code-nodes/geo-resolve.js`. Non blocca le due PR della geografia, che
-seguono la regola di oggi.
+Blocks: nothing.
 
 Question: quando sappiamo in che quartiere è un evento o una notizia, ma il quartiere sta in due Municipi
 e non sappiamo in quale dei due cade, scriviamo lo stesso il Municipio principale o lo lasciamo vuoto?
@@ -50,7 +50,13 @@ Claude recommendation: A. È quella che segue il principio di DEC-105: il dato d
 due Municipi possibili. Costa poco e non chiude la strada a C, che ha senso quando si apre una delle cinque
 pagine a cavallo o quando le voci vuote diventano molte: l'avviso serve a contarle.
 
-Impact (se A):
+Owner's words, 24 dicembre 2026: «Applica i tre consigli», in risposta a tre domande poste insieme. Questa diceva:
+«Quartiere che sta in due Municipi, come l'EUR: se niente dice quale, consiglio di lasciare vuoto il Municipio e di
+scrivere accanto i due possibili. La voce resta sulla pagina del quartiere.» E, nella prima versione della
+domanda: «ma non compare in «Nel resto del Municipio»».
+
+Impact:
+- Fino alla PR della geografia che segue questa decisione, su `main` il campo porta ancora il Municipio principale.
 - Zona, quartiere e scarti non cambiano. Cambia il metodo: `geo_logic_revision` passa da 5 a 6, con la sua
   riga in `prompts/CHANGELOG.md` (`README.md` del repository). Per la specifica una voce salvata con una
   revisione più bassa si rielabora: per quelle già scritte vuol dire altre chiamate ai modelli, da contare
@@ -76,10 +82,11 @@ Impact (se A):
 - `docs/CHANGES_v1.4.md` ripete la regola di oggi, ma è storia: resta com'è.
 - La specifica v2.5 si precisa sul campo vuoto: il contratto della parte III, e la validazione della fase 5.1
   che rifiuta un valore fuori da I–XV.
-- Superfici protette (gazetteer, prompt, nodi): unisce l'owner. Niente in produzione.
+- Superfici protette (gazetteer, prompt, nodi): unisce l'owner, o il coordinatore finché vale DEC-059. Niente in
+  produzione.
 - Fuori da questa entry: la pagina di Tuscolano-Quadraro direbbe solo «Municipio V». Si decide prima di
   aprirla.
 
-Decided by: — · Date: — · Affected components: `gazetteer/build_gazetteer.py`, `gazetteer/gazetteer.json`,
+Decided by: owner · Date: 24 dicembre 2026 · Affected components: `gazetteer/build_gazetteer.py`, `gazetteer/gazetteer.json`,
 `prompts/PROMPT_GEO_BLOCK.md`, `docs/pilota/CONTRATTI.md` (sezione 2), `code-nodes/geo-resolve.js` e i suoi
 test, canali A, B, C e D del pilota, DEC-105.

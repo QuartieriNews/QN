@@ -3,7 +3,7 @@
 
 Rules under test: spec v2.5 T17 (UTC to Europe/Rome across the DST boundary), T37
 (a series is one item at its next occurrence), Phase 3.3 (an assumed end is not
-shown), the operating model (requires_review does not gate publication) and
+shown), DEC-042 (what was not checked, or is in doubt, says so) and
 gazetteer.json -> reject_reasons (only blocking codes stop an item). Every example is
 invented (DEC-109).
 """
@@ -15,7 +15,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "tools", "site"
 import build_site as b  # noqa: E402
 import project_events as p  # noqa: E402
 
-BLOCKING = p.blocking_codes()
+BLOCKING, FLAGGING = p.blocking_codes(), p.blocking_codes(blocks=False)
 
 BASE = {
     "schema_version": "2.0",
@@ -102,6 +102,89 @@ def test_the_channels_of_the_merged_copies_are_counted():
     out, _ = p.build([kept, *copies], "2026-10-13", BLOCKING)
     assert [e["reported_by"] for e in out["events"]] == [["esempio.it", "facebook.com"]], out
     assert p.project(doc(source={"type": "web_page", "url": "https://[x"}))["reported_by"] == ["web_page"]
+
+
+def test_dec_042_an_event_nobody_checked_is_a_draft():
+    assert p.project(doc())["stato"] == "bozza non verificata"
+    assert p.project(doc(pilot={"verifica": {"stato": "altro"}}))["stato"] == "bozza non verificata"
+    assert p.project(doc(pilot={"verifica": {"stato": "verificato"}}))["stato"] == "verificato"
+
+
+def merged(*docs):
+    """The same documents after the real merge, code-nodes/merge-duplicate-events.js."""
+    import json, subprocess
+    node = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "code-nodes", "merge-duplicate-events.js")
+    run = "const {mergeDuplicateEvents: m} = require(process.argv[1]); console.log(JSON.stringify(m(JSON.parse(process.argv[2]))))"
+    r = subprocess.run(["node", "-e", run, node, json.dumps(docs)], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    return json.loads(r.stdout)
+
+
+def found(i, kind, day, stato="verificato", **event):
+    """The event of BASE as the source `kind` tells it, written on that day of October."""
+    return doc(content_id=i, source={"type": kind, "url": f"https://{i}.example.org/"}, event={**BASE["event"], **event}, quality__review_flags=[],
+               pilot={"source_title": "Evento inventato", "first_written_at": f"2026-10-{day:02d}T08:00:00Z", "verifica": {"stato": stato}})
+
+
+def test_dec_042_a_merged_event_is_checked_only_if_the_lead_and_every_copy_that_gave_a_field_are():
+    who, no = {"organizer_name": "Associazione inventata"}, "bozza non verificata"
+    web, fb = "web_page", "facebook_event"
+    for name, docs, by, stato in (
+            ("two, the other gave a field", [found("a", web, 1), found("b", fb, 2, **who)], "b", "verificato"),
+            ("two, the other gave a field unchecked", [found("a", web, 1), found("b", fb, 2, no, **who)], "b", no),
+            ("two, the other gave nothing", [found("a", web, 1, **who), found("b", fb, 2, no)], None, "verificato"),
+            ("two, the lead unchecked", [found("a", fb, 1), found("b", web, 2, no, **who)], "b", no),
+            ("two, the one that stays unchecked", [found("a", fb, 1, no), found("b", web, 2, **who)], "b", no),
+            ("three, the third gave a field", [found("a", web, 1), found("b", "culture_roma", 2, no), found("c", fb, 3, **who)], "c", "verificato"),
+            ("three, the third unchecked", [found("a", web, 1), found("b", "culture_roma", 2), found("c", fb, 3, no, **who)], "c", no),
+            ("three, neither the first nor the lead", [found("a", fb, 1), found("b", web, 2), found("c", "culture_roma", 3, no, **who)], "c", no)):
+        docs = merged(*docs)
+        pilot = docs[0]["pilot"]
+        assert len(pilot["duplicates"]) == len(docs) - 1 and pilot["filled_from"].get("event.organizer_name") == by, (name, pilot)
+        out, _ = p.build(docs, "2026-10-13", BLOCKING, FLAGGING)
+        assert [(e["id"], e["stato"]) for e in out["events"]] == [("a", stato)], (name, out)
+        if by:
+            out, _ = p.build([d for d in docs if d["content_id"] != by], "2026-10-13", BLOCKING, FLAGGING)
+            assert [e["stato"] for e in out["events"]] == [no], (name, "the copy is not in the folder", out)
+    for pilot in ({"duplicates": ["b"]}, {"lead_url": "https://example.org/b"}):  # nobody says who leads
+        assert p.project(doc(pilot={"verifica": {"stato": "verificato"}, **pilot}))["stato"] == no, pilot
+
+
+def test_dec_015_only_a_code_that_does_not_block_leaves_an_event_out_of_the_queue():
+    assert FLAGGING and not FLAGGING & BLOCKING
+    code = sorted(FLAGGING)[0]
+    cases = [(False, None, [], True), (True, None, [], False), (None, None, [], False), (1, code, [], False), (True, "unknown_code", [], False),
+             (False, "unknown_code", [], False), (True, code, ["geo_conflict"], False), (True, code, None, False)] + [(True, c, [], True) for c in FLAGGING]
+    for asked, reason, flags, free in cases:
+        d = doc(quality={"requires_review": asked, "reject_reason": reason, "review_flags": flags})
+        out, _ = p.build([d, doc(content_id="b", **{**{f"quality__{k}": v for k, v in d["quality"].items()}, "pilot": {"review_pending": True}})],
+                         "2026-10-13", BLOCKING, FLAGGING)
+        assert {e["id"]: e["pubblicabile"] for e in out["events"]} == {d["content_id"]: free, "b": free and asked}, (asked, reason, flags)
+    assert not p.project(doc(quality={"requires_review": False, "reject_reason": None, "review_flags": []}, pilot={"geo_recompute": True}))["pubblicabile"]
+
+
+def test_dec_025_rule_4_two_events_in_doubt_both_appear_in_the_queue_or_not():
+    early, late = found("a", "web_page", 1), found("b", "facebook_event", 2, start_at_utc="2026-10-15T20:00:00Z", end_at_utc="2026-10-15T22:00:00Z")
+    early["quality"]["review_flags"] = ["identity_from_listing"]  # it was there before, and nobody has to look at it
+    shown = lambda docs: [p.project(d, None, FLAGGING)["pubblicabile"] for d in docs]
+    first = merged(early, late)
+    assert all("duplicate_doubt" in d["quality"]["review_flags"] and d["quality"]["requires_review"] for d in first), first
+    assert shown(first) == [True, True]
+    first[0]["pilot"]["review_pending"] = True  # its row waits in the queue (docs/pilota/CONTRATTI.md, section 7 C)
+    again = merged(*first)
+    assert shown(again) == [True, True], again
+    corrected = copy.deepcopy(again)  # the source corrects the hour: now they are the same event, and the group waits for the queue
+    corrected[1]["event"].update(start_at_utc=corrected[0]["event"]["start_at_utc"], end_at_utc=corrected[0]["event"]["end_at_utc"])
+    corrected = merged(*corrected)
+    assert "merge_deferred" in corrected[0]["quality"]["review_flags"] and shown(corrected) == [True, True], corrected
+    again[0]["quality"]["review_flags"].append("geo_conflict")
+    assert shown(again) == [False, True], again
+    late["pilot"]["review_pending"] = True  # a row of another kind
+    assert not p.project(late, None, FLAGGING)["pubblicabile"]
+    late["quality"].update(requires_review=True, review_flags=["duplicate_doubt"])  # asked for before the doubt, nobody knows why
+    assert not p.project(late, None, FLAGGING)["pubblicabile"]
+    again[1]["quality"]["review_flags"] = []  # the doubt has gone, and nobody withdrew the review
+    assert shown(again) == [False, False], again
 
 
 def test_dec_102_the_organiser_is_projected_for_the_credit():

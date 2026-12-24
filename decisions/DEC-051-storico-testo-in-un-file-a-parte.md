@@ -1,7 +1,8 @@
 # DEC-051 — Storico: dove sta il testo estratto da un atto
 
-Status: OPEN (24 dicembre 2026, coordinatore) — `OWNER_DECISION_REQUIRED`
-Blocks: il merge del codice che estrae il testo degli atti (`archive-text.js`, `staging_D_testo`).
+Status: DECIDED (24 dicembre 2026, owner nella sessione del coordinatore, sulle opzioni poste dal
+coordinatore): **B**, un file a parte.
+Blocks: nothing.
 
 Question: il testo che ricaviamo dal PDF di un atto sta dentro la scheda dell'atto o in un file a parte?
 
@@ -31,6 +32,11 @@ Claude recommendation: B, perché tiene separata la storia della fonte da quella
 e due rispettano DEC-023, regola 2, che vuole distinti l'originale, il derivato e le etichette: in A lo
 sono nei campi, in B anche nei file. Da B si passa ad A senza rileggere i PDF.
 
+Owner's words, 24 dicembre 2026: fra «In un file a parte» (consigliata) e «Dentro la scheda» l'owner ha scelto
+«In un file a parte», così descritta: «La scheda dell'atto cambia solo quando cambia la fonte o correggiamo un
+errore. Per leggere il testo si apre un secondo file. I testi non entrano nella copia settimanale, ma si
+rifanno dai PDF.»
+
 Impact:
 - Con B cambiano in CONTRATTI la riga `derivato`, un punto nuovo sul file del testo e una riga della
   sezione 3, con una PR del coordinatore. Il codice è pronto per B.
@@ -38,5 +44,5 @@ Impact:
 - In tutti e due i casi il testo contiene nomi e resta privato come l'originale (DEC-033, regole 3 e 8).
 - Niente di pubblicato cambia.
 
-Decided by: — · Date: — · Affected components: `docs/pilota/CONTRATTI.md` (sezioni 2 e 3), workstream D,
+Decided by: owner · Date: 24 dicembre 2026 · Affected components: `docs/pilota/CONTRATTI.md` (sezioni 2 e 3), workstream D,
 `code-nodes/archive-text.js`.
