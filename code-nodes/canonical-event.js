@@ -437,9 +437,9 @@ function canonicalEvent(given, runValue, now, previous) {
   const toApprove = strategy !== MANUAL;
   const reject = rejectReason({ item, geography, geoReject, editorial, verification, title, toApprove });
   const start = rome(item.start_at_utc);
-  // The place a person saw when setting the zone stays with it, while the source says no other one.
+  // The place a person saw when setting the zone stays with it, while the source says no other one, nor that it is online.
   const read = { venue: item.location.name, address: item.location.address, latitude: item.location.latitude, longitude: item.location.longitude };
-  const same = Object.entries(read).every(([k, v]) => v === null || v === before.event[k]);
+  const same = eventMode(item) !== 'online' && Object.entries(read).every(([k, v]) => v === null || v === before.event[k]);
   const at = human && same ? before.event : read;
   const { event, pilot } = sinceFusion({
     start_at_utc: item.start_at_utc, end_at_utc: end, effective_end_utc: until, date_precision: precision, timezone: TIMEZONE,
