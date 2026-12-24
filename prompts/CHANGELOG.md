@@ -55,6 +55,31 @@ Revision bumped: **none.** `generation_revision` belongs to the article of the p
 
 ---
 
+## 24 December 2026 — Sitting check: what denies a fact, and two questions first
+
+File: `code-nodes/sitting-facts.js` (`CHECK` and the form of its answer). `READ` and
+`REWRITE` do not change.
+
+What changed:
+
+- For a voted act the minute of the outcome of that act is enough. A true detail heard at
+  another minute does not change the outcome: the model gives the minute in `altri_minuti`,
+  and the code makes a doubt of one more than five minutes away from the fact.
+- When only the main minute is wrong the outcome is «dubbio»; the code imposes it. The right
+  one has its own field, `minuto_giusto`.
+- Before it judges, the model says twice, for the transcript and for our title and
+  summary, whether the thing is begun, taken up again or finished, and whether it is
+  done, going on or still to do. The code compares the two and makes a doubt of a difference.
+
+Why: on one sitting read twice (4043, 4050) the check had stopped two true facts, one for its
+minute, and had not seen that works «begun» were works taken up again.
+
+Revision bumped: **none, and none applies**, as below. `schema_version` stays
+`pilot-sitting-facts-0.4`: the first reading does not change, so a saved one can be
+checked again without asking the reader.
+
+---
+
 ## 24 December 2026 — Sitting reader: private people, «all'unanimità», a second writing
 
 File: `code-nodes/sitting-facts.js` (`READ`, `CHECK` and the new `REWRITE`). These
