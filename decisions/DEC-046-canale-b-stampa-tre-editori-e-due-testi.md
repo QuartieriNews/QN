@@ -254,6 +254,15 @@ Impact:
     sono per il legale.
 - Niente in produzione; gazetteer, prompt, registro dei venue, lane gate e CI invariati.
 
+Nota del coordinatore, 24 dicembre 2026: questa entry era pronta il 23 novembre e arriva su `main` un
+mese dopo.
+- Le date del punto 5 sono passate. La misura di GDELT è finita il 3 dicembre senza una riga letta, e
+  nella cartella dei passaggi non c'è una seconda settimana di Tavily: non si fa finché l'owner non dà
+  una data nuova. La scelta sull'indice delle testate chiuse (DEC-039, punto 4) resta aperta.
+- Se la PR che porta questa entry la unisce il coordinatore (DEC-049, punto 2), le letture e la proposta
+  del builder qui sopra non sono ancora confermate: restano provvisorie finché l'owner non le conferma
+  con parole sue. Le scelte dell'owner valgono.
+
 Decided by: owner · Date: 22 e 23 novembre 2026 · Affected components: canale B del pilota (la
 regola di pubblicazione della stampa, le fonti, la misura dell'indice delle testate chiuse),
 `docs/pilota/CONTRATTI.md` (sezioni 6 e 7 B), `docs/pilota/B_RAGGRUPPAMENTO.md`,
