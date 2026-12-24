@@ -41,8 +41,6 @@ refused a change to one of them; since then it saves one, as it saved this timeo
 node that writes the cost file, carries «Google Drive account» like the other two Drive nodes of the
 workflow since 18 November 2026 (T-C-costo). Still open:
 
-- `staging_C_fusion`: nothing sets `pilot.review_pending` before «Fusione», as
-  `docs/pilota/CONTRATTI.md` («C · La fusione dei doppioni») requires.
 - `staging_C_fusion`: nothing reads `pilot.geo_recompute`, so an event whose venue, address or
   coordinates came from another source keeps its old geography; the gazetteer resolution has
   to run before «Aggiorna», leaving `human_verified` geography as it is.

@@ -488,6 +488,57 @@ console.log('DEC-102, DEC-024 point 3 — an event found on a registry page wait
   check('the node of staging_C_fusion is this file', node.parameters.jsCode, fs.readFileSync(FILE, 'utf8'));
 }
 
+console.log('CONTRATTI.md section 7, «La coda» — a copy a person has to look at makes its group wait');
+{
+  const { FLAG_ONLY, inReview } = require(FILE);
+  const codes = require('../gazetteer/gazetteer.json').reject_reasons;
+  check('the codes that only flag are the ones of the gazetteer', [...FLAG_ONLY].sort(), codes.filter((c) => !c.blocks_publication).map((c) => c.code).sort());
+  const pair = (quality, whose) => {
+    const docs = [ev('fb:1', 'facebook_event', 'Festa di Quartiere 2026', null), ev('web:2', 'web_page', 'Festa di Quartiere 2026', null)];
+    docs[0].event = { start_at_utc: '2026-11-14T15:00:00Z', end_at_utc: null, date_precision: 'start_only', venue: 'Sala Comune Esempio' };
+    docs[1].event = { start_at_utc: '2026-11-14T15:00:00Z', end_at_utc: '2026-11-29T15:00:00Z', date_precision: 'exact', venue: 'Sala Comune Esempio' };
+    docs[1].pilot = Object.assign({}, docs[1].pilot, { first_written_at: '2026-11-11T08:00:00Z' });
+    docs[whose].quality = Object.assign({}, docs[whose].quality, quality);
+    return docs;
+  };
+  const seen = (docs) => mergeDuplicateEvents(docs).map((d) => [d.event.end_at_utc, d.pilot.duplicate_of, d.pilot.lead_url, d.quality.review_flags.includes('merge_deferred')]);
+  const waits = [[null, undefined, undefined, true], ['2026-11-29T15:00:00Z', undefined, undefined, true]];
+  const merged = [['2026-11-29T15:00:00Z', undefined, 'https://esempio.it/web:2', false], ['2026-11-29T15:00:00Z', 'fb:1', undefined, false]];
+  const dated = { requires_review: true, review_flags: ['second_verification_date'] };
+  check('(without a doubt the two merge, and the end comes from the source that leads)', seen(pair({}, 1)), merged);
+  check('a date in doubt on the source that leads: nothing moves and nothing is hidden', seen(pair(dated, 1)), waits);
+  check('the same when the doubt is on the element that stays', seen(pair(dated, 0)), waits);
+  check('and with a code that blocks, or a review asked without a reason', [{ reject_reason: 'zone_unknown' }, { requires_review: true }, { requires_review: undefined }].map((q) => seen(pair(q, 1))), [waits, waits, waits]);
+  check('a code that only flags stops no merge', [{ reject_reason: 'no_image' }, { requires_review: true, reject_reason: 'no_image' }].map((q) => seen(pair(q, 1)).map((x) => x[1])), [[undefined, 'fb:1'], [undefined, 'fb:1']]);
+  check('nor does a flag that asks no review', seen(pair({ review_flags: ['start_time_approximate'] }, 1))[1][1], 'fb:1');
+  const first = mergeDuplicateEvents(pair({}, 1));
+  first[1].quality = Object.assign({}, first[1].quality, dated);
+  check('a doubt that comes later takes back what an earlier run had moved', seen(first), waits);
+  first[1].quality = Object.assign({}, first[1].quality, { requires_review: false, review_flags: [] });
+  check('and the first run after the decision merges', seen(mergeDuplicateEvents(first)), merged);
+  check('the review the merge asked for itself is not a doubt of the element', inReview(ev('a', 'web_page', 'Festa', null)), false);
+}
+
+console.log('DEC-025 rule 2 — the zone is resolved again only when the place changes');
+{
+  const at = (id, type, day, over) => ev(id, type, 'Festa di Quartiere 2026', null, { event: Object.assign({ start_at_utc: '2026-11-14T15:00:00Z', end_at_utc: null, date_precision: 'start_only', venue: 'Sala Comune Esempio', address: null, latitude: null, longitude: null }, over),
+    pilot: { source_title: 'Festa di Quartiere 2026', first_written_at: `2026-11-${day}T08:00:00Z` } });
+  const start = () => [at('fb:1', 'facebook_event', '10'), at('web:2', 'web_page', '11', { address: 'Via Inventata 10' })];
+  const resolved = (docs) => docs.map((d) => { const x = JSON.parse(JSON.stringify(d)); delete x.pilot.geo_recompute; return x; });
+  const marks = (docs) => docs.map((d) => d.pilot.geo_recompute);
+  const one = mergeDuplicateEvents(start());
+  check('first run: the element takes the address, and its zone is to resolve', [one[0].event.address, marks(one)], ['Via Inventata 10', [true, undefined]]);
+  check('a run before the zone is resolved keeps the mark', marks(mergeDuplicateEvents(one)), [true, undefined]);
+  const three = mergeDuplicateEvents(resolved(one));
+  check('third run, after the zone is resolved: the same place, no mark', [three[0].event.address, marks(three)], ['Via Inventata 10', [undefined, undefined]]);
+  const moved = resolved(three); moved[1].event.address = 'Via Inventata 99';
+  check('the source changes the address: to resolve again', [mergeDuplicateEvents(moved)[0].event.address, marks(mergeDuplicateEvents(moved))], ['Via Inventata 99', [true, undefined]]);
+  const alone = mergeDuplicateEvents([resolved(three)[0]]);
+  check('the copy is gone: the element goes back to its own place, to resolve again', [alone[0].event.address, marks(alone)], [null, [true]]);
+  const person = resolved(three); person[0].geography = { geo_verification_status: 'human_verified' }; person[0].pilot.geo_recompute = true;
+  check('a zone a person set is never to resolve', marks(mergeDuplicateEvents(person)), [undefined, undefined]);
+}
+
 console.log('n8n adapter branch — exact committed file, stubbed $input/require');
 {
   const src = fs.readFileSync(FILE, 'utf8');
