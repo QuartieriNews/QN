@@ -68,7 +68,12 @@ def publishable(doc, blocking):
     if series and not series.get("next_occurrence"):
         # All occurrences past: drops out like a finished single event (Phase 3.4).
         return False
-    if (doc.get("pilot") or {}).get("duplicate_of"):
+    pilot = doc.get("pilot") or {}
+    if pilot.get("da_approvare") not in (None, False) or (doc.get("source") or {}).get("discovery_strategy") == "registry_page":
+        # Found by reading a page of the registry: only a URL the owner collected is
+        # published (DEC-102; DEC-024, point 3), whatever else the file says.
+        return False
+    if pilot.get("duplicate_of"):
         # A secondary copy of an event another source leads is never published alone
         # (DEC-025, rule 3); the element it duplicates carries the event.
         return False

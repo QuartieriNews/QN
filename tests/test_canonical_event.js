@@ -1,0 +1,325 @@
+/**
+ * Acceptance of code-nodes/canonical-event.js (specification v2.5, Phases 1.3, 1.4, 2.4, 3.3, 3.4, 6.1,
+ * 5.1, 5.3, 6.2 and Part III; DEC-015, DEC-024 point 3, DEC-027, DEC-042, DEC-101, DEC-102). Every event
+ * here is invented. The chain with the three nodes that run between its stages uses the committed
+ * files, and whether a file is published is asked to tools/site/project_events.py itself.
+ *
+ * Run: node tests/test_canonical_event.js   (exit 0 and "ALL PASS" required)
+ */
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const { execFileSync } = require('child_process');
+const nodes = path.join(__dirname, '..', 'code-nodes');
+const c = require(path.join(nodes, 'canonical-event.js'));
+const { dedupeSourceEvents } = require(path.join(nodes, 'dedupe-source-events.js'));
+const { computeEventEnd } = require(path.join(nodes, 'parse-duration.js'));
+const { computeSourceHash } = require(path.join(nodes, 'compute-source-hash.js'));
+
+let checks = 0; let failures = 0;
+function check(label, actual, expected) {
+  checks += 1;
+  if (JSON.stringify(actual) === JSON.stringify(expected)) { console.log(`  ok   ${label}`); return; }
+  failures += 1; console.log(`  FAIL ${label}\n       got ${JSON.stringify(actual)}\n       expected ${JSON.stringify(expected)}`);
+}
+function throws(label, fn, pattern) {
+  let message = null;
+  try { fn(); } catch (e) { message = e.message; }
+  check(label, message !== null && pattern.test(message), true);
+}
+
+const NOW = '2026-09-01T08:00:00.000Z';
+const RUN = { discovery_strategy: 'manual_url_collection', retrieved_at: '2026-08-31T10:00:00Z', collected_at: '2026-08-30T10:00:00Z', original: 'originale_inventato.json' };
+const LONG = 'Un incontro inventato sulla storia del mercato rionale, aperto a chiunque abiti nel quartiere.';
+const raw = (over) => Object.assign({
+  id: '1000000000000001', url: 'https://www.facebook.com/events/1000000000000001/', inputUrl: 'https://www.facebook.com/events/1000000000000001/',
+  name: 'Il mercato racconta', description: LONG, utcStartDate: '2026-09-25T18:00:00.000Z', duration: '2 hr', isOnline: false, isCanceled: false,
+  location: { id: '77', name: 'Biblioteca Inventata', streetAddress: 'Via Inventata 10', city: 'Roma', countryCode: 'IT', latitude: 41.9, longitude: 12.5, placeType: 'PLACE' },
+  organizators: [{ id: '500', name: 'Associazione Inventata', url: 'https://www.facebook.com/associazioneinventata' }],
+  ticketsInfo: { price: null, buyUrl: 'https://biglietti.example/1' }, imageUrl: 'https://cdn.example/a.jpg?oh=1', childEvents: [], hasChildEvents: false,
+}, over);
+const GEO = { publication_zone_id: 'prati', neighbourhood_id: null, geo_level: 'zone', municipality_code: 'I', geo_basis: 'explicit_address',
+  geo_verification_status: 'ai_single_pass', geo_conflict: false, geo_logic_revision: 5 };
+const READY = { geography: GEO, geo: { reject_reason: null }, editorial: { editorial_class: 'local_interest', editorial_basis: 'identified_content', content_type: 'event' },
+  article: { title: 'La storia del mercato in biblioteca' }, verification: { passed: true, reject_reason: null, flags: [] } };
+/** The same steps as the workflow: source, dedupe, hash, duration. */
+function prepared(events, run = RUN) {
+  const { sources, report } = c.sourceEvents(events, run);
+  const items = dedupeSourceEvents(sources).items.map((s) => {
+    const e = computeEventEnd(s.start_at_utc, s.duration_raw);
+    return Object.assign({}, s, { run, source: { source_hash: computeSourceHash(s) }, event: { end_at_utc: e.end_at_utc, date_precision: e.date_precision },
+      quality: e.reject_reason ? { reject_reason: e.reject_reason } : undefined });
+  });
+  return { items, report };
+}
+const canonical = (over, extra, run = RUN, previous) => c.canonicalEvent(Object.assign(prepared([raw(over)], run).items[0], READY, extra), run, NOW, previous);
+const doc = (...a) => canonical(...a).doc;
+/** What the site does with each file: the real gate, on the files as they are saved. */
+const GATE = 'import json,sys; sys.path.insert(0,"tools/site"); import project_events as p; b=p.blocking_codes(); print(json.dumps([p.publishable(d,b) for d in json.load(sys.stdin)]))';
+const published = (...docs) => JSON.parse(execFileSync('python3', ['-c', GATE], { cwd: path.join(__dirname, '..'), input: JSON.stringify(docs), encoding: 'utf8' }));
+const child = (d) => ({ id: `9${d.replace(/-/g, '')}`, utcStartDate: `${d}T18:00:00.000Z`, utcEndDate: `${d}T20:00:00.000Z` });
+/** A series of 25 September and 2 and 9 October: Facebook shows the date `shown`, whose id it takes. */
+const series = (shown, over) => Object.assign({ id: child(shown).id, utcStartDate: child(shown).utcStartDate, hasChildEvents: true, eventFrequency: 'WEEKLY',
+  childEvents: ['2026-10-02', '2026-10-09', '2026-09-25'].map(child) }, over);
+const days = (d) => d.occurrences.map((o) => `${o.start_at_utc.slice(5, 10)} ${o.status}`);
+
+console.log('Phase 1.3 — the source object');
+{
+  const s = c.sourceObject(raw(), Object.assign({}, RUN, { pages: [] }));
+  check('identity, title, start and image come from the source', [s.source_event_id, s.event_name, s.start_at_utc, s.source_image_url],
+    ['1000000000000001', 'Il mercato racconta', '2026-09-25T18:00:00.000Z', 'https://cdn.example/a.jpg?oh=1']);
+  check('the end is never read from the source (Phase 3.3)', s.end_at_utc, null);
+  check('the organiser without a page keeps its name', c.sourceObject(raw({ organizators: [], organizedBy: 'Event by Circolo Inventato' }), RUN).organizer.name, 'Circolo Inventato');
+  check('a numeric id is the same identity as its text (DEC-027)', c.sourceObject(raw({ id: 1000000000000001 }), RUN).source_event_id, '1000000000000001');
+  const { sources, report } = c.sourceEvents([raw(), raw({ id: '2', utcStartDate: '2026-02-30T18:00:00Z' }), { error: 'no_results', input: 'https://www.facebook.com/paginainventata/events' }], RUN);
+  check('Phase 1.4: an impossible start is counted, not moved to another day', [sources.length, report.start_unparseable], [1, ['2']]);
+  check('a page Apify could not read is counted apart from the events', report.page_errors, [{ input: 'https://www.facebook.com/paginainventata/events', error: 'no_results' }]);
+  check('the place goes to the common geography node under Apify names', [sources[0].geo_input.location.streetAddress, sources[0].geo_input.isOnline], ['Via Inventata 10', false]);
+  const none = c.sourceEvents([raw({ name: null }), raw({ id: '3', url: ' ' })], RUN);
+  check('Phase 5.1: without a name or an address it is counted and is no event', [none.sources.length, none.report.name_or_url_missing], [0, ['1000000000000001', '3']]);
+  const twice = prepared([raw({ description: null }), raw(), raw({ id: null })]).items;
+  check('T25: the same id twice is one event, the complete one', [twice.length, twice[0].source_description], [1, LONG]);
+  throws('how the URLs were found is never assumed', () => c.sourceEvents([raw()], { retrieved_at: NOW }), /discovery_strategy/);
+  throws('a retrieval time that is not an instant stops the run', () => c.sourceEvents([raw()], { discovery_strategy: c.MANUAL, retrieved_at: 'ieri' }), /retrieved_at/);
+}
+
+console.log('The registry row of an event');
+{
+  const pages = [{ url: 'https://it-it.facebook.com/PaginaInventata', registro_id: 'S-XX-0001' }];
+  check('from the page that was read, whatever its address form', c.registryId('https://www.facebook.com/paginainventata/events', [], pages), 'S-XX-0001');
+  check('from the organiser of an event found by its URL', c.registryId('https://www.facebook.com/events/1/', [{ url: 'https://www.facebook.com/PaginaInventata/' }], pages), 'S-XX-0001');
+  check('from the id of the page, when its address has another form', c.registryId('https://www.facebook.com/events/1/', [{ page_id: '500', url: 'https://www.facebook.com/altra' }], [{ url: 'https://www.facebook.com/500', registro_id: 'S-XX-0002' }]), 'S-XX-0002');
+  const nameless = ['7', '8'].map((id) => ({ url: `https://www.facebook.com/profile.php?id=${id}`, registro_id: `S-XX-000${id}` }));
+  check('two pages without a name of their own are two pages', [c.registryId('https://m.facebook.com/profile.php?ref=x&id=7', [], nameless), c.registryId('https://www.facebook.com/profile.php?id=9', [], nameless), c.registryId('', [{ page_id: '8' }], nameless)],
+    ['S-XX-0007', null, 'S-XX-0008']);
+  check('an unknown organiser has none', c.registryId('https://www.facebook.com/events/1/', [{ url: 'https://www.facebook.com/altra' }], pages), null);
+}
+
+console.log('Phase 2.4, 6.1, 6.2 — what the run does with the event before any model');
+{
+  const action = (over) => c.claim(prepared([raw(over)]).items[0], NOW).action;
+  check('a future event goes on', action(), 'process');
+  check('an event of many days still open goes on', action({ utcStartDate: '2026-08-30T08:00:00Z', duration: '5 days' }), 'process');
+  check('T31: cancelled at source stops', action({ isCanceled: true }), 'cancelled_at_source');
+  check('T31c: ended up to archive_after_days ago stops, not yet archived', [action({ utcStartDate: '2026-08-30T08:00:00Z' }), action({ utcStartDate: '2026-08-25T06:00:01Z' })], ['ended', 'ended']);
+  check('T31b: and past it is archived', action({ utcStartDate: '2026-08-25T05:59:59Z' }), 'archived');
+  check('T37: a series whose shown date is past but has dates to come goes on',
+    action({ utcStartDate: '2026-08-01T08:00:00Z', hasChildEvents: true, childEvents: [{ utcStartDate: '2026-10-01T08:00:00Z', utcEndDate: '2026-10-01T09:00:00Z' }] }), 'process');
+}
+
+console.log('Phase 3.3 — dates in UTC, days in Rome');
+{
+  const e = doc({ utcStartDate: '2026-10-24T22:30:00Z', duration: '1 hr' }).event;
+  check('T17: the day is the one in Rome, not of the UTC text', [e.local_date, e.local_start_time, e.local_end_time], ['2026-10-25', '00:30', '01:30']);
+  const night = doc({ utcStartDate: '2026-10-24T22:30:00Z', duration: '3 hr' }).event;
+  check('T17: an end after the clocks go back is an hour of winter time', night.local_end_time, '02:30');
+  const w = doc({ utcStartDate: '2026-12-31T23:30:00Z', duration: '1 hr' }).event;
+  check('T17: and in winter, across the year', [w.local_date, w.local_start_time], ['2027-01-01', '00:30']);
+  const n = doc({ duration: null });
+  check('T39: no duration is start_only, no end shown and no reject', [n.event.date_precision, n.event.local_end_time, n.quality.reject_reason], ['start_only', null, null]);
+  check('T39: a duration that does not parse is counted and stops the event', doc({ duration: 'tutta la notte' }).quality.reject_reason, 'date_unparseable');
+  const far = (d) => doc({ utcStartDate: d }).quality.warnings.includes('implausible_far_future_date');
+  check('Phase 1.4: a start more than 400 days away is a warning', [far('2027-10-06T07:00:00Z'), far('2027-10-06T09:00:00Z')], [false, true]);
+}
+
+console.log('Phase 3.4 — a series is one file');
+{
+  const over = { hasChildEvents: true, eventFrequency: 'WEEKLY', childEvents: [child('2026-10-02'), child('2026-08-28'), child('2026-09-25')] };
+  const { name, doc: d } = canonical(over);
+  check('T37: one identity with the suffix, one file without it', [d.content_id, name], ['qn:roma:evt:facebook:1000000000000001-series', 'roma__evt__facebook__1000000000000001.json']);
+  check('the dates are sorted and the shown one is not repeated', d.occurrences.map((o) => o.start_at_utc.slice(0, 10)), ['2026-08-28', '2026-09-25', '2026-10-02']);
+  check('T37: next_occurrence is the first date to come', d.series.next_occurrence, '2026-09-25T18:00:00.000Z');
+  check('the series ends with its last date', d.event.effective_end_utc, '2026-10-02T20:00:00.000Z');
+  const cancelled = c.occurrencesOf(prepared([raw(Object.assign({ isCanceled: true }, over))]).items[0], '2026-09-25T20:00:00.000Z');
+  check('the cancelled flag speaks of the shown date, which stays in the list', cancelled.map((o) => o.status), ['scheduled', 'cancelled', 'scheduled']);
+  check('a date without its own end takes the one the series gives', c.occurrencesOf(prepared([raw(Object.assign({}, over, { duration: null }))]).items[0], '2026-09-25T18:00:00.000Z')[1].end_at_utc, '2026-09-25T20:00:00.000Z');
+  const all = c.occurrencesOf(prepared([raw(series('2026-10-09', { isCanceled: true }))]).items[0], '2026-10-09T20:00:00.000Z');
+  check('T38: the last date cancelled, the series ends with the one before', c.effectiveEnd({}, null, all), '2026-10-02T20:00:00.000Z');
+  check('a single event has neither', [doc().series, doc().occurrences], [null, null]);
+}
+
+console.log('Part III — the file');
+{
+  const d = doc();
+  check('schema, stream and content_id', [d.schema_version, d.stream, d.content_id], ['2.0', 'events', 'qn:roma:evt:facebook:1000000000000001']);
+  check('our title and its slug, the source title apart (CONTRATTI, C)', [d.article.title, d.article.slug, d.pilot.source_title],
+    ['La storia del mercato in biblioteca', 'la-storia-del-mercato-in-biblioteca', 'Il mercato racconta']);
+  check('T20: the hash is the one of compute-source-hash.js', d.source.source_hash, computeSourceHash(c.sourceObject(raw(), RUN)));
+  check('T21: a re-signed image leaves the hash as it is', doc({ imageUrl: 'https://cdn.example/a.jpg?oh=2' }).source.source_hash, d.source.source_hash);
+  check('everything passed: no reject', [d.quality.reject_reason, d.geography.publication_zone_id, d.geography.is_rome], [null, 'prati', true]);
+  check('paid content is never read as a price', [d.event.cost_type, d.event.price_text, d.event.booking_url], ['unknown', null, 'https://biglietti.example/1']);
+  check('what was not produced is listed', d.quality.missing_fields, ['article.excerpt', 'article.content_html']);
+  const undated = doc({}, {}, Object.assign({}, RUN, { collected_at: undefined }));
+  check('an unknown collection time stays unknown, and is listed', [undated.source.collected_at, undated.quality.missing_fields], [null, ['article.excerpt', 'article.content_html', 'source.collected_at']]);
+  check('online only when the source says so and without a place, hybrid with one (Phase 3.3)', [doc({ isOnline: true }).event.event_mode, doc({ isOnline: true, location: null }).event.event_mode, d.event.event_mode], ['hybrid', 'online', 'in_person']);
+  check('a ticket link is not a place to connect to', doc({ location: null }, { geography: {} }).event.event_mode, 'in_person');
+  check('nothing to look at: no review, and the checks it passed', [d.quality.requires_review, d.quality.review_flags, d.quality.checks_passed], [false, [], ['valid_source_id', 'not_ended', 'rome_location']]);
+  check('the image, with its organiser as credit', d.media, [{ source_image_url: 'https://cdn.example/a.jpg?oh=1', image_local_path: null, image_fetched_at: null, image_removed: false, image_credit: 'Associazione Inventata', mime_type: null, copyright_status: 'to_verify' }]);
+  check('slug: accents, marks and length', [c.slug('Perché no? L’età dell’oro'), c.slug('a'.repeat(79) + ' bcd').length], ['perche-no-l-eta-dell-oro', 79]);
+  throws('an id that is not one of Facebook has no file', () => canonical({ id: 'abc' }), /source_event_id/);
+  throws('Phase 5.1: nor has an event that is over', () => canonical({ utcStartDate: '2026-08-31T08:00:00Z' }), /ended/);
+  throws('nor one without its name', () => canonical({}, { event_name: null }), /name or address/);
+}
+
+console.log('What did not arrive stops the publication, with one code in the order of the pipeline');
+{
+  const code = (over, extra) => doc(over, extra).quality.reject_reason;
+  check('DEC-015: without a second verification, never publishable', [code({}, { verification: undefined }), doc({}, { verification: undefined }).quality.review_flags],
+    ['editorial_uncertain', ['second_verification_missing']]);
+  check('the second verification gives its own code', code({}, { verification: { passed: false, reject_reason: 'ai_disagreement' } }), 'ai_disagreement');
+  check('a truthy value that is not true is not a pass', code({}, { verification: { passed: 'true' } }), 'editorial_uncertain');
+  check('no editorial pass', code({}, { editorial: undefined }), 'editorial_uncertain');
+  check('uncertain, routine and promotion', ['uncertain', 'commercial_routine', 'promotion'].map((k) => code({}, { editorial: { editorial_class: k } })), ['editorial_uncertain', 'commercial_routine', 'not_an_event']);
+  check('the geography reject comes first', code({ description: 'breve' }, { geography: { publication_zone_id: '' }, geo: { reject_reason: 'outside_rome' } }), 'outside_rome');
+  check('and says the event is not in Rome', doc({}, { geography: {}, geo: { reject_reason: 'outside_rome' } }).geography.is_rome, false);
+  check('no zone and no code from the geography', code({}, { geography: { publication_zone_id: '' } }), 'zone_unknown');
+  check('a geography without its verdict is not a zone', code({}, { geo: undefined }), 'zone_unknown');
+  check('an online event has no zone and is valid (gazetteer, online_events)', code({}, { geography: { publication_zone_id: '', geo_level: 'city' } }), null);
+  check('a description under the threshold', [code({ description: 'Festa\n\n   in   piazza, tutti   invitati  !' }), code({ description: 'a'.repeat(39) }), code({ description: 'a'.repeat(40) })], ['no_description', 'no_description', null]);
+  check('no image only flags', [code({ imageUrl: null }), doc({ imageUrl: null }).quality.requires_review, doc({ imageUrl: null }).media], ['no_image', true, []]);
+  check('no title of ours', [code({}, { article: {} }), doc({}, { article: {} }).quality.review_flags], ['editorial_uncertain', ['title_missing']]);
+  const passed = (reason) => ({ passed: false, reject_reason: reason });
+  const open = [doc({}, { verification: undefined }), doc({}, { verification: passed('no_image') }), doc({}, { verification: passed('date_mismatch') }), doc({}, { verification: undefined, quality: { reject_reason: 'duplicate_suspected' } }),
+    doc({}, { verification: undefined, geo: { reject_reason: 'no_image' } }), doc({}, { editorial: { editorial_class: 'constructor' } }), doc({}, { verification: undefined, editorial: { editorial_class: 'constructor' } }),
+    doc({}, { article: {} }), doc({}, { quality: { reject_reason: 'codice_inventato' } })];
+  check('DEC-042: no way to be published without the second verification, a known class, a title and known codes', published(...open), open.map(() => false));
+  check('and each says why with a code that blocks', open.map((d) => c.BLOCKING.has(d.quality.reject_reason)), open.map(() => true));
+  check('a verification that passed is published, with no image or a suspected copy too', published(doc(), doc({ imageUrl: null }), doc({}, { quality: { reject_reason: 'duplicate_suspected' } })), [true, true, true]);
+  check('a pass that carries a code is not a pass', code({}, { verification: { passed: true, reject_reason: 'ai_disagreement' } }), 'ai_disagreement');
+  check('the flags and the checks of the verification stay on the file', [doc({}, { verification: { passed: false, flags: ['second_verification_date'] } }).quality.review_flags, doc().pilot.verifica.stato, open[0].pilot.verifica],
+    [['second_verification_missing', 'second_verification_date'], 'verificato', { passed: false, stato: 'bozza non verificata' }]);
+  const { reject_reasons: reasons } = require('../gazetteer/gazetteer.json');
+  check('the codes that block and the ones that flag are those of the gazetteer', [[...c.BLOCKING], [...c.FLAGGING]].map((l) => l.sort()),
+    [true, false].map((v) => reasons.filter((r) => r.blocks_publication === v).map((r) => r.code).sort()));
+}
+
+console.log('DEC-102, DEC-024 point 3 — an event found by reading a page of the registry');
+{
+  const PAGE = Object.assign({}, RUN, { discovery_strategy: 'registry_page', collected_at: '2026-08-31T00:00:00Z' });
+  const d = doc({}, {}, PAGE);
+  check('waits for the owner, whatever the verifications say', [d.pilot.da_approvare, d.quality.reject_reason, d.quality.review_flags, d.pilot.verifica.stato], [true, 'editorial_uncertain', ['owner_url_required'], 'bozza non verificata']);
+  const bare = Object.assign({}, d, { quality: Object.assign({}, d.quality, { reject_reason: null }) });
+  check('it is not published: the code, the mark and the provenance each stop it', published(d, bare, Object.assign({}, bare, { pilot: {} }), Object.assign({}, bare, { source: {} })), [false, false, false, false]);
+  check('an event from the URLs of the owner is', [doc().pilot.da_approvare, ...published(doc())], [false, true]);
+  const how = (x) => [x.source.discovery_strategy, x.source.collected_at, x.pilot.da_approvare];
+  check('one the owner collected stays the owner\'s when a page shows it again', how(doc({}, {}, PAGE, doc())), ['manual_url_collection', '2026-08-30T10:00:00.000Z', false]);
+  check('one from a page becomes the owner\'s when the owner collects it', how(doc({}, {}, RUN, d)), ['manual_url_collection', '2026-08-30T10:00:00.000Z', false]);
+  const november = Object.assign({}, doc(), { pilot: { workstream: 'C' } });
+  const again = doc({}, {}, PAGE, november);
+  check('an older file that says «by hand» and never said «not to approve» proves nothing', [...how(again), ...published(again)], ['registry_page', '2026-08-31T00:00:00.000Z', true, false]);
+  check('two readings of a page keep the first time', how(doc({}, {}, Object.assign({}, PAGE, { collected_at: NOW }), d)), ['registry_page', '2026-08-31T00:00:00.000Z', true]);
+  check('and never keeps the time of the other collection', how(doc({}, {}, Object.assign({}, RUN, { collected_at: undefined }), d)), ['manual_url_collection', null, false]);
+}
+
+console.log('The file already on Drive');
+{
+  const first = doc();
+  const old = Object.assign({}, first, { pilot: Object.assign({}, first.pilot, { first_written_at: '2026-08-01T00:00:00Z', duplicate_of: 'qn:roma:evt:web:x', registro_id: 'S-XX-0001', costo: { usd: 1 } }), workflow: { generated_at: '2026-08-01T00:00:00Z' },
+    source: Object.assign({}, first.source, { first_seen_at: '2026-08-01T00:00:00Z' }), publication: { desired_status: 'pending', wordpress_post_id: 9 } });
+  const d = doc({}, {}, RUN, old);
+  check('keeps its first times, its publication and the fields of the fusion', [d.pilot.first_written_at, d.source.first_seen_at, d.publication.wordpress_post_id, d.pilot.duplicate_of], ['2026-08-01T00:00:00Z', '2026-08-01T00:00:00Z', 9, 'qn:roma:evt:web:x']);
+  check('and its generation time, its cost, its registry row and its collection', [d.workflow.generated_at, d.pilot.costo, d.pilot.registro_id, doc({}, {}, Object.assign({}, RUN, { collected_at: undefined }), old).source.collected_at],
+    ['2026-08-01T00:00:00Z', { usd: 1 }, 'S-XX-0001', '2026-08-30T10:00:00.000Z']);
+  check('a cost of this run takes its place', doc({}, { costo: { usd: 2 } }, RUN, old).pilot.costo, { usd: 2 });
+  for (const [label, bad] of [['a reading that failed', { error: 'timeout' }], ['the text of the file', JSON.stringify(first)], ['two files', [first, first]], ['a file without its identity', Object.assign({}, first, { content_id: undefined })]]) {
+    throws(`${label} is not «no file»: the event stops`, () => canonical({}, {}, RUN, bad), /not a canonical file/);
+  }
+  throws('nor is it for the claim', () => c.claim(Object.assign({}, prepared([raw()]).items[0], { previous: { error: 'timeout' } }), NOW), /not a canonical file/);
+  const human = Object.assign({}, old, { geography: Object.assign({}, old.geography, { publication_zone_id: 'ostia', municipality_code: 'X', geo_verification_status: 'human_verified' }) });
+  const h = doc({}, { geo: { reject_reason: 'ai_disagreement' } }, RUN, human);
+  check('the zone a person set wins, and the difference is recorded', [h.geography.publication_zone_id, h.geography.geo_conflict, h.quality.reject_reason, h.quality.requires_review], ['ostia', true, null, true]);
+  const again = (reject) => { const d = doc({}, { geography: { publication_zone_id: '' }, geo: { reject_reason: reject } }, RUN, human); return [d.geography.publication_zone_id, d.geography.geo_conflict, d.quality.review_flags.includes('geo_conflict')]; };
+  check('Phase 5.1: a code that says the place is another one is a conflict', ['outside_rome', 'name_coord_mismatch'].map(again), [['ostia', true, true], ['ostia', true, true]]);
+  check('and one that finds no place is not', [...['venue_unresolved', 'zone_unknown', 'ai_disagreement'].map(again), doc({}, { geography: {}, geo: undefined }, RUN, human).geography.geo_conflict], [['ostia', false, false], ['ostia', false, false], ['ostia', false, false], false]);
+  check('the same zone again is no conflict', doc({}, { geography: { publication_zone_id: 'ostia' } }, RUN, human).geography.geo_conflict, false);
+  throws('the file of another event stops', () => canonical({}, {}, RUN, Object.assign({}, old, { content_id: 'qn:roma:evt:facebook:9' })), /previous file/);
+  throws('and so does an event read before its file', () => canonical({}, {}, Object.assign({}, RUN, { retrieved_at: '2026-08-01T00:00:00Z' }), old), /read later/);
+  const taken = (over, media) => doc(over, {}, RUN, Object.assign({}, first, { media: [Object.assign({}, first.media[0], media)] })).media[0];
+  const removed = { image_removed: true, copyright_status: 'do_not_use', image_local_path: 'foto/1.jpg', image_fetched_at: NOW, mime_type: 'image/jpeg' };
+  const part = (m) => [m.image_removed, m.copyright_status, m.image_local_path, m.mime_type];
+  check('DEC-101: an image taken down stays down, re-signed, changed or gone', [taken({ imageUrl: 'https://cdn.example/a.jpg?oh=2' }, removed), taken({ imageUrl: 'https://cdn.example/b.jpg' }, removed), taken({ imageUrl: null }, removed)].map(part),
+    [[true, 'do_not_use', 'foto/1.jpg', 'image/jpeg'], [true, 'do_not_use', null, null], [true, 'do_not_use', 'foto/1.jpg', 'image/jpeg']]);
+  check('an image not to be used is taken down', part(taken({}, { copyright_status: 'do_not_use' })).slice(0, 2), [true, 'do_not_use']);
+  check('the local copy is of its image only', [taken({ imageUrl: 'https://cdn.example/a.jpg?oh=2' }, { image_local_path: 'foto/1.jpg' }), taken({ imageUrl: 'https://cdn.example/b.jpg' }, { image_local_path: 'foto/1.jpg' })].map((m) => m.image_local_path), ['foto/1.jpg', null]);
+}
+
+console.log('T31 — cancelled at source: the file it has is marked, and nothing else of it changes');
+{
+  const first = Object.assign(doc(), { workflow: { generated_at: '2026-08-01T00:00:00Z', updated_at: '2026-08-01T00:00:00Z' } });
+  const off = doc({ isCanceled: true }, { article: undefined, editorial: undefined, verification: undefined, geography: undefined }, Object.assign({}, RUN, { retrieved_at: '2026-09-01T07:00:00Z' }), first);
+  check('lifecycle and review', [off.lifecycle.status, off.lifecycle.cancelled_at_source, off.quality.requires_review, ...published(off)], ['cancelled_at_source', true, true, false]);
+  check('title, zone, class and verification stay', [off.article, off.geography, off.editorial, off.pilot], [first.article, first.geography, first.editorial, first.pilot]);
+  check('and it says when', [off.source.last_seen_at, off.source.retrieved_at, off.workflow], ['2026-09-01T07:00:00.000Z', first.source.retrieved_at, { generated_at: '2026-08-01T00:00:00Z', updated_at: NOW }]);
+  check('without a file none is written', canonical({ isCanceled: true }), null);
+  const back = doc({}, {}, RUN, off);
+  check('and when the flag clears it is active again, for a person to look at', [back.lifecycle.status, back.lifecycle.cancelled_at_source, back.quality.requires_review, back.quality.review_flags], ['active', false, true, ['reactivated']]);
+  const was = (status) => Object.assign({}, first, { lifecycle: { status, removed_from_source_at: NOW } });
+  const state = (d) => [d.lifecycle.status, d.quality.requires_review, d.quality.review_flags];
+  check('T31d: archived or ended, a date to come brings it back, for a person to look at', ['archived', 'ended'].map((x) => state(doc({}, {}, RUN, was(x)))), [['active', true, ['reactivated']], ['active', true, ['reactivated']]]);
+  const off2 = ['removed', 'cancelled_or_removed', 'tolto_su_richiesta', undefined].map((x) => doc({ name: 'Altro nome' }, {}, RUN, was(x)));
+  check('DEC-102: off for any other reason, it stays off and as it is, for a person to look at', [off2.map((d) => state(d).slice(0, 2)), ...published(...off2)], [[['removed', true], ['cancelled_or_removed', true], ['tolto_su_richiesta', true], [undefined, true]], false, false, false, false]);
+  check('and nothing of what the source says now enters it', [off2[0].pilot, off2[0].article, off2[0].lifecycle], [first.pilot, first.article, was('removed').lifecycle]);
+  check('it costs no model call', c.claim(Object.assign({}, prepared([raw({ isCanceled: true })]).items[0], { previous: was('removed') }), NOW).action, 'inactive');
+}
+
+console.log('T38 — one date of a series cancelled at source');
+{
+  const first = doc(series('2026-09-25'));
+  const off = doc(series('2026-09-25', { isCanceled: true }), {}, RUN, first);
+  check('only that date is cancelled, and the series goes on', [days(off), off.series.next_occurrence, off.lifecycle.status, off.article.title, off.quality.requires_review], [['09-25 cancelled', '10-02 scheduled', '10-09 scheduled'], '2026-10-02T18:00:00.000Z', 'active', first.article.title, true]);
+  check('it is still published', published(off), [true]);
+  const after = doc(series('2026-10-02'), {}, RUN, off);
+  check('the next run, when Facebook shows another date, still knows it', [days(after), after.series.next_occurrence], [['09-25 cancelled', '10-02 scheduled', '10-09 scheduled'], '2026-10-02T18:00:00.000Z']);
+  check('shown again without the flag, the date is back', days(doc(series('2026-09-25'), {}, RUN, off))[0], '09-25 scheduled');
+  const fewer = doc(series('2026-09-25', { childEvents: ['2026-09-25', '2026-10-02'].map(child) }), {}, RUN, first);
+  check('a date the source no longer lists is kept, and no longer counts', [days(fewer), fewer.event.effective_end_utc], [['09-25 scheduled', '10-02 scheduled', '10-09 moved'], '2026-10-02T20:00:00.000Z']);
+  check('and the series counts its dates', [first.series.occurrence_count, first.series.first_start_at_utc, first.series.last_start_at_utc], [3, '2026-09-25T18:00:00.000Z', '2026-10-09T18:00:00.000Z']);
+  const past = Object.assign({}, first, { occurrences: [{ start_at_utc: '2026-08-07T18:00:00Z', end_at_utc: null, status: 'scheduled' }, ...first.occurrences] });
+  check('one already past is kept as it was', days(doc(series('2026-09-25'), {}, RUN, past))[0], '08-07 scheduled');
+  const last = Object.assign({}, off, { occurrences: off.occurrences.map((o) => Object.assign({}, o, { status: 'cancelled' })) });
+  const over = doc(series('2026-10-09', { isCanceled: true }), {}, RUN, last);
+  check('when no date is left the series is cancelled', [over.lifecycle.status, over.series.next_occurrence, ...published(over)], ['cancelled_at_source', null, false]);
+}
+
+console.log('Phase 2.1 — the identity of an event does not change');
+{
+  const first = canonical(series('2026-09-25'));
+  const [item] = prepared([raw(series('2026-10-02'))]).items;
+  check('Facebook gives a series the id of the date it shows: the workflow looks for all of them', item.file_names.includes(first.name), true);
+  const again = canonical(series('2026-10-02'), {}, RUN, first.doc);
+  check('and the file it finds keeps its name and its content_id', [again.name, again.doc.content_id, again.doc.source.external_id, again.doc.series.source_event_id], [first.name, first.doc.content_id, first.doc.source.external_id, first.doc.source.external_id]);
+  const { sources, report } = c.sourceEvents([raw(series('2026-09-25')), raw(), raw(series('2026-10-02', { isCanceled: true }))], RUN);
+  check('the same series twice in one run is one event, the one that says a date is off', [sources.map((x) => x.source_event_id), report.same_series], [['920261002', '1000000000000001'], [{ kept: '920261002', dropped: '920260925' }]]);
+  const one = { hasChildEvents: false, childEvents: [] };
+  throws('a series that comes back as one event stops', () => canonical(series('2026-09-25', one), {}, RUN, first.doc), /cannot change/);
+  const over = doc(series('2026-09-25', Object.assign({ isCanceled: true }, one)), {}, RUN, first.doc);
+  check('unless it is cancelled: its file is marked and keeps its identity', [over.content_id, over.lifecycle.status, over.series.next_occurrence], [first.doc.content_id, 'cancelled_at_source', null]);
+  const alone = doc(series('2026-09-25', one));
+  const gone = doc(series('2026-09-25', { isCanceled: true, childEvents: [child('2026-09-25')] }), {}, RUN, alone);
+  check('T31: one event that comes back as a cancelled series takes no dates of it', [gone.content_id, gone.lifecycle.status, gone.series, gone.occurrences], [alone.content_id, 'cancelled_at_source', null, alone.occurrences]);
+  throws('and so does one event that comes back as a series', () => canonical(series('2026-09-25'), {}, RUN, doc(series('2026-09-25', one))), /cannot change/);
+}
+
+console.log('n8n adapter branch — exact committed file, stubbed $input');
+{
+  const code = fs.readFileSync(path.join(nodes, 'canonical-event.js'), 'utf8');
+  const node = (jsons) => new Function('$input', 'URL', code)({ all: () => jsons.map((json) => ({ json })) }, undefined).map((o) => o.json);
+  const out = node([{ stage: 'source', events: [raw(), raw({ id: '3' })], run: RUN }]);
+  check('source: one item per event, with its run and the counts', [out.length, out[0].run.discovery_strategy, out[1].report.returned], [2, 'manual_url_collection', 2]);
+  check('claim: every item gets its action', node([Object.assign(prepared([raw({ utcStartDate: '2020-01-01T10:00:00Z' })]).items[0], { stage: 'claim' })])[0].claim.action, 'archived');
+  const ready = Object.assign(prepared([raw({ utcStartDate: '2099-09-25T18:00:00.000Z' })]).items[0], READY, { stage: 'canonical' });
+  const [file, broken, past, off] = node([ready, Object.assign({}, ready, { source_event_id: 'abc' }), Object.assign({}, ready, { start_at_utc: '2020-01-01T10:00:00.000Z', event: { end_at_utc: '2020-01-01T10:00:00.000Z', date_precision: 'start_only' } }), Object.assign({}, ready, { is_cancelled_source_flag: true })]);
+  check('canonical: the content is the document', [file.name, JSON.parse(file.content).content_id], ['roma__evt__facebook__1000000000000001.json', file.doc.content_id]);
+  check('T15: an event that fails says so and does not stop the others', [broken.source_event_id, /source_event_id/.test(broken.failed), /ended/.test(past.failed), past.name], ['abc', true, true, undefined]);
+  check('T31: a cancelled event without a file is skipped', off, { source_event_id: '1000000000000001', skipped: 'cancelled_at_source' });
+  const mixed = node([{ source_event_id: '5', failed: 'prima' }, ready]);
+  check('an item that failed before goes through, and the stage is the one of the others', [mixed[0].failed, mixed[1].name], ['prima', file.name]);
+  const [counts] = node([{ stage: 'source', events: [{ error: 'no_results', input: 'x' }], run: RUN }]);
+  check('Phase 5.5: a run without events still gives its counts', [counts.report.page_errors.length, counts.source_event_id, dedupeSourceEvents([counts]).items.length], [1, undefined, 0]);
+  throws('source takes one item', () => node([1, 2].map(() => ({ stage: 'source', events: [raw()], run: RUN }))), /one item/);
+  throws('any other stage stops', () => node([{ stage: 'altro' }]), /stage/);
+}
+
+console.log('');
+console.log(failures === 0 ? `ALL PASS (${checks} checks)` : `${failures} of ${checks} checks FAILED`);
+process.exit(failures === 0 ? 0 : 1);

@@ -181,6 +181,12 @@ def test_an_output_inside_the_folder_is_not_read_back_on_retry():
         assert len(json.load(open(out))["events"]) == 1
 
 
+def test_DEC_102_an_event_found_on_a_registry_page_is_never_published():
+    assert p.publishable(doc(pilot={"da_approvare": False}, source__discovery_strategy="manual_url_collection"), BLOCKING)
+    for stopped in (doc(pilot={"da_approvare": True}), doc(pilot={"da_approvare": "sì"}), doc(source__discovery_strategy="registry_page")):
+        assert not p.publishable(stopped, BLOCKING), stopped
+
+
 def test_out_never_overwrites_a_canonical_input():
     import json, tempfile
     with tempfile.TemporaryDirectory() as folder:
