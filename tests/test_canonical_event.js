@@ -397,6 +397,21 @@ console.log('Phase 3.4 — an exhibition that Facebook gives as its first and it
   check('T38: nor is it certain when only the file still knows that a day is cancelled', [kinds(known), known.quality.review_flags, known.series && known.series.next_occurrence, published(known)], [['06-12 scheduled', '09-20 cancelled', '01-31 scheduled'], ['period_or_repeats_unclear'], null, [false]]);
   check('and at the reading after that one', [kinds(next({}, known)), next({}, known).quality.review_flags], [['06-12 scheduled', '09-20 cancelled', '01-31 scheduled'], ['period_or_repeats_unclear']]);
   check('it is again when the source says the day is on, or lists it no more', [{ utcStartDate: longer[1].utcStartDate }, { childEvents: [longer[0], longer[2]] }].map((o) => [next(o).occurrences, next(o).event.start_at_utc, next(o).event.end_at_utc]), Array(2).fill([null, longer[0].utcStartDate, longer[2].utcEndDate]));
+  // DEC-057: the source says less than when the file was written. One date left (A); no closing day in the text and a short opening (B).
+  const less = (from, over, then) => doc(from, over, LATER, then);
+  const alone = of(two.slice(1), 'Una sala.'), vague = of([day('2026-09-14', '16:00', '20:00'), two[1]], 'Cento opere.');
+  const stay = (then) => [alone, vague].map((from) => { const x = less(from, {}, then); return [x.quality.review_flags, x.quality.requires_review, x.series.next_occurrence, published(x, less(from, {}, saved(x)))]; });
+  const UNCLEAR = 'period_or_repeats_unclear';
+  check('a period in the queue stays there when the source lists or writes less, at every reading', stay(d), Array(2).fill([[UNCLEAR, 'period_to_confirm'], true, null, [false, false]]));
+  check('and so does one that was not certain', stay(silent), Array(2).fill([[UNCLEAR], true, null, [false, false]]));
+  check('the same dates without a file before are repeats, and go out', [alone, vague].map((from) => [doc(from).quality.review_flags, published(doc(from))]), Array(2).fill([[], [true]]));
+  const answered = (then, flags) => Object.assign(saved(then), { pilot: Object.assign(saved(then).pilot, { review: { answered: flags } }) });
+  const taken = saved(silent); taken.quality.review_flags = [];
+  check('what a person settled on the dates stays settled: by an answer, or by taking the flag off the file', [answered(silent, [UNCLEAR]), taken].map((then) => [less(alone, {}, then).quality.review_flags, published(less(alone, {}, then))]), Array(2).fill([[], [true]]));
+  check('an answer on something else does not settle them, nor any answer DEC-057', [answered(silent, ['geo_conflict']), answered(d, ['period_to_confirm', UNCLEAR])].map((then) => [less(alone, {}, then).quality.review_flags, published(less(alone, {}, then))]), [[[UNCLEAR], [false]], [['period_to_confirm'], [false]]]);
+  const zoned = less(alone, {}, human(silent));
+  check('and the zone a person set stays with the doubt', [zoned.geography.publication_zone_id, zoned.geography.geo_verification_status, zoned.quality.review_flags], ['ostia', 'human_verified', [UNCLEAR, 'geo_conflict']]);
+  check('a period the source makes certain again is only one to confirm', less(shown, {}, less(alone, {}, d)).quality.review_flags, ['period_to_confirm']);
   check('a file written as a series keeps its identity when it becomes a period', [after.content_id === before.content_id, before.series !== null, after.series, after.occurrences, after.pilot.first_written_at], [true, true, null, null, before.pilot.first_written_at]);
 }
 

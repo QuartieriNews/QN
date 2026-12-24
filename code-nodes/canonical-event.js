@@ -333,8 +333,15 @@ function effectiveEnd(source, end, occurrences) {
   return ends.length === 0 ? end || source.start_at_utc : ends.reduce((a, b) => (a > b ? a : b));
 }
 
+/** The flags on the dates that the file already has. A source that now lists or writes less than before does
+ *  not settle them: a person does, with an answer (`pilot.review`) or by taking the flag off the file. */
+const TO_CONFIRM = 'period_to_confirm', UNCLEAR = 'period_or_repeats_unclear';
+const flagged = (old, flag) => [object(old.quality).review_flags].flat().includes(flag);
+const inDoubt = (old) => [TO_CONFIRM, UNCLEAR].some((flag) => flagged(old, flag) && ![object(object(old.pilot).review).answered].flat().includes(flag));
+
 /** When an event is on: a period has a start and an end, as a single event has, and no repeats. A date
- *  still listed that only the file knows to be cancelled (T38) makes it uncertain, as one the source says. */
+ *  still listed that only the file knows to be cancelled (T38) makes it uncertain, as one the source says,
+ *  and so do repeats where the file has a doubt on the dates. */
 function calendar(item, old, now) {
   const end = object(item.event).end_at_utc || null;
   const dates = datesOf(item, end);
@@ -342,7 +349,8 @@ function calendar(item, old, now) {
   const listed = [item, ...(object(item.extra).child_events || [])].map((d) => d.start_at_utc);
   const off = (occurrences || []).some((o) => o.status === 'cancelled' && listed.includes(o.start_at_utc));
   if (dates.reading === 'period' && !off) return { reading: dates.reading, start: dates.start_at_utc, end: dates.end_at_utc, occurrences: null };
-  return { reading: dates.reading === 'period' ? 'unclear' : dates.reading, start: item.start_at_utc, end, occurrences };
+  const reading = dates.reading === 'period' || (occurrences && inDoubt(old)) ? 'unclear' : dates.reading;
+  return { reading, start: item.start_at_utc, end, occurrences };
 }
 
 /** The file the event already has, `{}` when there is none. Anything else is not «no file»: taken as
@@ -544,8 +552,9 @@ function canonicalEvent(given, runValue, now, previous, zoneNames = []) {
   const verification = stale ? Object.assign({}, answer, { passed: false, flags: ['second_verification_of_another_record', ...(answer.flags || [])] }) : answer;
   const toApprove = strategy !== MANUAL;
   // While DEC-057 is open a period waits in the queue (DEC-049, point 5): the flag tells a person why, and the
-  // code it brings stops it in the fusion and on the site. When the owner confirms, this list is empty.
-  const toConfirm = reading === 'period' ? ['period_to_confirm'] : [];
+  // code it brings stops it in the fusion and on the site. Once in the file the flag stays, whatever the source
+  // says next, until the owner confirms and this list is emptied.
+  const toConfirm = reading === 'period' || flagged(old, TO_CONFIRM) ? [TO_CONFIRM] : [];
   const reject = rejectReason({ item, geography, geoReject, editorial, verification, title, toApprove: toApprove || toConfirm.length > 0 });
   const aiZone = String(geo.ai_zone || '').split(' | ').filter((n) => zoneNames.includes(n)).join(' | ') || null; // a model's free text is not kept
   const start = rome(startsAt);
@@ -562,7 +571,7 @@ function canonicalEvent(given, runValue, now, previous, zoneNames = []) {
   const warnings = [...(item.cost_raw ? [] : ['unknown_cost']), ...(Array.isArray(geo.warnings) ? geo.warnings : []),
     ...(Date.parse(startsAt) > Date.parse(now) + FAR_FUTURE_DAYS * DAY_MS ? ['implausible_far_future_date'] : [])];
   const flags = [...new Set([...(verification.checks ? [] : ['second_verification_missing']),
-    ...(Array.isArray(verification.flags) ? verification.flags : []), ...(title ? [] : ['title_missing']), ...(reading === 'unclear' ? ['period_or_repeats_unclear'] : []), ...toConfirm,
+    ...(Array.isArray(verification.flags) ? verification.flags : []), ...(title ? [] : ['title_missing']), ...(reading === 'unclear' ? [UNCLEAR] : []), ...toConfirm,
     ...(rome(next ? next.start_at_utc : startsAt).time === '00:00' && !writesMidnight(item) ? ['start_time_unknown'] : []), ...(toApprove ? ['owner_url_required'] : []),
     ...(REVERSIBLE.includes(object(old.lifecycle).status) ? ['reactivated'] : []),
     ...(item.is_cancelled_source_flag ? ['occurrence_cancelled'] : []), ...(geography.geo_conflict === true ? ['geo_conflict'] : [])])];
