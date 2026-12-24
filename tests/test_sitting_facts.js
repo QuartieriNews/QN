@@ -2,7 +2,7 @@
 /**
  * Executable acceptance for code-nodes/sitting-facts.js: the candidate facts of an open sitting and
  * their second check (docs/pilota/WORKSTREAM_A.md, section 5, «La lettura, primo passo»; DEC-015,
- * DEC-042). Cases T-A4-01…T-A4-08 and T-A4-10…T-A4-16. No model is called: its answers are invented, and so is every
+ * DEC-042). Cases T-A4-01…T-A4-08 and T-A4-10…T-A4-18. No model is called: its answers are invented, and so is every
  * sitting (DEC-109). The n8n adapter is evaluated from the exact committed file.
  *
  * Run:  node tests/test_sitting_facts.js   (exit 0 and "ALL PASS" required)
@@ -39,6 +39,8 @@ const fact = (over) => Object.assign({ titolo: 'Riapre la fontana del quartiere'
   evidenza: ['01:00'], principale: '01:00', tipo: 'altro', qualita: 'media', nota: '' }, over);
 const read = (...fatti) => m.factsOf(sitting(), { fatti, atti_esclusi: [] });
 const response = (value, over) => ({ choices: [Object.assign({ finish_reason: 'stop', message: { content: JSON.stringify(value) } }, over)], usage: { prompt_tokens: 1000, completion_tokens: 200 } });
+const same = (x) => ({ seduta: x, frase: x });
+const verdict = (over) => Object.assign({ n: 1, fase: same('non si dice'), tempo: same('non si dice'), esito: 'confermato', motivi: [], minuto_giusto: '', altri_minuti: [], spiegazione: '' }, over);
 const why = (over) => read(fact(over)).dropped.map((d) => d.motivi);
 const of = (over) => read(fact(over)).facts[0];
 const long = (n) => Array(n).fill('parola').join(' ');
@@ -113,7 +115,7 @@ check('T-A4-03 a role, a body and a word that ends like a title are not a name',
     ['«Inventati» nel titolo', '«Provati» nella sintesi', '«Inventati» nella nota', '«Tizio Finti» fra i luoghi'].map((x) => `${x}: forse un nome di persona`));
   const { facts } = read(fact());
   check('T-A4-03 where nothing can say so, an act left out or an explanation, those words go', [m.factsOf(sitting(), { fatti: [], atti_esclusi: [{ oggetto: 'La richiesta di Inventati', evidenza: ['02:15'], motivo: 'altro' }] }).acts[0].oggetto_tolto,
-    m.verdicts(sitting(), facts, { ok: true, value: { giudizi: [{ n: 1, esito: 'dubbio', motivi: [], spiegazione: 'Lo dice Inventati.' }] } })[0].verifica.spiegazione_tolta], [true, true]);
+    m.verdicts(sitting(), facts, { ok: true, value: { giudizi: [verdict({ spiegazione: 'Lo dice Inventati.' })] } })[0].verifica.spiegazione_tolta], [true, true]);
   const clean = ['Riapre via Tizio Inventati.', 'Paga Roma Capitale.', 'Riapre Largo Inventato.', 'Riapre Villa D’Inventati.', 'La scuola Inventata riapre.', 'Il quartiere San Finto avrà un asilo.', 'La Regione Lazio paga la rampa.', 'La Polizia Locale chiude via Prova. Il Consiglio vota la Tari.', 'L’acqua torna in piazza di Prova.', 'Nel Municipio V la linea C si ferma.', 'L’assessora ai Lavori Pubblici risponde.'];
   check('T-A4-03 a place, a body, a whole place of the fact and the first word of a sentence are explained', [clean.concat('Via Tizio riapre.', 'Largo Inventato riapre.').filter((s) => seen(s) !== 0), seen('La gente di Provinciale aspetta.', 'Provinciale'), seen('La pulizia del parco Prova parte.', 'parco Prova')], [[], 0, 0]);
   check('T-A4-03 known limits: the first word of a sentence, a name that is also a place or a body, small letters', ['Inventati chiede la luce.', 'La via di Inventati è chiusa.', 'Il parco Inventati apre.', 'Secondo Villa la strada è al buio.', 'Lo dice inventati.'].map((s) => seen(s)), [0, 0, 0, 0, 0]);
@@ -148,7 +150,7 @@ console.log('T-A4-05 — the outcome of the check');
   const { facts } = read(fact());
   const all = (giudizi) => m.verdicts(sitting(), facts, { ok: true, value: { giudizi } })[0];
   const out = (giudizi) => all(giudizi).verifica.esito;
-  const g = (over) => Object.assign({ n: 1, esito: 'confermato', motivi: [], spiegazione: '' }, over);
+  const g = verdict;
   check('T-A4-05 confirmed is still a draft (DEC-042, rule 2) and still not publishable (DEC-052)', [all([g()]).stato, all([g()]).pubblicabile, out([g()])], [m.DRAFT, false, 'confermato']);
   check('T-A4-05 confirmed with a reason against it is a doubt', out([g({ motivi: ['non detto'] })]), 'dubbio');
   check('T-A4-05 denied stays denied', out([g({ esito: 'smentito', motivi: ['non detto'] })]), 'smentito');
@@ -167,7 +169,7 @@ const runNode = (item) => { const $input = { item: { json: item } }; new Functio
 const start = (over) => runNode(Object.assign({ stage: 'read', ref: REF, sitting: sitting(), attempt: 1, kept: null }, over));
 const step = (j, stage, answer) => runNode(Object.assign(j, { stage, answer }));
 const good = () => response({ fatti: [fact(), fact({ evidenza: ['09:09'] })], atti_esclusi: [{ oggetto: 'Un regolamento per tutta la città', evidenza: ['02:15'], motivo: 'tema generale' }] });
-const yes = (over) => response(Object.assign({ giudizi: [{ n: 1, esito: 'confermato', motivi: [], spiegazione: 'torna' }], atti_mancanti: [] }, over));
+const yes = (over) => response(Object.assign({ giudizi: [verdict({ spiegazione: 'torna' })], atti_mancanti: [] }, over));
 const names = (j) => j.files.map((f) => `${f.folder}/${f.name}`);
 const cost = (x, u) => `costi/costo_openai_7-${identity.keyOf(REF)}-${x.id}-token_testo_${u}.json`;
 
@@ -218,8 +220,8 @@ console.log('T-A4-07 — the costs, and T-A4-08 — the adapter');
   check('T-A4-07 a call the service refuses costs nothing', [400, 401, 403, 429].map((status) => fail({ error: { status } })[0].length), [0, 0, 0, 0]);
   check('T-A4-07 an answer cut short is paid for', fail(response({}, { finish_reason: 'length' }))[0].slice(-2), [0.001, 0.001]);
   check('T-A4-08 a reading that fails is an attempt, not a sitting without facts', [lost[1], names(lost[2]), lost[2].files[0].body.errore, lost[2].files[0].body.tentativo, lost[2].error], [null, [`letture/lettura_errore__${KEY}_7.json`], 'lettura: nessuna risposta: ECONNABORTED', 2, `lettura: nessuna risposta: ECONNABORTED (tentativo 2 di 3, ${REF})`]);
-  const j = step(step(start(), 'facts', good()), 'verdict', { error: { status: 429 } });
-  check('T-A4-08 and so is a check that fails', [names(j), j.files[0].body.errore, j.sitting], [[`letture/lettura_errore__${KEY}_7.json`], 'verifica: nessuna risposta: HTTP 429', null]);
+  const j = step(step(start(), 'facts', good()), 'verdict', { error: { status: 400 } });
+  check('T-A4-08 and so is a check that fails', [names(j), j.files[0].body.errore, j.sitting], [[`letture/lettura_errore__${KEY}_7.json`], 'verifica: nessuna risposta: HTTP 400', null]);
   check('an unknown stage fails', (() => { try { runNode({ stage: 'x', sitting: sitting() }); return null; } catch (e) { return e.message; } })(), 'sitting-facts.js: unknown stage "x"');
 }
 
@@ -248,7 +250,7 @@ console.log('T-A4-15 — the second writing of a fact that only copies');
   check('T-A4-15 its costs have a name of their own, and the reading is saved again', names(j), ['entrata', 'uscita'].map((u) => cost(m.READER, u).replace('.json', '-riscrittura.json')).concat(`letture/lettura__${KEY}_7.json`));
   const saved = JSON.parse(JSON.stringify(j.files[2].body));
   check('T-A4-15 it is asked once: after a check that failed, only the check', [start({ kept: saved, attempt: 2 })].map((x) => [x.ask, x.facts.length, x.rewrite, x.rewriting]), [['verifica', 2, null, { chiesti: 1, tenuti: 1, errore: null }]]);
-  const end = step(j, 'verdict', response({ giudizi: [1, 2].map((n) => ({ n, esito: 'confermato', motivi: [], spiegazione: '' })), atti_mancanti: [] }));
+  const end = step(j, 'verdict', response({ giudizi: [1, 2].map((n) => verdict({ n })), atti_mancanti: [] }));
   check('T-A4-15 the last file says what was asked and kept, and nothing of the text is left', [end.files[2].body.riscrittura, end.files[2].body.fatti.map((f) => f.verifica.esito), [end.first, end.copies, end.rewrite], /MARCA|torna in funzione/i.test(JSON.stringify(end))], [{ chiesti: 1, tenuti: 1, errore: null }, ['confermato', 'confermato'], [null, null, null], false]);
   // `n` is part of the id of a fact (CONTRATTI, 7 A, «Identità»): the first reading gives it, for good
   const numbered = (rows, ...news) => {
@@ -279,6 +281,7 @@ console.log('T-A4-15 — the second writing of a fact that only copies');
   const no = (x) => `parole copiate,seconda scrittura non tenuta: ${x}`;
   check('T-A4-15 a number is the same if it is said once or twice, not if it is another, in digits or in letters', [['Costa 300 euro, 300 in tutto.', 'Si spendono 300 euro.'], ['Costa 300 euro.', 'Si spendono 200 euro.'], ['Costa 300 euro.', 'Si spende.'], ['Ha due vasche.', 'Le vasche sono due.'], ['Ha due vasche.', 'Le vasche sono tre.'], ['Ha ventuno vasche.', 'Ha 22 vasche.'], ['Apre a Prova.', 'Apre a Prova un varco, uno solo.'], ['Costa duecentomila euro.', 'Costa due milioni di euro.']].map((x) => turn(...x)),
     ['', no('numeri diversi'), no('numeri diversi'), '', no('numeri diversi'), no('numeri diversi'), '', no('numeri diversi')]);
+  check('T-A4-15 «mezzo pubblico» is no number; half of something still is', [['Passa un mezzo pubblico.', 'Passa un autobus.'], ['Passa un autobus.', 'Ci passa un mezzo pubblico.'], ['Costa mezzo milione.', 'Costa un milione.'], ['Un mezzo pubblico ogni mezza ora.', 'Un mezzo pubblico ogni ora.']].map((x) => turn(...x)), ['', '', no('numeri diversi'), no('numeri diversi')]);
   check('T-A4-15 the same sum in digits and in letters is one sum, and another one is not', [['Costa 2.500 euro.', 'Costa duemilacinquecento euro.'], ['Ha ventuno vasche.', 'Ha 21 vasche.'], ['Costa centottanta euro.', 'Costa 180 euro.'], ['Costa due milioni e mezzo.', 'Costa 2,5 milioni.'], ['Costa centottanta euro.', 'Costa centonovanta euro.'], ['Costa duemilacinquecento euro.', 'Costa duemilaseicento euro.'], ['Costa centottantacinque euro.', 'Costa 158 euro.'], ['Costa 300.000 euro.', 'Costa 300.000.000 euro.'], ['Sono una ventina.', 'Sono una trentina.']].map((x) => turn(...x)),
     ['', '', '', '', ...Array(5).fill(no('numeri diversi'))]);
   check('T-A4-15 a number that lost its vowel before an apostrophe, of either form', ["'", '’'].flatMap((q) => [['vent', 'trent'], ['cent', 'vent'], ['centotrent', 'centocinquant'], ['mill', 'cent'], ['ventiquattr', 'quarantott']].map(([a, b]) => turn(`Ha ${a}${q}anni.`, `Ha ${b}${q}anni.`)).concat(turn(`Ha vent${q}anni.`, 'Ha anni.'), turn(`Ha vent${q}anni.`, 'Ha 20 anni.'))),
@@ -300,7 +303,8 @@ console.log('T-A4-15 — the second writing of a fact that only copies');
   check('T-A4-15 the note was about the first words, and goes', [note.nota, note.da_rivedere], ['', ['nota tolta', 'scritto due volte: la prima copiava la trascrizione']]);
   check('T-A4-15 the new words obey every other rule', left(ours({ sintesi: 'Lo dice l’assessore Inventati.' })), [1, ['nome di persona'], 0, 2]);
   const failed = [{ error: { code: 'ECONNABORTED' } }, { error: { status: 429 } }].map((x) => step(two(), 'rewritten', x));
-  check('T-A4-15 a call that fails does not fail the reading: the others are checked', failed.map((x) => [x.error, x.facts.length, x.body.model, x.rewriting.errore, x.files.map((f) => f.body.usd)]), [[null, 1, m.CHECKER.id, 'nessuna risposta: ECONNABORTED', [null, null]], [null, 1, m.CHECKER.id, 'nessuna risposta: HTTP 429', []]]);
+  check('T-A4-15 a call that fails does not fail the reading: the others are checked', failed.map((x) => [x.error, x.facts.length, x.body.model, x.rewriting.errore, x.files.map((f) => f.body.usd)]), [[null, 1, m.CHECKER.id, 'nessuna risposta: ECONNABORTED', [null, null, null]], [null, 1, m.CHECKER.id, 'nessuna risposta: HTTP 429', [null]]]);
+  check('T-A4-15 and the reading saved for later says so', failed.map((x) => [names(x).slice(-1), x.files.slice(-1)[0].body.riscrittura.errore]), ['ECONNABORTED', 'HTTP 429'].map((x) => [[`letture/lettura__${KEY}_7.json`], `nessuna risposta: ${x}`]));
   check('T-A4-15 not asked: nothing copied, another fault next to it, a sitting that failed', [[fact()], [fact({ sintesi: COPY, evidenza: ['09:09'] })]].map((x) => first(x).rewrite).concat(step(start(), 'facts', { error: {} }).rewrite), [null, null, null]);
   const used = (completion_tokens) => !!first([fact({ sintesi: COPY })], { usage: { prompt_tokens: 1, completion_tokens } }).rewrite;
   check('T-A4-15 only within what the first answer left of its ceiling, and never when that is not known', [m.READER.max - m.REWRITER.max, m.READER.max - m.REWRITER.max + 1, undefined].map(used), [true, false, false]);
@@ -346,8 +350,8 @@ console.log('T-A4-15 — the numbers of a text, by their value');
     ['1000000', '1000000', '500000', '500000', '1500000', '1500000', '2300000000', '2300000000', '1000000000 200000000', '1200000', '2000000', '3200000', '1000000000', '1200300000']);
   check('T-A4-15 decimals, hours, dates, acts, hundredths', same(['2,50 euro', '1.250,00 euro', 'alle 10.30', 'alle 10:30', 'il 12/11/2026', 'il 30%', 'il trenta per cento', 'dal 20 al 30 per cento', 'dal 20% al 30%', 'per cento euro', 'due ore e mezza', 'due e mezzo', 'la linea 05', 'il 3º lotto, il lotto 3']),
     ['2.5', '1250', '10 30', '10 30', '11 12 2026', '% 30', '% 30', '% 20 30', '% 20 30', '100', '0.5 2', '2.5', '05', '3']);
-  check('T-A4-15 two numbers next to each other stay two', same(['cento duecento', 'venti tre', 'zero due', 'nel 2000 due scuole', 'mille 500', 'cento due mila', '2 milioni e 300 posti', 'fra due milioni e tre milioni', 'nel 2026 mezza città', 'mille, duecento', '3-4 vie', '1/2', 'due, mezza città']),
-    ['100 200', '20 3', '0 2', '2 2000', '1000 500', '100 2000', '2000000 300', '2000000 3000000', '0.5 2026', '1000 200', '3 4', '1 2', '0.5 2']);
+  check('T-A4-15 two numbers next to each other stay two', same(['cento duecento', 'venti tre', 'zero due', 'nel 2000 due scuole', 'mille 500', 'cento due mila', '2 milioni e 300 posti', 'fra due milioni e tre milioni', 'nel 2026 mezza città', 'mille, duecento', '3-4 vie', '1/2', 'due, mezza città', 'un mezzo pubblico ogni mezza ora', 'per mezzo di un bando, nel mezzo della piazza', 'due chili e mezzo di sabbia', 'due milioni e mezzo di euro', 'per mezzo milione']),
+    ['100 200', '20 3', '0 2', '2 2000', '1000 500', '100 2000', '2000000 300', '2000000 3000000', '0.5 2026', '1000 200', '3 4', '1 2', '0.5 2', '0.5', '', '0.5 2', '2500000', '500000']);
   check('T-A4-15 and one in pieces is one: thousands apart, half an hour, a letter next to it', same(['300 000 euro', '300\u00a0000 euro', 'mezz’ora', 'il lotto A12', 'il civico 12bis']), ['300000', '300000', '0.5', 'a12', '12bis']);
   check('T-A4-15 the vowel that falls before an apostrophe', same(["vent'anni", 'trent’anni', 'centotrentʼanni', 'cent‘anni', "duecent'anni", "mill'anni", "ventiquattr'ore", "ott'ore", "diciott'anni", "l'anno, dell'opera, un'ora, quest'anno, sant'uomo, tutt'altro, dev'essere, nient'altro"]), ['20', '30', '130', '100', '200', '1000', '24', '8', '18', '']);
   check('T-A4-15 a long code is itself to the last figure', same(['1234567890123', '1234567890124', '12345678901234567890', '12345678901234567891']), ['1234567890123', '1234567890124', '12345678901234567890', '12345678901234567891']);
@@ -365,9 +369,48 @@ console.log('T-A4-16 — «all’unanimità» that the transcript does not say')
   check('T-A4-16 a person is told, with the word and its field', [flags({ sintesi: S }), flags({ titolo: 'Sì all’unanimità' }), flags({ nota: S }), flags({ sintesi: 'Il voto è unanime.' })], [[why('nella sintesi')], [why('nel titolo')], [why('nella nota')], ['«unanime» nella sintesi: la trascrizione non lo dice']]);
   check('T-A4-16 not when the open sitting says it, however it is written', ['[02:45] approvato all\'unanimità\n', '[02:45] ALL UNANIMITA\n', '[02:45] voto unanime\n'].map((t) => flags({ sintesi: S }, t)), [[], [], []]);
   const { facts } = read(fact());
-  const judged = (testo, spiegazione) => m.verdicts(sitting({ testo: sitting().testo + testo }), facts, { ok: true, value: { giudizi: [{ n: 1, esito: 'confermato', motivi: [], spiegazione }] } })[0];
+  const judged = (testo, spiegazione) => m.verdicts(sitting({ testo: sitting().testo + testo }), facts, { ok: true, value: { giudizi: [verdict({ spiegazione })] } })[0];
   check('T-A4-16 the same for the words of the second model', [judged('', S).da_rivedere, judged('[02:45] unanimità\n', S).da_rivedere, judged('', 'Torna.').da_rivedere], [[why('nella spiegazione del secondo modello')], [], []]);
   check('T-A4-16 where nothing can say so, an act left out, the words go', ['', '[02:45] unanimità\n'].map((t) => m.factsOf(sitting({ testo: sitting().testo + t }), { fatti: [], atti_esclusi: [{ oggetto: 'Un parere dato all’unanimità', evidenza: ['02:15'], motivo: 'altro' }] }).acts[0].oggetto_tolto), [true, false]);
+}
+
+console.log('T-A4-17 — what the second model may deny a fact for, and what the code makes of it');
+{
+  // marks at one minute and at five from the last of the fact, and one second past each
+  const long_ = sitting({ testo: `${sitting().testo}[03:15] a\n[03:16] b\n[07:15] c\n[07:16] d\n` });
+  const { facts } = read(fact({ evidenza: ['01:00', '02:15'] }));
+  const all = (...giudizi) => m.verdicts(long_, facts, { ok: true, value: { giudizi } })[0];
+  const out = (over) => { const f = all(verdict(over)); return [f.verifica.esito, f.verifica.motivi, f.da_rivedere]; };
+  const at = (x) => `per il secondo modello un particolare si sente a ${x}`;
+  const wrong = (x) => `minuto principale sbagliato per il secondo modello, ${x ? `quello giusto è ${x}` : 'che non dice quello giusto'}`;
+  const LATE = 'minuto sbagliato';
+  check('T-A4-17 only the minute is wrong: a doubt, whatever the model says, with the right minute for a person, also one that the fact has', [out({ esito: 'smentito', motivi: [LATE], minuto_giusto: '02:05' }), out({ esito: 'smentito', motivi: [LATE], minuto_giusto: '[02:15]' })[2], out({ esito: 'smentito', motivi: [LATE, LATE] })[0], out({ motivi: [LATE] })[0]], [['dubbio', [LATE], [wrong('02:05')]], [wrong('02:15')], 'dubbio', 'dubbio']);
+  check('T-A4-17 with another reason, or with none, denied stays denied', [[LATE, 'non detto'], ['non detto'], []].map((motivi) => out({ esito: 'smentito', motivi })[0]), Array(3).fill('smentito'));
+  check('T-A4-17 the right minute is one thing and the details are another, whatever else is wrong', out({ esito: 'smentito', motivi: ['non detto', LATE], minuto_giusto: '02:15', altri_minuti: ['02:05', '03:16'] }), ['smentito', ['non detto', LATE], [wrong('02:15'), at('03:16')]]);
+  check('T-A4-17 a wrong minute without the right one, or with one that is no answer: a person gets all there is', ['', '01:00', '09:09', 'Inventati', null].map((minuto_giusto) => out({ motivi: [LATE], minuto_giusto, altri_minuti: ['02:05', '02:15'] })[2]), Array(5).fill([wrong(), at('02:05')]));
+  check('T-A4-17 a true detail heard near the fact takes nothing from it and is only in the file; past a minute a person is told; past five it is a doubt', ['03:15', '03:16', '07:15', '07:16'].map((x) => out({ altri_minuti: [x] })), [['confermato', [], []], ['confermato', [], [at('03:16')]], ['confermato', [], [at('07:15')]], ['dubbio', ['particolare lontano'], [at('07:16')]]]);
+  check('T-A4-17 far is far whatever the model says, and never makes a denied fact better', [out({ altri_minuti: ['02:05', '07:16'] })[0], out({ esito: 'smentito', motivi: ['non detto'], altri_minuti: ['07:16'] })[0]], ['dubbio', 'smentito']);
+  check('T-A4-17 far is far also before the fact, and the right minute is not among the details', [m.verdicts(long_, [Object.assign({}, facts[0], { principale: '07:15', evidenza: ['07:15'] })], { ok: true, value: { giudizi: [verdict({ altri_minuti: ['02:05'] })] } })[0].verifica.esito, all(verdict({ motivi: [LATE], minuto_giusto: '02:05', altri_minuti: ['02:25'] })).verifica.altri_minuti], ['dubbio', ['02:25']]);
+  check('T-A4-17 a right minute that nothing calls wrong is a detail like the others', out({ minuto_giusto: '03:16' }), ['confermato', [], [at('03:16')]]);
+  check('T-A4-17 with a wrong minute, near the right one is near the fact; far from both is far', [['07:15', '07:16'], ['07:15', '02:25'], ['02:05', '07:16']].map(([minuto_giusto, x]) => out({ motivi: [LATE], minuto_giusto, altri_minuti: [x] })), [['dubbio', [LATE], [wrong('07:15')]], ['dubbio', [LATE], [wrong('07:15')]], ['dubbio', [LATE, 'particolare lontano'], [wrong('02:05'), at('07:16')]]]);
+  check('T-A4-17 what is not text among the minutes does not hide the others', out({ altri_minuti: [716, '07:16'] })[0], 'dubbio');
+  check('T-A4-17 not a minute that the fact has, nor one that is not in the text, nor words', [['01:00', '02:15'], ['09:09'], ['Inventati'], null].map((altri_minuti) => { const v = all(verdict({ altri_minuti })); return [v.verifica.esito, v.verifica.altri_minuti, v.da_rivedere]; }), Array(4).fill(['confermato', [], []]));
+  const more = m.verdicts(long_, [Object.assign({}, facts[0], { da_rivedere: ['prima'] })], { ok: true, value: { giudizi: [verdict({ altri_minuti: ['01:10', '02:05', '02:25', '02:35', '03:16'] })] } })[0];
+  check('T-A4-17 all the minutes are in the file, and what a person was already told stays', [more.verifica.altri_minuti, more.da_rivedere], [['01:10', '02:05', '02:25', '02:35', '03:16'], ['prima', at('03:16')]]);
+  const unlike = (q, seduta, frase) => out({ [q]: { seduta, frase } });
+  check('T-A4-17 begun is not taken up again, and done is not still to do: a doubt that the model did not have', [unlike('fase', 'ripreso', 'iniziato'), unlike('tempo', 'ancora da fare', 'già fatto'), unlike('tempo', 'in corso', 'già fatto').slice(0, 2)],
+    [['dubbio', ['fase diversa'], ['fase diversa: la seduta dice «ripreso», il fatto «iniziato»']], ['dubbio', ['tempo diverso'], ['tempo diverso: la seduta dice «ancora da fare», il fatto «già fatto»']], ['dubbio', ['tempo diverso']]]);
+  check('T-A4-17 words that say more than the sitting are a doubt, words that say nothing of it are not', [unlike('fase', 'non si dice', 'finito')[0], unlike('fase', 'finito', 'non si dice'), unlike('fase', 'finito', 'finito')], ['dubbio', ['confermato', [], []], ['confermato', [], []]]);
+  check('T-A4-17 it never makes a denied fact better, and a wrong minute with it stays a doubt', [out({ esito: 'smentito', motivi: ['non detto'], fase: { seduta: 'ripreso', frase: 'iniziato' } })[0], out({ esito: 'smentito', motivi: [LATE], fase: { seduta: 'ripreso', frase: 'iniziato' } }).slice(0, 2)], ['smentito', ['dubbio', [LATE, 'fase diversa']]]);
+  check('T-A4-17 no answer, or one out of form, is a doubt, and none of its words goes in the file', [undefined, null, {}, { seduta: 'già fatto' }, { seduta: 'lo dice Inventati', frase: 'già fatto' }, { seduta: 'già fatto', frase: 'lo dice Inventati' }].map((tempo) => { const f = all(verdict({ tempo })); return [f.verifica.esito, f.verifica.tempo, f.da_rivedere]; }), Array(6).fill(['dubbio', null, ['tempo diverso: nessuna risposta']]));
+  const v = all(verdict({ fase: { seduta: 'ripreso', frase: 'iniziato', altro: 'Inventati' }, motivi: [LATE], minuto_giusto: '02:15', altri_minuti: ['02:05'] })).verifica;
+  check('T-A4-17 the file has both answers and the minutes', [v.fase, v.tempo, v.minuto_giusto, v.altri_minuti], [{ seduta: 'ripreso', frase: 'iniziato' }, same('non si dice'), '02:15', ['02:05']]);
+  check('T-A4-17 without a judgement there is nothing to compare', [all().verifica.motivi, all().da_rivedere, all().verifica.fase, all().verifica.minuto_giusto, all().verifica.altri_minuti], [['nessun giudizio'], [], null, null, []]);
+  const r = m.checkRequest(sitting(), facts, []);
+  const form = r.response_format.json_schema.schema.properties.giudizi.items;
+  check('T-A4-17 the questions come before the judgement, once for the sitting and once for our words', [Object.keys(form.properties), form.properties.fase.properties.seduta.enum, form.properties.tempo.properties.frase.enum], [['n', 'fase', 'tempo', 'esito', 'motivi', 'minuto_giusto', 'altri_minuti', 'spiegazione'], ['iniziato', 'ripreso', 'finito', 'altro', 'non si dice'], ['già fatto', 'in corso', 'ancora da fare', 'non si dice']]);
+  check('T-A4-17 the model is told the same rules', [/per un atto votato basta l'esito del voto di quell'atto, non di un altro, e il titolo dell'atto può sentirsi in un altro minuto/, /Un particolare vero che si sente in un minuto diverso da quelli indicati non è un errore/, /Se di sbagliato c'è solo principale, «minuto sbagliato» e «dubbio»/, /iniziato, ripreso dopo un fermo o finito\? tempo: è già fatto, in corso o ancora da fare\?/].map((x) => x.test(r.messages[0].content)), Array(4).fill(true));
+  check('T-A4-17 a first reading made before this is judged again without being read again', [m.SCHEMA, start({ kept: { schema_version: 'pilot-sitting-facts-0.4', testo_sha256: require('crypto').createHash('sha256').update(sitting().testo).digest('hex'), fatti: facts, scartati: [], atti_esclusi: [], riscrittura: null } }).ask], ['pilot-sitting-facts-0.4', 'verifica']);
 }
 
 console.log('T-A4-12 — which sitting a run reads');
@@ -395,6 +438,29 @@ console.log('T-A4-12 — which sitting a run reads');
   check('T-A4-12 the attempt is a file, written before anything is opened or asked', [last.files, first.files.map((f) => [f.folder, f.name, f.body.recording_ref, f.body.tentativo, f.body.tentativi])], [[], [['letture', `lettura_tentativo__${KEY}_7.json`, REF, 2, 3]]]);
   const old = [at(`fatti__${KEY}.json`, '2026-12-01T10:00:00.000Z', '2026-12-03T10:00:00.000Z'), at(`lettura__${KEY}_5.json`, '2026-12-01T10:00:00.000Z'), ...tried(KEY, 3).map((n) => at(n, '2026-12-01T10:00:00.000Z'))];
   check('T-A4-14 what was written before the sitting was cut again is about another text', [next([REF], at(text, '2026-12-01T09:00:00.000Z', '2026-12-02T10:00:00.000Z'), ...old), next([REF], at(text, '2026-12-01T09:00:00.000Z', '2026-12-01T09:00:01.000Z'), ...old)], [[[REF, `id ${text}`, null, 1], []], [null, []]]);
+}
+
+console.log('T-A4-18 — a call refused with a 429 is no attempt');
+{
+  const QUOTA = { message: 'MARCA niente credito', type: 'insufficient_quota', param: null, code: 'credit_balance_exhausted' };
+  const whole = (statusCode, error) => ({ statusCode, headers: { x: 'MARCA' }, body: error === undefined ? 'MARCA <html>' : { error } });
+  const told = (r) => { const a = m.answerOf(r, 'fatti'); return [a.reason.replace('nessuna risposta: ', ''), a.wait, a.refused]; };
+  check('T-A4-18 the reason has the status and the names the service gives, and says if the credit is over', [QUOTA, { message: 'MARCA', type: 'tokens', code: 'rate_limit_exceeded' }, { type: null, code: 'insufficient_quota' }, {}, undefined].map((e) => told(whole(429, e))),
+    [['HTTP 429 insufficient_quota credit_balance_exhausted', 'credito', true], ['HTTP 429 tokens rate_limit_exceeded', 'limite', true], ['HTTP 429 insufficient_quota', 'credito', true], ['HTTP 429', 'limite', true], ['HTTP 429', 'limite', true]]);
+  check('T-A4-18 a name is a bare name, told once: words, a number or a list are not kept', told(whole(429, { type: 'MARCA in aula', code: 'a'.repeat(61) })).concat(told(whole(400, { type: 7, code: ['x'] })), told(whole(400, { type: 'x', code: 'x' }))), ['HTTP 429', 'limite', true, 'HTTP 400', null, true, 'HTTP 400 x', null, true]);
+  check('T-A4-18 only a 429 waits', [400, 401, 408, 500, 502].map((x) => told(whole(x, QUOTA)).slice(1)), [[null, true], [null, true], [null, false], [null, false], [null, false]]);
+  check('T-A4-18 a good answer is read inside its response', [m.answerOf({ statusCode: 200, headers: {}, body: good() }, 'fatti').ok, m.answerOf({ statusCode: 200, body: 'MARCA' }, 'fatti').reason], [true, 'nessuna risposta: vuota']);
+  const file = (name, more) => Object.assign({ id: name, name: `${name}.json`, created: '2026-12-02', modified: '2026-12-02' }, more);
+  const [A, B] = [REF, REF.replace(/1$/, '2')];
+  const [a, b] = [A, B].map((x) => x.replace(':', '__'));
+  const texts = [a, b].map((k) => file(`seduta__${k}`, { modified: '2026-12-01' }));
+  const next = (...files) => { const r = m.pick([A, B], texts.concat(files.map((x) => file(...[].concat(x))))); return r.next ? [r.next.ref === A ? 'A' : 'B', r.next.attempt] : r.error; };
+  const tried = (k, ...runs) => runs.map((n) => `lettura_tentativo__${k}_${n}`);
+  const waited = (k, ...runs) => runs.map((n) => `lettura_attesa__${k}_${n}`);
+  check('T-A4-18 the attempt of a run that waited does not count; that of any other run does', [next(...tried(a, 1, 2, 3), ...waited(a, 1, 2, 3), ...waited(b, 4, 5, 6)), next(...tried(a, 1, 2), ...waited(a, 2), ...waited(b, 3)), next(...tried(a, 1, 2, 3), ...waited(b, 1, 2, 3))], [['A', 1], ['A', 2], ['B', 1]]);
+  check('T-A4-18 who waited less goes first, and one that is always refused does not stop the others', [next(...waited(a, 1)), next(...waited(a, 1), ...waited(b, 2)), next(...waited(a, 1, 3), ...waited(b, 2))], [['B', 1], ['A', 1], ['B', 1]]);
+  check('T-A4-18 a file that is there twice is one attempt, or one wait', [next(...tried(a, 1, 1, 2, 2), ...waited(a, 2, 2), ...waited(b, 3)), next(...waited(a, 1, 1), ...waited(b, 2))], [['A', 2], ['A', 1]]);
+  check('T-A4-18 what waited for another text does not count', next([`lettura_attesa__${a}_1`, { created: '2026-11-30' }]), ['A', 1]);
 }
 
 console.log('');
