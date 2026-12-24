@@ -625,6 +625,59 @@ check('the download keeps the run_limit the reading passes', runLimit({ run_limi
   check('testo: one schedule, after the list\'s', trig.length === 1 && trig[0].parameters.rule.interval[0].expression === '20 7-21/2 * * *');
 }
 
+// T-A4-09: staging_A_lettura, the candidate facts (WORKSTREAM_A, section 5, «La lettura, primo
+// passo»). What is asked and what is kept is in sitting-facts.js and its test; here, the wiring.
+{
+  const L = load('staging_A_lettura');
+  const node = (name) => L.nodes.find((n) => n.name === name);
+  const out = (name, o) => (((L.connections[name] || {}).main || [])[o || 0] || []).map((x) => x.node);
+  const val = (nm, field) => (node(nm).parameters.assignments.assignments.find((a) => a.name === field) || {}).value;
+  const st = L.settings;
+  check('T-A4-09 lettura: the export is off, and n8n keeps no data of its runs, and its error reaches staging_A_avviso', L.active === false && st.saveDataSuccessExecution === 'none' && st.saveDataErrorExecution === 'none' &&
+    st.saveManualExecutions === false && st.saveExecutionProgress === false && st.executionTimeout === 300 && st.errorWorkflow === load('staging_A_avviso').id);
+  const y = (nm) => node(nm).position[1];
+  const into = (name) => Object.entries(L.connections).filter(([, v]) => (v.main || []).some((br) => (br || []).some((x) => x.node === name))).map(([k]) => k);
+  // an expression of the export, run on invented data: `data` gives what $('node') has
+  const run = (v, json, data) => new Function('$', '$json', `return (${String(v).replace(/^=\{\{/, '').replace(/\}\}$/, '')});`)((nm) => ({ first: () => ({ json: data[nm] }), item: { json: data[nm] }, all: () => data[nm].map((x) => ({ json: x })) }), json);
+  const cond = (nm, json, data) => !!run(node(nm).parameters.conditions.conditions[0].leftValue, json, data);
+  const raw = (nm, json, data) => JSON.parse(run(node(nm).parameters.jsonOutput, json, data));
+  const codes = L.nodes.filter((n) => n.type === 'n8n-nodes-base.code');
+  check('T-A4-09 lettura: its four Code nodes are sitting-facts.js', codes.length === 4 && codes.every((n) => n.parameters.mode === 'runOnceForEachItem' && n.parameters.jsCode === fs.readFileSync(path.join(CODE, 'sitting-facts.js'), 'utf8')));
+  const http = L.nodes.filter((n) => n.type === 'n8n-nodes-base.httpRequest');
+  check('T-A4-09 lettura: it asks OpenAI alone, twice, never again on its own; both calls fit in a run', http.map((n) => n.name).sort().join() === 'Prima AI: legge,Seconda AI: rilegge' &&
+    http.every((n) => n.parameters.url === 'https://api.openai.com/v1/chat/completions' && !n.retryOnFail && n.onError === 'continueRegularOutput' && n.parameters.options.timeout <= 110000 && run(n.parameters.jsonBody, { body: { a: 1 } }) === '{"a":1}'));
+  const drives = L.nodes.filter((n) => n.type === 'n8n-nodes-base.googleDrive');
+  check('T-A4-09 lettura: it reads originali/ and letture/, never temporanei/, writes letture/ and costi/, and deletes and changes nothing', !/temporanei/.test(JSON.stringify(L.nodes.filter((n) => n.type !== 'n8n-nodes-base.code'))) &&
+    drives.map((n) => `${n.name}:${n.parameters.operation || n.parameters.searchMethod || 'upload'}`).sort().join() === 'Cerca file:query,Salva file giudizi:upload,Salva file lettura:upload,Salva file tentativo:upload,Scarica lettura:download,Scarica seduta:download');
+  const only = (o, until) => cond('Sedute da leggere?', { only: o, prova_fino: until });
+  check('T-A4-09 lettura: nothing asked for, or a trial whose time is over: it stops at once', [only([], ''), only(['r'], '2026-01-01T00:00:00Z'), only(['r'], ''), only(['r'], '2999-01-01T00:00:00Z')].join() === 'false,false,true,true' &&
+    out('Sedute da leggere?', 1).length === 0 && !cond("C'è una seduta?", { next: null }) && cond("C'è una seduta?", { next: {} }));
+  const pick = raw('Prepara scelta', {}, { Inizio: { only: ['r'] }, 'Cerca file': [{ id: '1', name: 'a', x: 1, createdTime: 'c', modifiedTime: 'm' }, { id: '2', name: 'b' }] });
+  check('T-A4-09 lettura: sitting-facts.js chooses among all the files of the two folders', JSON.stringify(pick) === JSON.stringify({ stage: 'pick', only: ['r'], files: [{ id: '1', name: 'a', created: 'c', modified: 'm' }, { id: '2', name: 'b' }] }) && ['id', 'name', 'createdTime', 'modifiedTime'].every((x) => node('Cerca file').parameters.options.fields.includes(x)) && node('Prepara scelta').executeOnce === true &&
+    node('Cerca file').parameters.returnAll === true && ["originali + \"' in parents and name contains 'seduta__'", "letture + \"' in parents and (name contains 'fatti__' or name contains 'lettura_')"].every((x) => node('Cerca file').parameters.queryString.includes(x)));
+  check('T-A4-09 lettura: the attempt is saved before the sitting is opened, so that no failure stops the sittings behind it and no run is paid for without end; with none left the run ends in error', out("C'è una seduta?", 0).join() === 'Un file tentativo' && into('Scarica seduta').join() === 'Salva file tentativo' && out("C'è una seduta?", 1).join() === 'Errore?' &&
+    run(node('Scarica seduta').parameters.fileId.value, {}, { Scelta: { next: { sitting_id: 's1' } } }) === 's1');
+  // the words of an error go in an alert: those on a broken file are ours, whatever n8n says of it
+  check('T-A4-09 lettura: a file that cannot be read is told by sitting-facts.js, never by n8n', ['Leggi seduta', 'Leggi lettura'].every((x) => node(x).onError === 'continueRegularOutput') && L.nodes.filter((n) => n.type === 'n8n-nodes-base.extractFromFile').length === 2 &&
+    JSON.stringify(raw('Prepara lettura', { error: 'MARCA' }, { 'Leggi seduta': { error: 'MARCA' }, Scelta: { next: { ref: 'r', reading_id: 'f1', attempt: 1 } } })) === '{"stage":"read","ref":"r","attempt":1}');
+  const start = (id) => raw('Prepara lettura', { data: 'KEPT' }, { 'Leggi seduta': { data: 'SITTING' }, Scelta: { next: { ref: 'r', reading_id: id, attempt: 2 } } });
+  check('T-A4-09 lettura: a first reading that is there is taken from its file, not asked again', JSON.stringify([start('f1'), start(null)]) === JSON.stringify(['KEPT', null].map((kept) => ({ stage: 'read', ref: 'r', sitting: 'SITTING', attempt: 2, kept }))) &&
+    cond('Lettura già fatta?', {}, { Scelta: { next: { reading_id: 'f1' } } }) && !cond('Lettura già fatta?', {}, { Scelta: { next: { reading_id: null } } }) && out('Lettura già fatta?', 0).join() === 'Scarica lettura' && out('Lettura già fatta?', 1).join() === 'Prepara lettura' &&
+    cond('Da leggere?', { ask: 'lettura' }) && !cond('Da leggere?', { ask: 'verifica' }) && out('Da leggere?', 0).join() === 'Prima AI: legge' && out('Da leggere?', 1).join() === 'Seconda AI: rilegge');
+  const facts = raw('Prepara fatti', { answer: 1 }, { Domanda: { a: 1, stage: 'read' } });
+  const judged = (ask) => raw('Prepara giudizi', { v: 1 }, { Domanda: { ask, from: 'Domanda' }, Fatti: { from: 'Fatti' } });
+  check('T-A4-09 lettura: the answer of a model goes to sitting-facts.js whole, with what came before it', JSON.stringify(facts) === JSON.stringify({ a: 1, stage: 'facts', answer: { answer: 1 } }) &&
+    [judged('lettura'), judged('verifica')].every((x, i) => x.from === ['Fatti', 'Domanda'][i] && x.stage === 'verdict' && x.answer.v === 1) && val('Senza giudizi', 'stage') === 'verdict' && node('Senza giudizi').parameters.includeOtherFields === true);
+  check('T-A4-09 lettura: the first costs are saved before the second model is asked, and it is asked only when there is something to check', out('Fatti').join() === 'Un file lettura,Da controllare?' && y('Un file lettura') < y('Da controllare?') &&
+    cond('Da controllare?', { body: {} }) && !cond('Da controllare?', { body: null }) && out('Da controllare?', 0).join() === 'Seconda AI: rilegge' && out('Da controllare?', 1).join() === 'Senza giudizi' && into('Giudizi').sort().join() === 'Prepara giudizi,Senza giudizi');
+  check('T-A4-09 lettura: a failure ends the run in error, so that the alert goes, after its files are saved', out('Giudizi').join() === 'Un file giudizi,Errore?' && y('Un file giudizi') < y('Errore?') && cond('Errore?', { error: 'x' }) && !cond('Errore?', { error: null }) &&
+    out('Errore?', 0).join() === 'Ferma con errore' && out('Errore?', 1).length === 0 && node('Ferma con errore').type === 'n8n-nodes-base.stopAndError' && node('Ferma con errore').parameters.errorMessage === '={{ $json.error }}');
+  check('T-A4-09 lettura: every file goes in its own folder', ['tentativo', 'lettura', 'giudizi'].every((w) => out(`Un file ${w}`).join() === `Testo file ${w}` && out(`Testo file ${w}`).join() === `File ${w}` && out(`File ${w}`).join() === `Salva file ${w}` &&
+    ['name:n', 'folder:FC', 'text:{\n "a": 1\n}\n'].every((x) => { const [k, v] = [x.slice(0, x.indexOf(':')), x.slice(x.indexOf(':') + 1)]; return run(val(`Testo file ${w}`, k), { files: { name: 'n', folder: 'costi', body: { a: 1 } } }, { Inizio: { folders: { costi: 'FC', letture: 'FL' } } }) === v; }) &&
+    run(node(`Salva file ${w}`).parameters.folderId.value, {}, { [`Testo file ${w}`]: { folder: 'FC' } }) === 'FC'));
+  check('T-A4-09 lettura: it moves no row, and the export has no trial in it', !L.nodes.some((n) => n.type === 'n8n-nodes-base.dataTable') && val('Inizio', 'only') === '={{ [] }}' && val('Inizio', 'prova_fino') === '');
+}
+
 // The canonical write of channel C (code-nodes/canonical-write.js; workflows/README.md, «The
 // canonical write»): the write and the update are one flow under two webhooks, a call reserves
 // before any canonical write, and every call that reserved writes its outcome and answers with it.
