@@ -46,18 +46,21 @@ const DAY_MS = 86400000;
  *  like. */
 const PERIOD = { max_dates: 3, min_days_apart: 28, min_hours: 6 };
 /** The words of an event that comes back, and of a date by which one signs up or buys, not of a closing. A
- *  word too many costs a look at the queue; one too few makes of two dates one period. The days on which
- *  an exhibition is closed come back too, and say nothing. */
+ *  word too many costs a look at the queue; one too few makes of two dates one period. The day on which an
+ *  exhibition is closed comes back too, and says nothing: CLOSED is taken out first. */
 const DAY_NAME = '(?:luned|marted|mercoled|gioved|venerd|sabat|domenic)';
 const COUNT = '(?:[2-9]|due|tre|quattro|cinque|sei|sette|otto|nove|dieci|undici|dodici)';
-const COMES_BACK = new RegExp(`(?<!\\bchius[^.,;!?\\n]{0,16})(?:${[`\\b(?:ogni|tutt[ei]\\s+(?:le|i))\\s+(?:\\d|${COUNT}\\b|i{1,3}\\b|iv\\b|prim|second|terz|quart|ultim|mese|week[\\s-]?end|${DAY_NAME})`,
+const CLOSED = new RegExp(`(?<!\\bal\\s+)\\bchius(?:o|ura)\\s+(?:il|ogni|tutt[ei]\\s+(?:le|i))\\s+${DAY_NAME}`, 'gi');
+const COMES_BACK = new RegExp([`\\b(?:ogni|tutt[ei]\\s+(?:le|i))\\s+(?:\\d|${COUNT}\\b|i{1,3}\\b|iv\\b|prim|second|terz|quart|ultim|mese|week[\\s-]?end|${DAY_NAME})`,
   `\\b(?:(?:prim|second|terz|quart|ultim)[oaie]|i{2,3}|iv|[1-4]\\s?[ªº°])\\s+${DAY_NAME}`, '\\b(?:al|del)\\s+mese\\b', '\\b(?:mensil|settiman|cadenza\\b|replic(?:a|he)\\b|altern[aei]\\b|mercatin)',
   `\\bappuntamenti\\b|\\b(?:${COUNT}|doppio|(?:prim|second|terz|quart|ultim)o)\\s+appuntamento\\b`,
   '\\b(?:le|seguenti|prossime|nuove|altre)\\s+date\\b', `\\bedizioni\\s+di\\s+(?:gennaio|febbraio|marzo|aprile|maggio|giugno|luglio|agosto|settembre|ottobre|novembre|dicembre)`,
-  `\\b${COUNT}\\s+(?:date\\b|incontr|giornat|serat|spettacol|edizion|${DAY_NAME})`].join('|')})`, 'i');
+  `\\b${COUNT}\\s+(?:date\\b|incontr|giornat|serat|spettacol|edizion|${DAY_NAME})`].join('|'), 'i');
 const EXTENDED = /prorog|prolung|estes|posticip|nuova\s+(?:data\s+di\s+)?chiusura/i;
 const SIGN_UP = /(?:iscri|prevend|prenot|bigliett|scont|promozion|offert|candidat|domand|adesion)[^.!?\n]{0,40}$/i;
 const MONTHS = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'];
+const DAY_WORDS = ['(?:primo|uno)', 'due', 'tre', 'quattro', 'cinque', 'sei', 'sette', 'otto', 'nove', 'dieci', 'undici', 'dodici', 'tredici', 'quattordici', 'quindici', 'sedici', 'diciassette', 'diciotto', 'diciannove',
+  'venti', 'ventuno', 'ventidue', 'ventitr[eé]', 'ventiquattro', 'venticinque', 'ventisei', 'ventisette', 'ventotto', 'ventinove', 'trenta', 'trentuno'];
 /** `gazetteer.json → reject_reasons`, `no_description`. */
 const MIN_DESCRIPTION = 40;
 /** `gazetteer.json → reject_reasons`: the codes that stop a publication and the ones that only flag
@@ -267,10 +270,13 @@ function closingDays(source) {
   }));
 }
 
-/** Whether the text writes this day, with its month. */
+/** Whether the text writes this day, with its month: «15 novembre», «15 e 29 novembre», «15/11»,
+ *  «15-11-2026», «2026-11-15», «quindici novembre». */
 function writes(all, day) {
   const [, m, d] = day.split('-').map(Number);
-  return new RegExp(`(?<!\\d)0?${d}[°º]?(?:\\s+(?:${MONTHS[m - 1]}|${MONTHS[m - 1].slice(0, 3)}\\b)|[/.]0?${m}(?!\\d))`, 'i').test(all);
+  const other = `\\s*(?:[,/–-]|\\bed?\\b)\\s*(?:${DAY_NAME}\\p{L}*\\s+)?(?:\\d{1,2}[°º]?|(?:${DAY_WORDS.join('|')})(?!\\p{L}))`;
+  const name = `(?:${other}){0,6}\\s+(?:${MONTHS[m - 1]}|${MONTHS[m - 1].slice(0, 3)}(?!\\p{L}))`;
+  return new RegExp(`(?<![\\d\\p{L}])(?:(?:0?${d}[°º]?|${DAY_WORDS[d - 1]})${name}|0?${d}(?:[/.]0?${m}(?!\\d)|-0?${m}-(?:20)?\\d\\d(?!\\d))|20\\d\\d-0?${m}-0?${d}(?!\\d))`, 'iu').test(all);
 }
 
 /** What the dates of the source are: `repeats`, as Phase 3.4 reads them; a `period`, when the
@@ -286,7 +292,7 @@ function datesOf(source, ownEnd = null) {
   const all = written(source);
   const said = [...closingDays(source)];
   const closes = said.length > 0 && said.every((d) => day(last).endsWith(d));
-  const comesBack = COMES_BACK.test(all) || (dates.length === 3 && writes(all, day(dates[1])) && !EXTENDED.test(all));
+  const comesBack = COMES_BACK.test(all.replace(CLOSED, ' ')) || (dates.length === 3 && writes(all, day(dates[1])) && !EXTENDED.test(all));
   if (closes && last.end_at_utc && long.some(Boolean) && !comesBack && !source.is_cancelled_source_flag) return { reading: 'period', start_at_utc: dates[0].start_at_utc, end_at_utc: last.end_at_utc };
   return { reading: closes || long.every(Boolean) ? 'unclear' : 'repeats' };
 }
