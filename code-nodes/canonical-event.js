@@ -158,10 +158,13 @@ function sourceObject(raw, run) {
   return source;
 }
 
-/** What the common geography node (geo-resolve.js) reads: the place under Apify's own names. */
+/** What the common geography node (geo-resolve.js) reads: the place under Apify's own names. The square
+ *  brackets of a request are ours (prompts/EVENT_MARKS.md): those of the source become round. */
 function geoInput(raw) {
   const e = object(raw);
-  return { name: text(e.name), description: text(e.description), location: object(e.location), address: text(e.address), isOnline: e.isOnline === true };
+  const round = (v) => (typeof v === 'string' ? v.replace(/[[［]/g, '(').replace(/[\]］]/g, ')') : v);
+  const place = Object.fromEntries(Object.entries(object(e.location)).map(([k, v]) => [k, round(v)]));
+  return { name: round(text(e.name)), description: round(text(e.description)), location: place, address: round(text(e.address)), isOnline: e.isOnline === true };
 }
 
 /** The run the events come from. How they were found is never assumed. */
@@ -325,8 +328,15 @@ function effectiveEnd(source, end, occurrences) {
   return ends.length === 0 ? end || source.start_at_utc : ends.reduce((a, b) => (a > b ? a : b));
 }
 
+/** The flags on the dates that the file already has. A source that now lists or writes less than before does
+ *  not settle them: a person does, with an answer (`pilot.review`) or by taking the flag off the file. */
+const TO_CONFIRM = 'period_to_confirm', UNCLEAR = 'period_or_repeats_unclear';
+const flagged = (old, flag) => [object(old.quality).review_flags].flat().includes(flag);
+const inDoubt = (old) => [TO_CONFIRM, UNCLEAR].some((flag) => flagged(old, flag) && ![object(object(old.pilot).review).answered].flat().includes(flag));
+
 /** When an event is on: a period has a start and an end, as a single event has, and no repeats. A date
- *  still listed that only the file knows to be cancelled (T38) makes it uncertain, as one the source says. */
+ *  still listed that only the file knows to be cancelled (T38) makes it uncertain, as one the source says,
+ *  and so do repeats where the file has a doubt on the dates. */
 function calendar(item, old, now) {
   const end = object(item.event).end_at_utc || null;
   const dates = datesOf(item, end);
@@ -334,7 +344,8 @@ function calendar(item, old, now) {
   const listed = [item, ...(object(item.extra).child_events || [])].map((d) => d.start_at_utc);
   const off = (occurrences || []).some((o) => o.status === 'cancelled' && listed.includes(o.start_at_utc));
   if (dates.reading === 'period' && !off) return { reading: dates.reading, start: dates.start_at_utc, end: dates.end_at_utc, occurrences: null };
-  return { reading: dates.reading === 'period' ? 'unclear' : dates.reading, start: item.start_at_utc, end, occurrences };
+  const reading = dates.reading === 'period' || (occurrences && inDoubt(old)) ? 'unclear' : dates.reading;
+  return { reading, start: item.start_at_utc, end, occurrences };
 }
 
 /** The file the event already has, `{}` when there is none. Anything else is not «no file»: taken as
@@ -456,6 +467,16 @@ function markedFile(item, now, old, id, occurrences, action) {
   return { name: fileName(id.key), doc };
 }
 
+/** A verification counts for what it was asked about (event-review.js, `verifiedRecord`): the title, the
+ *  dates, the place and the page of this file. A person's zone needs no model to confirm it. */
+function sameRecord(of, file) {
+  const o = object(of);
+  const dates = Array.isArray(o.dates) ? o.dates : [];
+  return ['title', 'venue', 'address'].every((k) => (o[k] || null) === (file[k] || null))
+    && (file.human || (o.publication_zone_id || null) === (file.publication_zone_id || null))
+    && (file.day === null || dates.includes(file.day)) && (o.end || null) === file.lastDay;
+}
+
 /** CONTRATTI.md section 7: what the source gives is the event's own again, and the fusion has no older
  *  value to put back over it, nor a review of its own to withdraw. A field that only a copy gave stays,
  *  with where it comes from, for the next fusion to judge; some of a place only if it is the `same`, and
@@ -512,15 +533,20 @@ function canonicalEvent(given, runValue, now, previous) {
     geo_conflict: CONTRADICTS.includes(computedReject) || Boolean(computed.publication_zone_id && computed.publication_zone_id !== before.geography.publication_zone_id),
   }) : computed;
   const editorial = object(item.editorial);
-  const verification = object(item.verification);
   const article = object(item.article);
   const title = text(article.title);
   const placed = Boolean(geography.publication_zone_id || geography.municipality_code);
   const isRome = typeof geography.is_rome === 'boolean' ? geography.is_rome : geoReject === 'outside_rome' ? false : placed || null;
+  const next = reading === 'repeats' && live(occurrences).find((o) => Date.parse(o.start_at_utc) >= Date.parse(now));
+  const answer = object(item.verification);
+  const stale = (answer.checks || answer.passed === true) && !sameRecord(answer.of, { title, venue: item.location.name, address: item.location.address, publication_zone_id: geography.publication_zone_id, human,
+    day: next ? next.start_at_utc : reading === 'unclear' ? null : startsAt, lastDay: reading === 'period' ? end : null });
+  const verification = stale ? Object.assign({}, answer, { passed: false, flags: ['second_verification_of_another_record', ...(answer.flags || [])] }) : answer;
   const toApprove = strategy !== MANUAL;
   // While DEC-057 is open a period waits in the queue (DEC-049, point 5): the flag tells a person why, and the
-  // code it brings stops it in the fusion and on the site. When the owner confirms, this list is empty.
-  const toConfirm = reading === 'period' ? ['period_to_confirm'] : [];
+  // code it brings stops it in the fusion and on the site. Once in the file the flag stays, whatever the source
+  // says next, until the owner confirms and this list is emptied.
+  const toConfirm = reading === 'period' || flagged(old, TO_CONFIRM) ? [TO_CONFIRM] : [];
   const reject = rejectReason({ item, geography, geoReject, editorial, verification, title, toApprove: toApprove || toConfirm.length > 0 });
   const start = rome(startsAt);
   // The place a person saw when setting the zone stays with it, while the source says no other one, nor that it is online.
@@ -533,11 +559,10 @@ function canonicalEvent(given, runValue, now, previous) {
     event_mode: eventMode(item), venue: at.venue, address: at.address, latitude: at.latitude, longitude: at.longitude,
     cost_type: 'unknown', price_text: item.cost_raw, booking_url: item.booking_url_raw, organizer_name: item.organizer.name,
   }, before.pilot, read, same);
-  const next = reading === 'repeats' && live(occurrences).find((o) => Date.parse(o.start_at_utc) >= Date.parse(now));
   const warnings = [...(item.cost_raw ? [] : ['unknown_cost']),
     ...(Date.parse(startsAt) > Date.parse(now) + FAR_FUTURE_DAYS * DAY_MS ? ['implausible_far_future_date'] : [])];
-  const flags = [...new Set([...(verification.passed === true ? [] : ['second_verification_missing']),
-    ...(Array.isArray(verification.flags) ? verification.flags : []), ...(title ? [] : ['title_missing']), ...(reading === 'unclear' ? ['period_or_repeats_unclear'] : []), ...toConfirm, ...(toApprove ? ['owner_url_required'] : []),
+  const flags = [...new Set([...(verification.checks ? [] : ['second_verification_missing']),
+    ...(Array.isArray(verification.flags) ? verification.flags : []), ...(title ? [] : ['title_missing']), ...(reading === 'unclear' ? [UNCLEAR] : []), ...toConfirm, ...(toApprove ? ['owner_url_required'] : []),
     ...(REVERSIBLE.includes(object(old.lifecycle).status) ? ['reactivated'] : []),
     ...(item.is_cancelled_source_flag ? ['occurrence_cancelled'] : []), ...(geography.geo_conflict === true ? ['geo_conflict'] : [])])];
   const missing = [['article.title', title], ['article.excerpt', article.excerpt], ['article.content_html', article.content_html],

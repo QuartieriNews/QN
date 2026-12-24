@@ -15,6 +15,7 @@ const c = require(path.join(nodes, 'canonical-event.js'));
 const { dedupeSourceEvents } = require(path.join(nodes, 'dedupe-source-events.js'));
 const { computeEventEnd } = require(path.join(nodes, 'parse-duration.js'));
 const { computeSourceHash } = require(path.join(nodes, 'compute-source-hash.js'));
+const { verifiedRecord } = require(path.join(nodes, 'event-review.js'));
 const { mergeDuplicateEvents } = require(path.join(nodes, 'merge-duplicate-events.js'));
 
 let checks = 0; let failures = 0;
@@ -55,7 +56,10 @@ function prepared(events, run = RUN) {
   });
   return { items, report };
 }
-const canonical = (over, extra, run = RUN, previous) => c.canonicalEvent(Object.assign(prepared([raw(over)], run).items[0], READY, extra), run, NOW, previous);
+/** A pass counts for the record it was asked about: here it is asked about this one. */
+const asked = (item, now = NOW) => (item.verification && item.verification.passed === true && !item.verification.of
+  ? Object.assign(item, { verification: Object.assign({ checks: {}, of: verifiedRecord(Object.assign({}, item, { review: { title: (item.article || {}).title } }), now) }, item.verification) }) : item);
+const canonical = (over, extra, run = RUN, previous) => c.canonicalEvent(asked(Object.assign(prepared([raw(over)], run).items[0], READY, { previous }, extra)), run, NOW, previous);
 const doc = (...a) => canonical(...a).doc;
 /** What the site does with each file: the real gate, on the files as they are saved. */
 const GATE = 'import json,sys; sys.path.insert(0,"tools/site"); import project_events as p; b=p.blocking_codes(); print(json.dumps([p.publishable(d,b) for d in json.load(sys.stdin)]))';
@@ -79,6 +83,8 @@ console.log('Phase 1.3 — the source object');
   const { sources, report } = c.sourceEvents([raw(), raw({ id: '2', utcStartDate: '2026-02-30T18:00:00Z' }), { error: 'no_results', input: 'https://www.facebook.com/paginainventata/events' }], RUN);
   check('Phase 1.4: an impossible start is counted, not moved to another day', [sources.length, report.start_unparseable], [1, ['2']]);
   check('a page Apify could not read is counted apart from the events', report.page_errors, [{ input: 'https://www.facebook.com/paginainventata/events', error: 'no_results' }]);
+  const place = c.sourceEvents([raw({ name: '[SOLD OUT] Il mercato', description: '［Annullato］', address: '[Roma]', location: { id: '7', name: 'Sala [B]', latitude: 41.9 } })], RUN).sources[0].geo_input;
+  check('the square brackets of the source become round: the others are our marks', place, { name: '(SOLD OUT) Il mercato', description: '(Annullato)', location: { id: '7', name: 'Sala (B)', latitude: 41.9 }, address: '(Roma)', isOnline: false });
   check('the place goes to the common geography node under Apify names', [sources[0].geo_input.location.streetAddress, sources[0].geo_input.isOnline], ['Via Inventata 10', false]);
   const none = c.sourceEvents([raw({ name: null }), raw({ id: '3', url: ' ' })], RUN);
   check('Phase 5.1: without a name or an address it is counted and is no event', [none.sources.length, none.report.name_or_url_missing], [0, ['1000000000000001', '3']]);
@@ -370,7 +376,46 @@ console.log('Phase 3.4 — an exhibition that Facebook gives as its first and it
   check('T38: nor is it certain when only the file still knows that a day is cancelled', [kinds(known), known.quality.review_flags, known.series && known.series.next_occurrence, published(known)], [['06-12 scheduled', '09-20 cancelled', '01-31 scheduled'], ['period_or_repeats_unclear'], null, [false]]);
   check('and at the reading after that one', [kinds(next({}, known)), next({}, known).quality.review_flags], [['06-12 scheduled', '09-20 cancelled', '01-31 scheduled'], ['period_or_repeats_unclear']]);
   check('it is again when the source says the day is on, or lists it no more', [{ utcStartDate: longer[1].utcStartDate }, { childEvents: [longer[0], longer[2]] }].map((o) => [next(o).occurrences, next(o).event.start_at_utc, next(o).event.end_at_utc]), Array(2).fill([null, longer[0].utcStartDate, longer[2].utcEndDate]));
+  // DEC-057: the source says less than when the file was written. One date left (A); no closing day in the text and a short opening (B).
+  const less = (from, over, then) => doc(from, over, LATER, then);
+  const alone = of(two.slice(1), 'Una sala.'), vague = of([day('2026-09-14', '16:00', '20:00'), two[1]], 'Cento opere.');
+  const stay = (then) => [alone, vague].map((from) => { const x = less(from, {}, then); return [x.quality.review_flags, x.quality.requires_review, x.series.next_occurrence, published(x, less(from, {}, saved(x)))]; });
+  const UNCLEAR = 'period_or_repeats_unclear';
+  check('a period in the queue stays there when the source lists or writes less, at every reading', stay(d), Array(2).fill([[UNCLEAR, 'period_to_confirm'], true, null, [false, false]]));
+  check('and so does one that was not certain', stay(silent), Array(2).fill([[UNCLEAR], true, null, [false, false]]));
+  check('the same dates without a file before are repeats, and go out', [alone, vague].map((from) => [doc(from).quality.review_flags, published(doc(from))]), Array(2).fill([[], [true]]));
+  const answered = (then, flags) => Object.assign(saved(then), { pilot: Object.assign(saved(then).pilot, { review: { answered: flags } }) });
+  const taken = saved(silent); taken.quality.review_flags = [];
+  check('what a person settled on the dates stays settled: by an answer, or by taking the flag off the file', [answered(silent, [UNCLEAR]), taken].map((then) => [less(alone, {}, then).quality.review_flags, published(less(alone, {}, then))]), Array(2).fill([[], [true]]));
+  check('an answer on something else does not settle them, nor any answer DEC-057', [answered(silent, ['geo_conflict']), answered(d, ['period_to_confirm', UNCLEAR])].map((then) => [less(alone, {}, then).quality.review_flags, published(less(alone, {}, then))]), [[[UNCLEAR], [false]], [['period_to_confirm'], [false]]]);
+  const zoned = less(alone, {}, human(silent));
+  check('and the zone a person set stays with the doubt', [zoned.geography.publication_zone_id, zoned.geography.geo_verification_status, zoned.quality.review_flags], ['ostia', 'human_verified', [UNCLEAR, 'geo_conflict']]);
+  check('a period the source makes certain again is only one to confirm', less(shown, {}, less(alone, {}, d)).quality.review_flags, ['period_to_confirm']);
   check('a file written as a series keeps its identity when it becomes a period', [after.content_id === before.content_id, before.series !== null, after.series, after.occurrences, after.pilot.first_written_at], [true, true, null, null, before.pilot.first_written_at]);
+}
+
+console.log('DEC-015 — a verification counts for the record it was asked about');
+{
+  const base = (over = {}, extra = {}) => asked(Object.assign(prepared([raw(over)]).items[0], READY, extra));
+  const { verification } = base();
+  const later = (over, extra = {}, previous) => { const d = c.canonicalEvent(Object.assign(prepared([raw(over)]).items[0], READY, { verification }, extra), RUN, NOW, previous).doc; return [d.quality.reject_reason, d.quality.review_flags, d.pilot.verifica.passed, ...published(d)]; };
+  const no = ['editorial_uncertain', ['second_verification_of_another_record'], false, false];
+  const place = raw().location;
+  check('the same record: it stands', later({}), [null, [], true, true]);
+  for (const [what, over, extra] of [['day', { utcStartDate: '2026-10-02T18:00:00.000Z' }], ['venue', { location: Object.assign({}, place, { name: 'Un altro posto' }) }], ['address', { location: Object.assign({}, place, { streetAddress: 'Via Altra 2' }) }],
+    ['title', {}, { article: { title: 'Un altro titolo per il mercato' } }], ['page', {}, { geography: Object.assign({}, GEO, { publication_zone_id: 'ostia' }) }]]) check(`another ${what}: it is asked again`, later(over, extra), no);
+  check('a pass that does not say what it was asked about is none', [later({}, { verification: { passed: true, checks: {}, flags: [] } }), later({}, { verification: { passed: true } }).slice(2)], [no, [false, false]]);
+  const person = doc(); person.geography = Object.assign({}, person.geography, { publication_zone_id: 'prati', geo_verification_status: 'human_verified' });
+  check('the page a person chose needs no model', later({}, { geography: Object.assign({}, GEO, { publication_zone_id: null }), geo: { reject_reason: 'zone_unknown' } }, person), [null, [], true, true]);
+  const seen = asked(Object.assign(prepared([raw(series('2026-09-25'))]).items[0], READY)).verification;
+  check('a series: its next date has to be one of the dates that were shown', [later(series('2026-10-02'), { verification: seen })[0], later(series('2026-09-25', { childEvents: ['2026-09-18', '2026-09-25', '2026-10-02'].map(child) }), { verification: seen })[1]], [null, no[1]]);
+  const show = (last) => ({ name: 'I colori del fiume', description: `${LONG} Fino al ${Number(last.slice(8))} marzo 2027.`, duration: '9 hr', hasChildEvents: true, utcStartDate: '2026-09-14T08:00:00.000Z',
+    childEvents: ['2026-09-14', last].map((d) => ({ id: `9${d.replace(/-/g, '')}`, utcStartDate: `${d}T08:00:00.000Z`, utcEndDate: `${d}T17:00:00.000Z` })) });
+  const until = asked(Object.assign(prepared([raw(show('2027-03-08'))]).items[0], READY)).verification;
+  check('a period: its last day too', [later(show('2027-03-08'), { verification: until })[1], later(show('2027-03-09'), { verification: until })[1]], [['period_to_confirm'], [...no[1], 'period_to_confirm']]);
+  const off = asked(Object.assign(prepared([raw(series('2026-09-25', { isCanceled: true }))]).items[0], READY)).verification;
+  check('and a date its source cancels is not shown', off.of.dates, ['2026-10-02T18:00:00.000Z', '2026-10-09T18:00:00.000Z']);
+  check('an answer that says no is not a missing one', later({}, { verification: Object.assign({}, verification, { passed: false, reject_reason: 'editorial_uncertain', flags: ['second_verification_date'] }) })[1], ['second_verification_date']);
 }
 
 console.log('T38, Phase 2.1 — the rows of one series in one reading: no date, id or cancellation of theirs is lost');
