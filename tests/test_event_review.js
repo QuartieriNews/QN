@@ -169,13 +169,48 @@ console.log('No contact of a person leaves for a model (AGENTS.md, personal data
   const P = `${F}people/x/61550000000000/`;
   check('a surname or a first name that is also a word of a body does not make one', ['Nome Secondo Villa', 'Nome Secondo Terzo Casa', 'NOME SECONDO ROMA', 'nome villa', 'Villa Nome', 'Casa Secondo Nome', 'Roma Nome', 'Italia Inventata', 'Roma Nome Villa'].filter((n) => organiser(n, P) !== '[nome]'), []);
   check('but it does in a name that is not a person\'s', ['Amici di Villa Inventata', 'Gente di Roma', 'Una Sigla Con Questa Casa', 'Circolo Nome Villa', 'Villa Inventata Onlus', 'Inventata Italia', 'Una Inventata Italia'].filter((n) => organiser(n, P) !== n), []);
-  const bodies = [['Associazione Inventata', `${F}people/Associazione-Inventata/61550000000000/`], ['Teatro Roma', `${F}profile.php?id=61550000000000`], ['Banda Inventata band', null], ['Teatro Inventato', `${F}teatro.inventato.5`], ['Associazione Inventata', `${F}associazione.inventata`], ['Teatro Inventato', `${F}teatro.inventato`], ['Nome Inventato', `${F}nomeinventato`], ['Nome Inventato', `${F}altro.nome`], ['INVENTATA live', `${F}inventata.live`], ['Prenome Inventato', `${F}nome.inventato`], ['Nome Di Una Sigla Inventata', `${F}nome.sigla.inventata`]];
+  const bodies = [['Associazione Inventata', `${F}people/Associazione-Inventata/61550000000000/`], ['Teatro Roma', `${F}profile.php?id=61550000000000`], ['Banda Inventata band', null], ['Pro Loco Inventata', null], ['Teatro Inventato', `${F}teatro.inventato.5`], ['Associazione Inventata', `${F}associazione.inventata`], ['Teatro Inventato', `${F}teatro.inventato`], ['Nome Inventato', `${F}nomeinventato`], ['Nome Inventato', `${F}altro.nome`], ['INVENTATA live', `${F}inventata.live`], ['Prenome Inventato', `${F}nome.inventato`], ['Nome Di Una Sigla Inventata', `${F}nome.sigla.inventata`]];
   check('PROVISIONAL (DEC-049): not the name of a body, whatever its address, nor of a page', bodies.map((x) => organiser(...x)), bodies.map(([name]) => name));
   const step = (name, text, before) => r.next(Object.assign(by(name, null), { source_description: text }, before), ctx).call.body.messages[1].content;
   check('the withheld name is in none of the texts, however it is written', ['Con Nome Inventato, che', 'NOME  INVENTATO', 'di Inventato Nome.', 'Nome\nInventato'].map((t) => /inventato/i.test(step('Nome Inventato', `${t} racconta.`))), Array(4).fill(false));
   check('nor in the geography, where the text is JSON', step('Nome Inventato', 'x', { review: { calls: [], tries: {}, class: LOCAL }, geo: { needs_model: true, prompt: { system: 's', user: JSON.stringify({ description: 'Con Nome\nInventato e\nNome Inventato', location_name: 'Sala' }), schema: { properties: {} } } } }),
     JSON.stringify({ description: 'Con [nome] e\n[nome]', location_name: 'Sala' }));
   check('a name inside a longer word stays, and so does a name of one word', [step('Nome Inventato', 'Il Nome Inventatore, il Prenome Inventato.').includes('Il Nome Inventatore, il Prenome Inventato.'), step('Domenica', 'Ogni domenica.').includes('Ogni domenica.')], [true, true]);
+}
+
+console.log('AGENTS.md, personal data — the name of a private organiser, however it is written');
+{
+  const text = (name, t, over) => /^Text: (.*)$/m.exec(r.next(Object.assign(event({ extra: { has_child_events: false, organizers: [{ name, url: null }] }, source_description: t }), over), ctx).call.body.messages[1].content)[1];
+  const gone = (name, t, left, over) => check(`${name}: «${t}»`, text(name, t, over), left);
+  gone('Nicolò Inventàto', 'Con Nicolo INVENTATO, e Nicolò Inventato.', 'Con [nome], e [nome].');
+  gone('Nome Inventato', 'Con 𝐍𝐨𝐦𝐞 𝐈𝐧𝐯𝐞𝐧𝐭𝐚𝐭𝐨 e No\u200Dme Inventa\u0301to: ½ ora, 2º piano.', 'Con [nome] e [nome]: ½ ora, 2º piano.');
+  gone('Nome Inventato', 'Con Nome Maria Inventato, Inventato, Nome e nome_inventato #NomeInventato2026', 'Con [nome], [nome] e [nome] #[nome]');
+  gone('Nome Maria Inventato', 'Con Nome Inventato, Maria Inventato e Nome Maria, poi Inventato Nome, inventatonome.', 'Con [nome] e [nome], poi [nome], [nome].');
+  gone('Nome Della Inventata', 'La sede della Inventata, con Nome D. Inventata.', 'La sede della Inventata, con [nome].');
+  gone('Nome Donna Inventata', 'In via Donna Inventata con Nome Inventata.', 'In via Donna Inventata con [nome].', { location: { name: 'Sala', address: 'Via Donna Inventata 3', city: 'Roma' } });
+  gone('Quelli Del Tango - Nome', 'Quelli del tango e il tango Nome, i Quelli del Tango -- Nome.', 'Quelli del tango e il tango Nome, i [nome].');
+  const short = (name, of) => check(`${name}, written short: ${of.join(', ')}`, of.filter((t) => text(name, `Con ${t}, che racconta.`) !== 'Con [nome], che racconta.'), []);
+  short('Nome Seconda De Inventati', ['Seconda De Inventati', 'Seconda Deinventati', 'Nome De Inventati', 'De Inventati Seconda', 'De Inventati Nome Seconda', 'Seconda Inventati', 'Inventati Seconda', 'Inventati Nome', 'SECONDA DE INVENTATI', 'Nome Seconda']);
+  for (const n of ["D'Inventati", 'D’Inventati', 'Van Inventati', 'Lo Inventati', 'Di San Inventati', 'Degli Inventati', "Dall'Inventati", 'de Inventati']) short(`Nome Seconda ${n}`, [`Seconda ${n}`, `${n} Seconda`, `Nome ${n}`, 'Seconda Inventati']);
+  short('De Inventati Nome Seconda', ['Seconda De Inventati', 'De Inventati Nome', 'Nome Inventati']);
+  short('Nome De Inventati Ultimi', ['Nome De Inventati', 'De Inventati Nome', 'Nome De Inventati Ultimi']);
+  short('Nome Seconda Terza Inventati', ['Seconda Inventati', 'Inventati Seconda', 'Terza Seconda', 'Nome Terza Inventati']);
+  gone('Nome Seconda De Inventati', 'La sera De Inventati in via Seconda, De Inventati.', 'La sera De Inventati in via Seconda, De Inventati.', { location: { name: 'Sala', address: 'Via Seconda De’ Inventati 3', city: 'Roma' } });
+  const particles = ["D'", 'D ', 'Da ', 'Du ', 'Del ', 'Den ', 'Degli ', 'Dello ', 'Dal ', 'Dalla ', 'Lo ', 'Le ', 'El ', 'San ', 'Santa ', 'Van ', 'Von '];
+  check('a surname alone stays, whatever it begins with, and written twice', particles.filter((p) => text(`Nome Seconda ${p}Inventati`, `Qui ${p}Inventati, ${p}Inventati.`) !== `Qui ${p}Inventati, ${p}Inventati.`), []);
+  for (const street of ['Via Nome Secondaria', 'Via Pronome Seconda']) gone('Nome Seconda Inventati', 'Con Nome Seconda.', 'Con [nome].', { location: { name: 'Sala', address: street, city: 'Roma' } });
+  for (const place of [{ name: 'Nome Seconda' }, { name: 'Sala', city: 'Nome Seconda' }]) gone('Nome Seconda Inventati', 'Al Nome Seconda.', 'Al Nome Seconda.', { location: place });
+  gone('La Sera Dei Nomi', 'La festa nomi della sera.', 'La festa nomi della sera.');
+  gone('Quelli Della Sera con Nome', 'La sera, con Nome e con quelli.', 'La sera, con Nome e con quelli.');
+  gone('Nome Inventata', 'Nome, nome.', 'Nome, nome.');
+  gone('La Nome', 'La nome e il nome.', '[nome] e il nome.');
+  for (const t of ['Inventato', 'Nome', 'il Sig. Inventato', 'N. Inventato', 'Nome I.', 'Nome Uno Due Inventato', 'Nome – – – Inventato', 'Nome: Inventato', 'visitanomeinventato', 'Nome Іnventato']) gone('Nome Inventato', `KNOWN LIMIT: ${t}.`, `KNOWN LIMIT: ${t}.`);
+  const line = (over) => /^Organiser: (.*)$/m.exec(r.sourceText(event(over), ctx.now))[1];
+  const alone = (name) => ({ extra: { has_child_events: false, organizers: [] }, organizer: { name } });
+  check('a name without a list of organisers says no page', ['Nome Inventato', 'Associazione Inventata', null].map((name) => line(alone(name))), ['[nome]', 'Associazione Inventata', '']);
+  gone('Altro', 'Con Nome Inventato.', 'Con [nome].', alone('Nome Inventato'));
+  const two = (list) => line({ extra: { has_child_events: false, organizers: list }, organizer: { name: 'Teatro Inventato' } });
+  check('the line shows the first organiser, private or not', [two([null, { name: 'Teatro Inventato', url: null }, { name: 'Nome Inventato', url: null }]), two([{ name: 'Nome Inventato', url: null }, { name: 'Teatro Inventato', url: null }])], ['Teatro Inventato', '[nome]']);
 }
 
 console.log('Our marks, and the brackets of the source');

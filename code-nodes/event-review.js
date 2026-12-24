@@ -216,7 +216,9 @@ const clean = (v, max) => line(v).slice(0, max);
 /** An organiser whose name may be a private person's: its address is a profile or is missing, or is made of
  *  the name with dots, as Facebook gives it to a person. A name with a word of BODY is not a person's
  *  (PROVISIONAL, DEC-049: to be confirmed by the owner). */
-const BODY = /associa|federazion|collegi|consorzi|compagni[ae]\b|societ|grupp[oi]\b|comitat|parrocch|teatr|cinema|circol|centro|museo|galleri[ae]\b|bibliotec|librer|scuol|accadem|universit|fondazion|cooperativ|editor|edizion|festival|orchestr|\bcor[oi]\b|studio|spazio|\b(?:casa|villa|arci|a\.?p\.?s|a\.?s\.?d|s\.?r\.?l|s\.?p\.?a|onlus|ets|odv|club|pub|bar|caff[eè]|ristorante|vivaio|band|radio|live|events?|eventi|roma|lazio|italia)\b/i;
+const BODY = /associa|pro[\s-]loco|tribute|federazion|collegi|consorzi|compagni[ae]\b|societ|grupp[oi]\b|comitat|parrocch|teatr|cinema|circol|centro|museo|galleri[ae]\b|bibliotec|librer|scuol|accadem|universit|fondazion|cooperativ|editor|edizion|festival|orchestr|\bcor[oi]\b|studio|spazio|\b(?:casa|villa|arci|a\.?p\.?s|a\.?s\.?d|s\.?r\.?l|s\.?p\.?a|onlus|ets|odv|club|pub|bar|caff[eè]|ristorante|vivaio|band|radio|live|events?|eventi|roma|lazio|italia)\b/i;
+/** How a person's name of two to four words is written. */
+const PERSON = /^\p{Lu}[\p{Ll}'’]+(?: \p{Lu}[\p{L}'’]*){1,3}$/u;
 /** A name without the words of BODY that are names of people too, when it is written like a person's: two
  *  words, or up to four that all begin with a capital. */
 function bodyWords(name) {
@@ -229,23 +231,66 @@ function isPrivate({ name, url }) {
   const [, dotted = '', number] = /facebook\.com\/([a-z]+(?:\.[a-z]+)+)\.?(\d+)?\/?(?:[?#]|$)/i.exec(url) || [];
   const parts = dotted.toLowerCase().split('.').join('[a-z0-9]*');
   if (!dotted || !new RegExp(`^${parts}`).test(flat(name).replace(/ /g, ''))) return false;
-  return Boolean(number) || (/^\p{Lu}[\p{Ll}'’]+(?: \p{Lu}[\p{L}'’]*){1,3}$/u.test(name.trim()));
+  return Boolean(number) || PERSON.test(name.trim());
 }
-const privates = (item) => (object(item.extra).organizers || []).filter((o) => o && isPrivate(o));
+/** Facebook can give the name of the organiser and no list of organisers: then nothing says that it is a page. */
+function organisers(item) {
+  const list = (object(item.extra).organizers || []).filter(Boolean);
+  return (list.length ? list : [{ name: object(item.organizer).name, url: null }]).filter((o) => o.name);
+}
+const privates = (item) => organisers(item).filter(isPrivate);
 
 function organiserText(item) {
-  const [first] = object(item.extra).organizers || [];
+  const [first] = organisers(item);
   return first && isPrivate(first) ? '[nome]' : clean(object(item.organizer).name, 200);
 }
 
-/** A request without those names, in either order; in JSON a line end is two characters. A name of one word is
- *  not a person's, and may be any word. */
+/** A text in small letters, without accents and styled letters, and where each of its letters was. The line
+ *  ends of a JSON text are two characters. */
+function folded(s) {
+  const at = [];
+  let out = '';
+  for (let i = 0, c; i < s.length; i += c.length) {
+    c = s[i] === '\\' && 'nrt'.includes(s[i + 1] || ' ') ? s.slice(i, i + 2) : String.fromCodePoint(s.codePointAt(i));
+    const f = c[0] === '\\' ? ' ' : c.normalize('NFKD').replace(/[\p{M}\p{Cf}]/gu, '').toLowerCase();
+    out += f;
+    at.push(...Array(f.length).fill(i));
+  }
+  return { out, at: at.concat(s.length) };
+}
+
+/** The words a surname can begin with. They make no name alone: they are in every sentence. */
+const PARTICLE = /^(?:.|d[aeiu]|de[ilnr]|degli|dell[aeo]?|dal(?:l[aeo]?)?|l[aeio]|el|san|santa|van|von)$/;
+/** A request without those names: whole, attached or with a word in the middle, last word first and, when it
+ *  is written like a person's, any two of its words or more in a row, with the particles of its surname («De»,
+ *  «D'», «Van», «Lo»), unless they are the place's. What still goes out: the surname alone (the most common),
+ *  a first name alone, a name of one word, one of the two as an initial, two words, a colon or more than
+ *  four signs between them, a name attached inside a longer word without #, letters that only look like Latin
+ *  ones, and a person whom isPrivate() does not know from the address (a number, or one attached word). */
 function withoutNames(request, item) {
-  return privates(item).reduce((t, { name }) => {
-    const words = String(name || '').match(/[\p{L}\p{N}]+/gu) || [];
-    const either = [words, [...words].reverse()].map((w) => w.join('(?:\\\\[nrt]|[^\\p{L}\\p{N}]){1,4}')).join('|');
-    return words.length < 2 ? t : t.replace(new RegExp(`(?:(?<![\\p{L}\\p{N}])|(?<=\\\\[nrt]))(?:${either})(?![\\p{L}\\p{N}])`, 'giu'), '[nome]');
-  }, request);
+  const S = '[^\\p{L}\\p{N}:]';
+  const words = (s) => folded(s).out.match(/[\p{L}\p{N}]+/gu) || [];
+  const place = ` ${words(Object.values(object(item.location)).join(' ')).join(' ')} `;
+  const any = privates(item).flatMap(({ name }) => {
+    const w = words(name);
+    const own = w.filter((x) => !PARTICLE.test(x));
+    if (w.length < 2) return [];
+    const whole = [w.join(`${S}{0,4}`), `(?<=#)[\\p{L}\\p{N}]*${w.join('')}[\\p{L}\\p{N}]*`];
+    const [first, last] = [own[0], own[own.length - 1]];
+    const person = PERSON.test(name.trim().split(/\s+/).filter((x) => !PARTICLE.test(x.toLowerCase()) || !/\p{L}/u.test(x)).join(' '));
+    const next = `(?:(?:${w.filter((x) => PARTICLE.test(x)).join('|') || '(?!)'})${S}{0,4})*(?:${own.join('|')})`;
+    return whole.concat(person ? `(${next}(?:${S}{1,4}${next})+)` : [], `${last}${S}{0,4}${first}`, `${first}(?:${S}{1,4}[\\p{L}\\p{N}]{1,20})?${S}{1,4}${last}`);
+  });
+  if (!any.length) return request;
+  const { out, at } = folded(request);
+  let done = '', from = 0;
+  for (const m of out.matchAll(new RegExp(`(?<![\\p{L}\\p{N}])(?:${any.join('|')})(?![\\p{L}\\p{N}])`, 'gu'))) {
+    const some = m.slice(1).find(Boolean);
+    if (some && (place.includes(` ${words(some).join(' ')} `) || new Set(words(some).filter((x) => !PARTICLE.test(x))).size < 2)) continue;
+    done += `${request.slice(from, at[m.index])}[nome]`;
+    from = at[m.index + m[0].length];
+  }
+  return done + request.slice(from);
 }
 
 /** Day and hour in Rome, in words the model can compare with the announcement. */
