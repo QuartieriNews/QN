@@ -6,7 +6,7 @@
  * SPECIFICA_NOMI_E_TERRITORIO.md; the second check: DEC-015 and DEC-042; the costs:
  * docs/pilota/CONTRATTI.md, sections 5 and 7 A. This file does not restate them.
  * Nothing here makes a fact publishable: `stato` is always the draft (DEC-042, rule 2) and
- * `pubblicabile` is false while DEC-052 is open. The choices and what is still missing are in
+ * `pubblicabile` is always false (DEC-052). The choices and what is still missing are in
  * docs/pilota/WORKSTREAM_A.md, section 5 («La lettura, primo passo»).
  * Acceptance: tests/test_sitting_facts.js (T-A4-01…T-A4-08, T-A4-10…T-A4-18).
  *
@@ -32,7 +32,7 @@ const REWRITER = Object.freeze(Object.assign({}, READER, { max: 3000 }));
 const TRIES = 3;
 /** The rules a sitting must be cut with, as text-run.js writes them (`regole_confine`): the test fails
  *  when session-boundary.js changes and this does not. */
-const BOUNDARY_RULES = 'session-boundary.js 6ed8c6514926';
+const BOUNDARY_RULES = 'session-boundary.js b82f76ceade9';
 const SCHEMA = 'pilot-sitting-facts-0.4';
 const MAX_FACTS = 8;
 const MAX_MARKS = 4;
@@ -44,7 +44,8 @@ const PLACE_WORDS = 6;
 /** As many words in a row as in the source are a copy, not our words. */
 const COPIED_WORDS = 8;
 const DRAFT = 'bozza non verificata';
-/** DEC-052 is open: no fact of a sitting goes out, confirmed or not, listened to or not. */
+/** No fact of a sitting goes out, confirmed or not (provisional). DEC-052, 3B, asks that a person listens
+ *  first: sitting-listening.js says when a recording has every answer, and no flow brings it here yet. */
 const PUBLISHABLE = false;
 const LEVELS = ['via', 'luogo', 'quartiere', 'municipio', 'altro'];
 const KINDS = ['delibera', 'mozione', 'risoluzione', 'ordine del giorno', 'interrogazione', 'sopralluogo', 'audizione', 'altro'];
@@ -291,6 +292,7 @@ function valueOf(word) {
   const rest = word.slice(TENS[i].length - 1);
   return rest === TENS[i].slice(-1) || rest === 'ina' ? 20 + i * 10 : sum(20 + i * 10, below(10, rest, rest.slice(1)));
 }
+const MEANS = /^(?:pubblico|d|di|del|dell[oa]?|dei|degli|delle|a|al|all[oae]?|ai|agli|stampa|posta|pec|mail|email|fax|raccomandata)$/;
 const PIECES = /(?<![\p{L}\p{N}])(\d{1,3}(?:[. \u00a0\u2009\u202f]\d{3})+|\d+)(?:,(\d+))?(?![\p{L}\p{N}])|[\p{L}\p{N}]+|[^\s\p{L}\p{N}]/gu;
 /** The numbers a text says, by their value, each once and sorted: 2.500 and «duemilacinquecento» are one,
  *  300.000 and 300.000.000 are two. «un», «uno» and «una» are articles, except before a million; ordinals
@@ -310,8 +312,8 @@ function numbersIn(text) {
     return { w, value: value === undefined || /^un[oa]?$/.test(w) ? null : value, as: /\d/.test(w) || VAGUE.test(w) ? w : '' };
   });
   const at = (i) => (t[i] ? t[i].w : '');
-  // «mezzo pubblico» and «per mezzo di» are no number
-  const half = (i) => /^mezz[oa]?$/.test(at(i)) && (at(i) !== 'mezzo' || at(i - 1) === 'e' || !/^(?:pubblico|di|del|dell[oa]?|dei|degli|delle)$/.test(at(i + 1)));
+  // a means or a middle is no number: «mezzo pubblico», «per mezzo di», «a mezzo PEC», «in mezzo a»
+  const half = (i) => /^mezz[oa]?$/.test(at(i)) && (at(i) !== 'mezzo' || at(i - 1) === 'e' || !MEANS.test(at(i + 1)));
   /** The number that begins at `i`, below a million, and where it ends; «due mila cinquecento» is one. */
   const small = (i) => {
     if (!t[i] || t[i].value === null) return null;
@@ -431,13 +433,13 @@ const reader = (sitting) => {
   const own = (list_) => [...new Set(list_.map((m) => m.replace(/[[\]\s]/g, '')))];
   return { marks, own, heard: (list_) => own(allText(list_) ? list_ : []).filter((m) => marks.has(m)), source: ` ${fold(sitting.testo.replace(/^\[\d+:\d\d\]/gm, ' ')).join(' ')} ` };
 };
-/** How the stretch of a second begins: declared, inferred, or null when no act opens it. */
+/** How the stretch of a second begins: declared, heard by a person, inferred, or null when no act opens it. */
 function stretchOf(sitting, s) {
   const b = sitting.confine || {};
   const st = (b.aperta || []).find((x) => s >= Math.floor(x.da_s) - 10 && s <= x.a_s);
   const act = st && (b.atti || []).find((x) => ['apertura', 'ripresa', 'continua'].includes(x.atto) && Math.abs(x.s - st.da_s) < 1);
   if (act && act.atto === 'continua') return { minuto: act.minuto, inizio: 'continua dalla parte prima' };
-  return act ? { minuto: act.minuto, inizio: `${act.atto} ${act.desunto || act.dubbio ? 'desunta' : 'dichiarata'}` } : null;
+  return act ? { minuto: act.minuto, inizio: `${act.atto} ${act.ascolto ? 'ascoltata' : act.desunto || act.dubbio ? 'desunta' : 'dichiarata'}` } : null;
 }
 
 /** The facts of the reader that hold, numbered, and why the others do not; the voted acts it left out;

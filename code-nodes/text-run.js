@@ -25,7 +25,7 @@ const TO_DO = Object.freeze(['nuova', 'testo_in_corso', 'testo_completo']);
 const DONE = Object.freeze(['confini_fissati', 'letta']);
 /** The rules a sitting is cut with: the first twelve digits of the SHA-256 of session-boundary.js. The
  *  test fails when that file changes and this does not. */
-const BOUNDARY_RULES = 'session-boundary.js 6ed8c6514926';
+const BOUNDARY_RULES = 'session-boundary.js b82f76ceade9';
 const OUR_TEXT = /^testo__((?:romatv|youtube)__[A-Za-z0-9_-]+)\.json$/;
 
 const keyOf = (ref) => ref.replace(':', '__');
