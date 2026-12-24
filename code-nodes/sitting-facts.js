@@ -356,7 +356,8 @@ function pick(only, files) {
     const text_ = named(`seduta__${k}.json`);
     const since = (start) => files.filter((f) => String(f.name).startsWith(start) && !(text_ && f.created < text_.modified));
     if (!text_ || since(`fatti__${k}.json`).length) continue;
-    const attempt = since(`lettura_tentativo__${k}_`).length + 1;
+    // one name for each run: a save that is tried again can leave two files with it
+    const attempt = new Set(since(`lettura_tentativo__${k}_`).map((f) => f.name)).size + 1;
     if (attempt > TRIES) { stopped.push(ref); continue; }
     const run = (f) => Number(/_(\d+)\.json$/.exec(f.name)[1]);
     const kept = since(`lettura__${k}_`).sort((a, b) => run(b) - run(a))[0];
