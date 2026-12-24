@@ -100,7 +100,7 @@ const FACT_SRC = fs.readFileSync(path.join(__dirname, '..', 'code-nodes', 'news-
 for (const name of ['TRACKING_PARAM', 'PATH_ENCODE', 'LONE_SURROGATE', 'formEncode', 'formDecode', 'canonicalUrl']) {
   check(`T-B-R1-01 ${name} is the text of news-identity.js`, chunk(OWN, name) !== null && chunk(OWN, name) === chunk(ID_SRC, name), true);
 }
-for (const name of ['ISO_INSTANT', 'validInstant']) {
+for (const name of ['ISO_INSTANT', 'validInstant', 'ISO_DAY', 'validDay', 'ROME_DAY', 'romeDay']) {
   check(`T-B-R1-01 ${name} is the text of news-fact.js`, chunk(OWN, name) !== null && chunk(OWN, name) === chunk(FACT_SRC, name), true);
 }
 check('T-B-R1-01 the channels are those of SOURCES in news-collect.js', g.SOURCE_CHANNELS,
@@ -137,6 +137,9 @@ const I0 = '20261111T080000Z';
   check('T-B-R1-02 a record read from a host that is not a source stops', g.prepareRecord(unknown, I0, 0).motivo, 'fonte_sconosciuta');
   const chan = Object.assign(raw('faro', 'x', '2026-11-11T07:00:00.000Z'), { source_channel: 'news_official' });
   check('T-B-R1-02 a source_channel other than its source\'s stops', g.prepareRecord(chan, I0, 0).motivo, 'canale_diverso');
+  const d = g.prepareRecord(raw('quest', 'x', '2026-11-09'), I0, 0);
+  check('T-B-QG-04 a source that gives the day alone: that is its day, and not the one it was read in', [d.stato, d.giorno, d.giorno_da_retrieved, d.published_at_utc], ['pronto', '2026-11-09', false, '2026-11-09']);
+  check('T-B-QG-04 a day that does not exist stops', g.prepareRecord(raw('quest', 'x', '2026-02-30'), I0, 0).motivo, 'data_illeggibile');
   check('T-B-R1-02 a date that does not read stops', g.prepareRecord(raw('faro', 'x', '2026-02-30T07:00:00Z'), I0, 0).motivo, 'data_illeggibile');
   check('T-B-R1-02 …no time and no retrieved_at too', g.prepareRecord(Object.assign(raw('quest', 'x', null), { retrieved_at: null }), I0, 0).motivo,
     'data_illeggibile');

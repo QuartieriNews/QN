@@ -187,20 +187,37 @@ function identities(source) {
 }
 const fileName = (id) => `roma__evt__facebook__${id}.json`;
 
-/** One row for each series: two rows with a date in common are one series read twice. It keeps the
- *  row that says a date is cancelled, then the one with more dates. */
+/** One event for each series: rows with a date in common are one series read more than once. The row
+ *  that says a date is cancelled stays, then the one with more dates, and it takes what only the others
+ *  say: their dates, by whose ids the series may already have a file, and which are off. In one reading
+ *  a cancellation wins, and what a row says of its own date wins over the lists. Which of the rows with
+ *  the same id stays is the rule of dedupe-source-events.js. */
 function oneRowPerSeries(sources, report) {
-  const weight = (s) => (s.is_cancelled_source_flag ? 1000 : 0) + s.extra.child_events.length;
-  const kept = [];
+  let groups = [];
   for (const s of sources) {
-    const mine = new Set(s.extra.has_child_events ? identities(s) : []);
-    const at = kept.findIndex((k) => k.extra.has_child_events && k.source_event_id !== s.source_event_id && identities(k).some((id) => mine.has(id)));
-    if (at < 0) { kept.push(s); continue; }
-    const [stays, goes] = weight(s) > weight(kept[at]) ? [s, kept[at]] : [kept[at], s];
-    kept[at] = stays;
-    report.same_series.push({ kept: stays.source_event_id, dropped: goes.source_event_id });
+    const id = s.source_event_id;
+    const keys = id ? [`row ${id}`, ...(s.extra.has_child_events ? identities(s) : [])] : []; // no id, no event (DEC-027)
+    const near = groups.filter((g) => keys.some((k) => g.keys.has(k)));
+    const all = { rows: [...near.flatMap((g) => g.rows), s], keys: new Set([...near.flatMap((g) => [...g.keys]), ...keys]) };
+    groups = near.length ? groups.flatMap((g) => (g === near[0] ? [all] : near.includes(g) ? [] : [g])) : [...groups, all];
   }
-  return kept;
+  const weight = (s) => (s.is_cancelled_source_flag ? 1000 : 0) + s.extra.child_events.length;
+  return groups.flatMap(({ rows }) => {
+    if (rows.length === 1) return rows;
+    const { source_event_id: kept } = rows.reduce((a, b) => (weight(b) > weight(a) ? b : a));
+    const off = new Set(rows.filter((s) => s.is_cancelled_source_flag).map((s) => s.source_event_id));
+    const listed = rows.flatMap((s) => s.extra.child_events);
+    const own = (s) => ({ id: s.source_event_id, start_at_utc: s.start_at_utc, is_cancelled: off.has(s.source_event_id),
+      end_at_utc: (listed.find((d) => d.id === s.source_event_id && d.start_at_utc === s.start_at_utc && d.end_at_utc) || {}).end_at_utc || null });
+    for (const s of rows) if (s.source_event_id !== kept) report.same_series.push({ kept, dropped: s.source_event_id });
+    return rows.filter((s) => s.source_event_id === kept).map((s) => {
+      const dates = new Map([...listed, ...rows.map(own), own(s)].map((d) => [d.id || d.start_at_utc, d]));
+      const series = rows.some((x) => x.extra.has_child_events) ? { has_child_events: true, child_events: [...dates.values()] } : {};
+      const one = Object.assign({}, s, { is_cancelled_source_flag: off.has(kept), extra: Object.assign({}, s.extra, series) });
+      one.extra.dates = datesOf(one);
+      return one;
+    });
+  });
 }
 
 /** Stage 'source'. Apify gives a page it could not read as a row with `error`: it is counted apart
@@ -219,16 +236,17 @@ function sourceEvents(events, runValue) {
     const s = sourceObject(e, run);
     if (s.start_at_utc === null) report.start_unparseable.push(text(s.source_event_id));
     else if (!s.event_name || !s.source_url) report.name_or_url_missing.push(text(s.source_event_id));
-    else read.push(Object.assign(s, { geo_input: geoInput(e), file_names: identities(s).map(fileName) }));
+    else read.push(Object.assign(s, { geo_input: geoInput(e) }));
   }
-  const sources = oneRowPerSeries(read, report);
+  const sources = oneRowPerSeries(read, report).map((s) => Object.assign(s, { file_names: identities(s).map(fileName) }));
   report.sources = sources.length;
   return { sources, run, report };
 }
 
 /** Phase 3.4: the dates of a series, sorted, one per start. The cancelled flag speaks of the date
- *  Facebook shows (T38), so what `old`, the dates already on file, says of the others stays. A date to
- *  come that the source no longer lists is `moved`: it is kept and no longer counts. */
+ *  Facebook shows (T38), one for each row read, so what `old`, the dates already on file, says of the
+ *  others stays. A date to come that the source no longer lists is `moved`: it is kept and no longer
+ *  counts. */
 function occurrencesOf(source, ownEnd, old, now) {
   const x = object(source.extra);
   if (!x.has_child_events) return null;
@@ -247,7 +265,8 @@ function occurrencesOf(source, ownEnd, old, now) {
     if (!byStart.has(start)) byStart.set(start, { start_at_utc: start, end_at_utc: instant(o.end_at_utc), status: toCome ? 'moved' : o.status });
     else if (o.status === 'cancelled') byStart.get(start).status = 'cancelled';
   }
-  byStart.get(source.start_at_utc).status = source.is_cancelled_source_flag ? 'cancelled' : 'scheduled';
+  const said = [{ start_at_utc: source.start_at_utc, is_cancelled: source.is_cancelled_source_flag === true }, ...(x.child_events || [])];
+  for (const off of [false, true]) for (const c of said) if (c.is_cancelled === off) byStart.get(c.start_at_utc).status = off ? 'cancelled' : 'scheduled';
   return [...byStart.values()].sort((a, b) => (a.start_at_utc < b.start_at_utc ? -1 : 1));
 }
 
@@ -293,7 +312,7 @@ function datesOf(source, ownEnd = null) {
   const said = [...closingDays(source)];
   const closes = said.length > 0 && said.every((d) => day(last).endsWith(d));
   const comesBack = COMES_BACK.test(all.replace(CLOSED, ' ')) || (dates.length === 3 && writes(all, day(dates[1])) && !EXTENDED.test(all));
-  if (closes && last.end_at_utc && long.some(Boolean) && !comesBack && !source.is_cancelled_source_flag) return { reading: 'period', start_at_utc: dates[0].start_at_utc, end_at_utc: last.end_at_utc };
+  if (closes && last.end_at_utc && long.some(Boolean) && !comesBack && !dates.some((o) => o.status === 'cancelled')) return { reading: 'period', start_at_utc: dates[0].start_at_utc, end_at_utc: last.end_at_utc };
   return { reading: closes || long.every(Boolean) ? 'unclear' : 'repeats' };
 }
 
@@ -314,19 +333,32 @@ function calendar(item, old, now) {
 }
 
 /** The file the event already has, `{}` when there is none. Anything else is not «no file»: taken as
- *  such it would give the event a new identity and lose what a person decided. */
-function previousFile(value) {
+ *  such it would give the event a new identity and lose what a person decided. A reading older than the
+ *  last one the file knows, which may have changed only its lifecycle, says nothing of it. */
+function previousFile(value, item) {
   if (value === undefined || value === null) return {};
   if (typeof object(value).content_id !== 'string') throw new Error('previous: not a canonical file');
+  const { retrieved_at, last_seen_at } = object(value.source);
+  if ([retrieved_at, last_seen_at].some((t) => Date.parse(t) > Date.parse(item.retrieved_at))) throw new Error(`${item.source_event_id}: the previous file was read later than this event`);
   return value;
+}
+
+/** Of two readings of the same instant the one that says «cancelled» wins, as in oneRowPerSeries(). */
+function asCancelled(item, old) {
+  if (Date.parse(object(old.source).last_seen_at) !== Date.parse(item.retrieved_at)) return item;
+  const dates = Array.isArray(old.occurrences) && old.occurrences.map(object);
+  const was = (start) => (dates ? dates.some((o) => o.status === 'cancelled' && instant(o.start_at_utc) === start) : object(old.lifecycle).cancelled_at_source === true);
+  const child_events = (object(item.extra).child_events || []).map((c) => (was(c.start_at_utc) ? Object.assign({}, c, { is_cancelled: true }) : c));
+  return Object.assign({}, item, { is_cancelled_source_flag: item.is_cancelled_source_flag || was(item.start_at_utc), extra: Object.assign({}, item.extra, { child_events }) });
 }
 
 /** Stage 'claim', Phase 2.4 steps 2 and 3: an event cancelled at source, archived or just ended
  *  costs no model call. Only 'process' goes to the models; 'cancelled_at_source' and 'inactive', a
  *  file that is off for a reason this code does not know, go straight to 'canonical', which marks the
  *  file. A series is cancelled when no date is left. */
-function claim(item, now) {
-  const old = previousFile(item.previous);
+function claim(given, now) {
+  const old = previousFile(given.previous, given);
+  const item = asCancelled(given, old);
   const { end, occurrences } = calendar(item, old, now);
   const until = effectiveEnd(item, end, occurrences);
   const left = live(occurrences).some((o) => Date.parse(o.end_at_utc || o.start_at_utc) >= Date.parse(now));
@@ -385,7 +417,6 @@ function identity(item, isSeries, old) {
   if (old.content_id === undefined) return { key: id, content_id: `qn:roma:evt:facebook:${id}${isSeries ? '-series' : ''}` };
   const m = CONTENT_ID.exec(old.content_id);
   if (!m || !identities(item).includes(m[1])) throw new Error(`${id}: the previous file is of ${old.content_id}`);
-  if (Date.parse(object(old.source).retrieved_at) > Date.parse(item.retrieved_at)) throw new Error(`${id}: the previous file was read later than this event`);
   return { key: m[1], content_id: old.content_id, changed: Boolean(m[2]) !== isSeries };
 }
 
@@ -404,7 +435,8 @@ function mediaOf(item, old) {
 }
 
 /** Phase 6.1, T31: an event cancelled at source changes only the lifecycle of the file it has, and
- *  gets none if it has none. A file off for another reason stays off, for a person to look at. */
+ *  gets none if it has none. A file off for another reason stays off, for a person to look at: the
+ *  fusion, which withdraws a review it asked for, has no part in this one. */
 function markedFile(item, now, old, id, occurrences, action) {
   if (old.content_id === undefined) return null;
   const cancelled = action === 'cancelled_at_source';
@@ -415,8 +447,23 @@ function markedFile(item, now, old, id, occurrences, action) {
   }, cancelled ? {
     series: old.series && Object.assign({}, old.series, { next_occurrence: null }), occurrences: (old.series && occurrences) || old.occurrences,
     lifecycle: Object.assign({}, old.lifecycle, { status: 'cancelled_at_source', cancelled_at_source: true }),
-  } : {});
+  } : {}, object(old.pilot).merge_review ? { pilot: Object.assign({}, old.pilot, { merge_review: undefined }) } : {});
   return { name: fileName(id.key), doc };
+}
+
+/** CONTRATTI.md section 7: what the source gives is the event's own again, and the fusion has no older
+ *  value to put back over it, nor a review of its own to withdraw. A field that only a copy gave stays,
+ *  with where it comes from, for the next fusion to judge; some of a place only if it is the `same`, and
+ *  then the zone, resolved for the place that was `read`, has the mark of the fusion. */
+function sinceFusion(event, pilot, read, same) {
+  const given = Object.entries(object(pilot.derived)).filter(([p]) => event[p.slice(6)] === null && (same || !(p.slice(6) in read)));
+  const from = Object.entries(object(pilot.filled_from)).filter(([p]) => p === 'pilot.lead_url' || given.some(([k]) => k === p));
+  const kept = (entries) => (entries.length ? Object.fromEntries(entries) : undefined);
+  return {
+    event: Object.assign({}, event, ...given.map(([p, v]) => ({ [p.slice(6)]: v }))),
+    pilot: { merge_review: undefined, native: kept(given.map(([p]) => [p, null])), derived: kept(given), filled_from: kept(from),
+      geo_recompute: given.some(([p]) => p.slice(6) in read) ? read : undefined },
+  };
 }
 
 /** The codes that say the place is another one, not that it was not found. */
@@ -428,10 +475,11 @@ const GEOGRAPHY = ['municipality_code', 'publication_zone_id', 'neighbourhood_id
  *  `geography` and `geo.reject_reason` (geo-resolve.js), `editorial`, `article`, `verification` and
  *  `workflow`; `previous` is the file already on Drive, when there is one. Null when there is no file
  *  to write. */
-function canonicalEvent(item, runValue, now, previous) {
+function canonicalEvent(given, runValue, now, previous) {
   const run = runOf(runValue);
-  const old = previousFile(previous);
-  const before = { source: object(old.source), geography: object(old.geography), pilot: object(old.pilot) };
+  const old = previousFile(previous, given);
+  const item = asCancelled(given, old);
+  const before = { source: object(old.source), geography: object(old.geography), pilot: object(old.pilot), event: object(old.event) };
   const id = identity(item, Boolean(object(item.extra).has_child_events), old);
   const own = object(item.event);
   if (!item.start_at_utc || !own.end_at_utc || !own.date_precision) throw new Error(`${id.key}: start or end not computed`);
@@ -467,6 +515,16 @@ function canonicalEvent(item, runValue, now, previous) {
   const toApprove = strategy !== MANUAL;
   const reject = rejectReason({ item, geography, geoReject, editorial, verification, title, toApprove });
   const start = rome(startsAt);
+  // The place a person saw when setting the zone stays with it, while the source says no other one.
+  const read = { venue: item.location.name, address: item.location.address, latitude: item.location.latitude, longitude: item.location.longitude };
+  const same = Object.entries(read).every(([k, v]) => v === null || v === before.event[k]);
+  const at = human && same ? before.event : read;
+  const { event, pilot } = sinceFusion({
+    start_at_utc: startsAt, end_at_utc: end, effective_end_utc: until, date_precision: precision, timezone: TIMEZONE,
+    local_date: start.date, local_start_time: start.time, local_end_time: precision === 'exact' ? rome(end).time : null,
+    event_mode: eventMode(item), venue: at.venue, address: at.address, latitude: at.latitude, longitude: at.longitude,
+    cost_type: 'unknown', price_text: item.cost_raw, booking_url: item.booking_url_raw, organizer_name: item.organizer.name,
+  }, before.pilot, read, same);
   const next = reading === 'repeats' && live(occurrences).find((o) => Date.parse(o.start_at_utc) >= Date.parse(now));
   const warnings = [...(item.cost_raw ? [] : ['unknown_cost']),
     ...(Date.parse(startsAt) > Date.parse(now) + FAR_FUTURE_DAYS * DAY_MS ? ['implausible_far_future_date'] : [])];
@@ -484,13 +542,7 @@ function canonicalEvent(item, runValue, now, previous) {
     content_type: editorial.content_type || 'event',
     stream: 'events',
     article: { title, slug: title && slug(title), excerpt: text(article.excerpt), content_html: text(article.content_html) },
-    event: {
-      start_at_utc: startsAt, end_at_utc: end, effective_end_utc: until, date_precision: precision, timezone: TIMEZONE,
-      local_date: start.date, local_start_time: start.time, local_end_time: precision === 'exact' ? rome(end).time : null,
-      event_mode: eventMode(item), venue: item.location.name, address: item.location.address,
-      latitude: item.location.latitude, longitude: item.location.longitude,
-      cost_type: 'unknown', price_text: item.cost_raw, booking_url: item.booking_url_raw, organizer_name: item.organizer.name,
-    },
+    event,
     series: occurrences && {
       is_series: true, frequency: item.extra.event_frequency, source_event_id: id.key, occurrence_count: occurrences.length,
       first_start_at_utc: occurrences[0].start_at_utc, last_start_at_utc: occurrences[occurrences.length - 1].start_at_utc,
@@ -520,8 +572,7 @@ function canonicalEvent(item, runValue, now, previous) {
       execution_id: work.execution_id || null, generated_at: object(old.workflow).generated_at || now, updated_at: now,
     },
     publication: old.publication || { desired_status: 'pending', wordpress_post_id: null },
-    pilot: Object.assign({}, before.pilot, {
-      geo_recompute: undefined, // the fusion's mark: this zone is the one of this place
+    pilot: Object.assign({}, before.pilot, pilot, {
       workstream: 'C', registro_id: item.extra.registro_id || before.pilot.registro_id || null, costo: object(item.costo).usd === undefined ? before.pilot.costo || null : item.costo,
       source_title: item.event_name, first_written_at: before.pilot.first_written_at || now, originale: run.original,
       verifica: Object.assign({}, verification, { passed: verification.passed === true, stato: reject === null || FLAGGING.has(reject) ? 'verificato' : 'bozza non verificata' }),

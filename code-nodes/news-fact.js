@@ -67,6 +67,26 @@ function validInstant(v) {
   return sameDay && h <= 23 && mi <= 59 && s <= 59 && offOk;
 }
 
+const ISO_DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/** Whether a day is a real one: 30 February is not. */
+function validDay(v) {
+  const m = typeof v === 'string' ? ISO_DAY.exec(v) : null;
+  if (!m) return false;
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const t = new Date(Date.UTC(y, mo - 1, d));
+  return t.getUTCFullYear() === y && t.getUTCMonth() === mo - 1 && t.getUTCDate() === d;
+}
+
+const ROME_DAY = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Rome', year: 'numeric', month: '2-digit', day: '2-digit' });
+
+/** The day in Rome of a UTC instant, `YYYY-MM-DD`. */
+function romeDay(instant) {
+  const parts = {};
+  for (const p of ROME_DAY.formatToParts(new Date(Date.parse(instant)))) parts[p.type] = p.value;
+  return `${parts.year}-${parts.month}-${parts.day}`;
+}
+
 /** A host as the key of PUBLISHERS: lower case, without `www.`. */
 function hostKey(sourceId) {
   return String(sourceId).trim().toLowerCase().replace(/^www\./, '');
@@ -106,17 +126,19 @@ function checkRecord(r, i) {
   if (typeof r.url !== 'string' || !/^https?:\/\/[^/?#\s]+/i.test(r.url.trim())) throw new Error(`record_invalid: ${i} url`);
   if (!CHANNELS.includes(r.source_channel)) throw new Error(`record_invalid: ${i} source_channel`);
   const t = r.published_at_utc;
-  if (t !== null && t !== undefined && !validInstant(t)) {
+  if (t !== null && t !== undefined && !validInstant(t) && !validDay(t)) {
     throw new Error(`record_invalid: ${i} published_at_utc`);
   }
 }
 
-/** The records in the order of publication: the ones without a time after the others, and
- *  equal times in the order they came. */
+/** The records in the order of publication (DEC-041): by day of Rome; in a day, the ones with an
+ *  hour before the ones with the day alone; the ones without a date after all the others; ties
+ *  in the order they came. */
 function chronological(records) {
+  const place = (t) => (!t ? ['~', 0] : validDay(t) ? [t, Infinity] : [romeDay(t), Date.parse(t)]);
   return records
-    .map((r, i) => ({ r, i, t: r.published_at_utc ? Date.parse(r.published_at_utc) : Infinity }))
-    .sort((a, b) => (a.t - b.t) || (a.i - b.i))
+    .map((r, i) => ({ r, i, at: place(r.published_at_utc) }))
+    .sort((a, b) => (a.at[0] < b.at[0] ? -1 : a.at[0] > b.at[0] ? 1 : 0) || (a.at[1] === b.at[1] ? 0 : a.at[1] - b.at[1]) || (a.i - b.i))
     .map((x) => x.r);
 }
 
@@ -188,7 +210,7 @@ function factSources(records) {
 
 if (typeof $input === 'undefined') {
   module.exports = { CHANNELS, CATEGORIES, PUBLISHABLE, MIN_PUBLISHERS, CLOSED_AGENCIES, PUBLISHERS, AGENCY, AGENCY_PUBLISHER, hostKey,
-    outletPublisher, publisherOf, twoOpenTexts, voices, validInstant, chronological, factSources };
+    outletPublisher, publisherOf, twoOpenTexts, voices, validInstant, validDay, chronological, factSources };
   return;
 }
 
