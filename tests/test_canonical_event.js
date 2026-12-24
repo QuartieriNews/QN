@@ -16,6 +16,7 @@ const { dedupeSourceEvents } = require(path.join(nodes, 'dedupe-source-events.js
 const { computeEventEnd } = require(path.join(nodes, 'parse-duration.js'));
 const { computeSourceHash } = require(path.join(nodes, 'compute-source-hash.js'));
 const { verifiedRecord } = require(path.join(nodes, 'event-review.js'));
+const { mergeDuplicateEvents } = require(path.join(nodes, 'merge-duplicate-events.js'));
 
 let checks = 0; let failures = 0;
 function check(label, actual, expected) {
@@ -31,6 +32,8 @@ function throws(label, fn, pattern) {
 
 const NOW = '2026-09-01T08:00:00.000Z';
 const RUN = { discovery_strategy: 'manual_url_collection', retrieved_at: '2026-08-31T10:00:00Z', collected_at: '2026-08-30T10:00:00Z', original: 'originale_inventato.json' };
+const at = (retrieved_at) => Object.assign({}, RUN, { retrieved_at });
+const LATER = at('2026-09-01T07:30:00Z');
 const LONG = 'Un incontro inventato sulla storia del mercato rionale, aperto a chiunque abiti nel quartiere.';
 const raw = (over) => Object.assign({
   id: '1000000000000001', url: 'https://www.facebook.com/events/1000000000000001/', inputUrl: 'https://www.facebook.com/events/1000000000000001/',
@@ -66,6 +69,8 @@ const child = (d) => ({ id: `9${d.replace(/-/g, '')}`, utcStartDate: `${d}T18:00
 const series = (shown, over) => Object.assign({ id: child(shown).id, utcStartDate: child(shown).utcStartDate, hasChildEvents: true, eventFrequency: 'WEEKLY',
   childEvents: ['2026-10-02', '2026-10-09', '2026-09-25'].map(child) }, over);
 const days = (d) => d.occurrences.map((o) => `${o.start_at_utc.slice(5, 10)} ${o.status}`);
+const saved = (d) => JSON.parse(JSON.stringify(d));
+const human = (d) => Object.assign({}, d, { geography: Object.assign({}, d.geography, { publication_zone_id: 'ostia', municipality_code: 'X', geo_verification_status: 'human_verified' }) });
 
 console.log('Phase 1.3 — the source object');
 {
@@ -231,15 +236,14 @@ console.log('The file already on Drive');
     throws(`${label} is not «no file»: the event stops`, () => canonical({}, {}, RUN, bad), /not a canonical file/);
   }
   throws('nor is it for the claim', () => c.claim(Object.assign({}, prepared([raw()]).items[0], { previous: { error: 'timeout' } }), NOW), /not a canonical file/);
-  const human = Object.assign({}, old, { geography: Object.assign({}, old.geography, { publication_zone_id: 'ostia', municipality_code: 'X', geo_verification_status: 'human_verified' }) });
-  const h = doc({}, { geo: { reject_reason: 'ai_disagreement' } }, RUN, human);
+  const h = doc({}, { geo: { reject_reason: 'ai_disagreement' } }, RUN, human(old));
   check('the zone a person set wins, and the difference is recorded', [h.geography.publication_zone_id, h.geography.geo_conflict, h.quality.reject_reason, h.quality.requires_review], ['ostia', true, null, true]);
-  const again = (reject) => { const d = doc({}, { geography: { publication_zone_id: '' }, geo: { reject_reason: reject } }, RUN, human); return [d.geography.publication_zone_id, d.geography.geo_conflict, d.quality.review_flags.includes('geo_conflict')]; };
+  const again = (reject) => { const d = doc({}, { geography: { publication_zone_id: '' }, geo: { reject_reason: reject } }, RUN, human(old)); return [d.geography.publication_zone_id, d.geography.geo_conflict, d.quality.review_flags.includes('geo_conflict')]; };
   check('Phase 5.1: a code that says the place is another one is a conflict', ['outside_rome', 'name_coord_mismatch'].map(again), [['ostia', true, true], ['ostia', true, true]]);
-  check('and one that finds no place is not', [...['venue_unresolved', 'zone_unknown', 'ai_disagreement'].map(again), doc({}, { geography: {}, geo: undefined }, RUN, human).geography.geo_conflict], [['ostia', false, false], ['ostia', false, false], ['ostia', false, false], false]);
-  check('the same zone again is no conflict', doc({}, { geography: { publication_zone_id: 'ostia' } }, RUN, human).geography.geo_conflict, false);
+  check('and one that finds no place is not', [...['venue_unresolved', 'zone_unknown', 'ai_disagreement'].map(again), doc({}, { geography: {}, geo: undefined }, RUN, human(old)).geography.geo_conflict], [['ostia', false, false], ['ostia', false, false], ['ostia', false, false], false]);
+  check('the same zone again is no conflict', doc({}, { geography: { publication_zone_id: 'ostia' } }, RUN, human(old)).geography.geo_conflict, false);
   throws('the file of another event stops', () => canonical({}, {}, RUN, Object.assign({}, old, { content_id: 'qn:roma:evt:facebook:9' })), /previous file/);
-  throws('and so does an event read before its file', () => canonical({}, {}, Object.assign({}, RUN, { retrieved_at: '2026-08-01T00:00:00Z' }), old), /read later/);
+  throws('and so does an event read before its file', () => canonical({}, {}, at('2026-08-01T00:00:00Z'), Object.assign({}, old, { source: { retrieved_at: old.source.retrieved_at } })), /read later/);
   const taken = (over, media) => doc(over, {}, RUN, Object.assign({}, first, { media: [Object.assign({}, first.media[0], media)] })).media[0];
   const removed = { image_removed: true, copyright_status: 'do_not_use', image_local_path: 'foto/1.jpg', image_fetched_at: NOW, mime_type: 'image/jpeg' };
   const part = (m) => [m.image_removed, m.copyright_status, m.image_local_path, m.mime_type];
@@ -252,12 +256,17 @@ console.log('The file already on Drive');
 console.log('T31 — cancelled at source: the file it has is marked, and nothing else of it changes');
 {
   const first = Object.assign(doc(), { workflow: { generated_at: '2026-08-01T00:00:00Z', updated_at: '2026-08-01T00:00:00Z' } });
-  const off = doc({ isCanceled: true }, { article: undefined, editorial: undefined, verification: undefined, geography: undefined }, Object.assign({}, RUN, { retrieved_at: '2026-09-01T07:00:00Z' }), first);
+  const off = doc({ isCanceled: true }, { article: undefined, editorial: undefined, verification: undefined, geography: undefined }, at('2026-09-01T07:00:00Z'), first);
   check('lifecycle and review', [off.lifecycle.status, off.lifecycle.cancelled_at_source, off.quality.requires_review, ...published(off)], ['cancelled_at_source', true, true, false]);
   check('title, zone, class and verification stay', [off.article, off.geography, off.editorial, off.pilot], [first.article, first.geography, first.editorial, first.pilot]);
   check('and it says when', [off.source.last_seen_at, off.source.retrieved_at, off.workflow], ['2026-09-01T07:00:00.000Z', first.source.retrieved_at, { generated_at: '2026-08-01T00:00:00Z', updated_at: NOW }]);
   check('without a file none is written', canonical({ isCanceled: true }), null);
-  const back = doc({}, {}, RUN, off);
+  throws('a reading older than the one that found it cancelled does not bring it back', () => doc({}, {}, at('2026-09-01T06:59:59Z'), off), /read later/);
+  throws('nor does it go to the models', () => c.claim(Object.assign(prepared([raw()]).items[0], { previous: off }), NOW), /read later/);
+  throws('nor one older than the archiving', () => doc({}, {}, RUN, Object.assign({}, first, { source: off.source, lifecycle: { status: 'archived' } })), /read later/);
+  const tie = doc({}, {}, at('2026-09-01T07:00:00Z'), off);
+  check('of two readings of the same instant, the cancellation wins', [tie.lifecycle.status, tie.source.last_seen_at], ['cancelled_at_source', '2026-09-01T07:00:00.000Z']);
+  const back = doc({}, {}, LATER, off);
   check('and when the flag clears it is active again, for a person to look at', [back.lifecycle.status, back.lifecycle.cancelled_at_source, back.quality.requires_review, back.quality.review_flags], ['active', false, true, ['reactivated']]);
   const was = (status) => Object.assign({}, first, { lifecycle: { status, removed_from_source_at: NOW } });
   const state = (d) => [d.lifecycle.status, d.quality.requires_review, d.quality.review_flags];
@@ -276,7 +285,7 @@ console.log('T38 — one date of a series cancelled at source');
   check('it is still published', published(off), [true]);
   const after = doc(series('2026-10-02'), {}, RUN, off);
   check('the next run, when Facebook shows another date, still knows it', [days(after), after.series.next_occurrence], [['09-25 cancelled', '10-02 scheduled', '10-09 scheduled'], '2026-10-02T18:00:00.000Z']);
-  check('shown again without the flag, the date is back', days(doc(series('2026-09-25'), {}, RUN, off))[0], '09-25 scheduled');
+  check('shown again without the flag, the date is back; not in a reading of the same instant', [LATER, RUN].map((run) => days(doc(series('2026-09-25'), {}, run, off))[0]), ['09-25 scheduled', '09-25 cancelled']);
   const fewer = doc(series('2026-09-25', { childEvents: ['2026-09-25', '2026-10-02'].map(child) }), {}, RUN, first);
   check('a date the source no longer lists is kept, and no longer counts', [days(fewer), fewer.event.effective_end_utc], [['09-25 scheduled', '10-02 scheduled', '10-09 moved'], '2026-10-02T20:00:00.000Z']);
   check('and the series counts its dates', [first.series.occurrence_count, first.series.first_start_at_utc, first.series.last_start_at_utc], [3, '2026-09-25T18:00:00.000Z', '2026-10-09T18:00:00.000Z']);
@@ -344,6 +353,10 @@ console.log('Phase 3.4 — an exhibition that Facebook gives as its first and it
   check('the old closing day cancelled while the new one is on: not cancelled, and a person looks at it', [read(longer, 'Prorogata al 31 gennaio 2027.'), kept.lifecycle.status, kept.event.effective_end_utc, kept.quality.review_flags, published(kept)], ['period', 'active', '2027-01-31T17:00:00.000Z', ['period_or_repeats_unclear', 'occurrence_cancelled'], [false]]);
   const before = doc(of(two, 'Cento opere.'));
   const after = canonical(shown, undefined, RUN, before).doc;
+  const rows = [longer.slice(0, 2), longer.slice(1)].map((dates) => raw(of(dates, 'Prorogata al 31 gennaio 2027.')));
+  check('read in two rows with different dates, it is read again on all of them', prepared(rows).items.map((x) => [x.extra.dates.reading, x.extra.dates.start_at_utc, x.extra.dates.end_at_utc]), [['period', longer[0].utcStartDate, longer[2].utcEndDate]]);
+  const partOff = saved(before); partOff.occurrences[0].status = 'cancelled';
+  check('one of its days cancelled in a reading of the same instant: not certain either', days(doc(shown, {}, RUN, partOff)), ['09-14 cancelled', '03-08 scheduled']);
   check('a file written as a series keeps its identity when it becomes a period', [after.content_id === before.content_id, before.series !== null, after.series, after.occurrences, after.pilot.first_written_at], [true, true, null, null, before.pilot.first_written_at]);
 }
 
@@ -371,10 +384,72 @@ console.log('DEC-015 — a verification counts for the record it was asked about
   check('an answer that says no is not a missing one', later({}, { verification: Object.assign({}, verification, { passed: false, reject_reason: 'editorial_uncertain', flags: ['second_verification_date'] }) })[1], ['second_verification_date']);
 }
 
+console.log('T38, Phase 2.1 — the rows of one series in one reading: no date, id or cancellation of theirs is lost');
+{
+  const row = (shown, dates, over) => raw(series(shown, Object.assign({ childEvents: dates.map(child) }, over)));
+  const one = (rows, run, old) => { const { items, report } = prepared(rows, run); return Object.assign(c.canonicalEvent(Object.assign(items[0], READY), run || RUN, NOW, old), { rows: items.length, item: items[0], dropped: report.same_series.length }); };
+  const all = ['2026-09-25', '2026-10-02', '2026-10-09']; const off = { isCanceled: true };
+  check('two dates cancelled, each by its own row', days(one([row(all[0], all, off), row(all[1], all, off), row(all[2], all)]).doc), ['09-25 cancelled', '10-02 cancelled', '10-09 scheduled']);
+  check('and when they are all of them, the series is', c.claim(prepared(all.map((d) => row(d, all, off))).items[0], NOW).action, 'cancelled_at_source');
+  const moved = { utcStartDate: child('2026-10-01').utcStartDate };
+  check('the date a row gives itself wins over the lists, cancelled or not', [off, {}].map((o) => one([row(all[0], all), row(all[1], all, Object.assign({}, moved, o))]).doc).map((d) => [...days(d), d.occurrences[1].end_at_utc]),
+    [['09-25 scheduled', '10-01 cancelled', '10-09 scheduled', '2026-10-01T20:00:00.000Z'], ['09-25 scheduled', '10-01 scheduled', '10-09 scheduled', null]]);
+  check('two rows of the same hour are one date, off if one of them is', days(one([row(all[0], all, off), row(all[0], all, { id: '5' })]).doc), ['09-25 cancelled', '10-02 scheduled', '10-09 scheduled']);
+  const file = one([row(all[0], all, off)]).doc;
+  check('a row that does not stay says that its date is back, unless it was read with the file', [LATER, RUN].map((run) => days(one([row(all[0], all), row(all[1], all, off)], run, file).doc).slice(0, 2)),
+    [['09-25 scheduled', '10-02 cancelled'], ['09-25 cancelled', '10-02 cancelled']]);
+  check('T25: of the same row twice, whichever stays, the cancellation does', [[off, {}], [{}, off]].map((two) => [raw, (o) => row(all[0], all, o)].map((make) => prepared(two.map(make)).items.map((i) => [i.is_cancelled_source_flag, i.extra.has_child_events]))), [[[[true, false]], [[true, true]]], [[[true, false]], [[true, true]]]]);
+  check('nor is it lost with a row that does not stay', [[off, {}], [{}, off]].map((two) => days(one([row(all[0], all, off), ...two.map((o) => row(all[1], all, o))]).doc)[1]), ['10-02 cancelled', '10-02 cancelled']);
+  const twice = (a, b) => [[a, b], [b, a]].map((rows) => days(one(rows).doc));
+  check('and its dates are the ones it has, moved between the two or without their ids', [twice(row(all[1], all), row(all[1], all, Object.assign({ imageUrl: null }, moved))).map((d) => d.length), twice(...[1, 2].map(() => row(all[0], [], { childEvents: all.map((d) => Object.assign(child(d), { id: null })) })))[0]],
+    [[3, 3], ['09-25 scheduled', '10-02 scheduled', '10-09 scheduled']]);
+  check('the row of one date without its list is still the series', [0, 1].map((i) => { const two = [row(all[0], all), row(all[0], [], { hasChildEvents: false })]; return days(one(i ? two.reverse() : two).doc).length; }), [3, 3]);
+  const kept = one([row(all[0], all.slice(0, 2))]);
+  const wider = [row(all[0], all.slice(0, 2)), row(all[1], [all[1], all[2], '2026-10-16'])];
+  const next = one(wider, LATER, kept.doc);
+  check('lists that differ: the file is found by a date of the row that does not stay', [next.item.source_event_id, next.item.file_names.includes(kept.name), next.name, next.doc.content_id], [child(all[1]).id, true, kept.name, kept.doc.content_id]);
+  check('and the series has the dates of both', days(next.doc), ['09-25 scheduled', '10-02 scheduled', '10-09 scheduled', '10-16 scheduled']);
+  const chain = one([row(all[0], all.slice(0, 2)), row(all[2], [all[2], '2026-10-16']), row(all[1], all.slice(1)), row('2026-10-23', ['2026-10-16', '2026-10-23'])]);
+  check('rows that only another one ties are one series too, and its dates keep their end', [chain.rows, chain.dropped, chain.doc.occurrences.map((o) => Boolean(o.end_at_utc))], [1, 3, [true, true, true, true, true]]);
+  check('a row without an id ties nothing (DEC-027), nor does one that is no series', c.sourceEvents([raw({ id: null }), raw({ id: child(all[2]).id }), row(all[0], all), row(all[1], all, { id: null })], RUN).sources.length, 4);
+}
+
+console.log('CONTRATTI.md section 7 — a new reading of an event the fusion had touched');
+{
+  const web = (d, event) => Object.assign(saved(d), { content_id: 'qn:roma:evt:web:inventato', event: Object.assign({}, d.event, event), source: Object.assign({}, d.source, { type: 'web_page', url: 'https://ente.example/1' }),
+    pilot: { source_title: d.pilot.source_title, first_written_at: '2026-09-02T00:00:00.000Z' } });
+  const event = (d) => [d.event.start_at_utc.slice(11, 16), d.event.price_text, d.event.venue];
+  const first = doc(); const half = { start_at_utc: '2026-09-25T18:30:00.000Z', end_at_utc: '2026-09-25T20:30:00.000Z', effective_end_utc: '2026-09-25T20:30:00.000Z' };
+  const copy = web(first, Object.assign({ price_text: '5 euro' }, half));
+  const [merged] = mergeDuplicateEvents([first, copy]);
+  const same = saved(doc({}, {}, LATER, merged)); const later = saved(doc({ utcStartDate: half.start_at_utc }, {}, LATER, merged));
+  check('the start is the one of the source, and what only the copy gave stays', [merged, same, later].map(event), [['18:30', '5 euro', 'Biblioteca Inventata'], ['18:00', '5 euro', 'Biblioteca Inventata'], ['18:30', '5 euro', 'Biblioteca Inventata']]);
+  check('and the file says which field came from the copy, and no more', [Object.keys(same.pilot.filled_from).sort(), same.pilot.native], [['event.price_text', 'pilot.lead_url'], { 'event.price_text': null }]);
+  check('without the copy the fusion puts back no older start, and takes the price away', [same, later].map((d) => event(mergeDuplicateEvents([d])[0]).slice(0, 2)), [['18:00', null], ['18:30', null]]);
+  check('with the copy it takes both again', [same, later].map((d) => event(mergeDuplicateEvents([d, copy])[0]).slice(0, 2)), [['18:30', '5 euro'], ['18:30', '5 euro']]);
+  check('a price the source gives now is its own', event(mergeDuplicateEvents([saved(doc({ ticketsInfo: { price: '7 euro' } }, {}, LATER, merged))])[0])[1], '7 euro');
+  const [sold] = mergeDuplicateEvents([first, web(first, { booking_url: 'https://ente.example/posti' })]);
+  const unsold = saved(doc({ ticketsInfo: null }, {}, LATER, sold));
+  check('nor does an address the source gave once come back', [sold, unsold, mergeDuplicateEvents([unsold])[0]].map((d) => d.event.booking_url), ['https://ente.example/posti', 'https://ente.example/posti', null]);
+  const room = { location: { name: 'Biblioteca Inventata' } }; const place = (d) => [d.event.address, d.event.latitude];
+  const partly = mergeDuplicateEvents([doc(room), copy])[0]; const partlyRead = saved(doc(room, {}, LATER, partly));
+  check('the address a copy gave stays, and the zone waits for it', [place(partlyRead), partlyRead.pilot.geo_recompute], [['Via Inventata 10', 41.9], { venue: 'Biblioteca Inventata', address: null, latitude: null, longitude: null }]);
+  const elsewhere = { location: { name: 'Altro luogo inventato' } };
+  check('not for another place', [partly, human(partly)].map((old) => { const d = saved(doc(elsewhere, {}, LATER, old)); return [d.event.venue, ...place(d), d.pilot.geo_recompute, d.event.price_text]; }), [1, 2].map(() => ['Altro luogo inventato', null, null, undefined, '5 euro']));
+  check('nor after the copy is gone', mergeDuplicateEvents([partlyRead]).map((d) => [...place(d), d.pilot.geo_recompute]), [[null, null, undefined]]);
+  const verified = mergeDuplicateEvents([human(partly), copy])[0]; const again = (over) => saved(doc(over, { geography: { publication_zone_id: 'ostia' } }, LATER, verified));
+  check('the place whose zone a person set stays too, while the source says no other', [room, { location: null }, elsewhere].map((over) => [again(over).event.venue, ...place(again(over)), again(over).pilot.geo_recompute]),
+    [['Biblioteca Inventata', 'Via Inventata 10', 41.9, undefined], ['Biblioteca Inventata', 'Via Inventata 10', 41.9, undefined], ['Altro luogo inventato', null, null, undefined]]);
+  check('and no mark asks for that zone again', 'geo_recompute' in saved(doc(room, {}, LATER, human(partly))).pilot, false);
+  check('and the fusion finds nothing to ask', mergeDuplicateEvents([again(room), copy])[0].quality.review_flags, []);
+  const doubt = Object.assign({}, human(first), { quality: Object.assign({}, first.quality, { requires_review: true, review_flags: ['geo_conflict', 'duplicate_doubt'] }), pilot: Object.assign({}, first.pilot, { merge_review: { flags: ['geo_conflict'], reject_reason: null } }) });
+  check('the review a new reading or a cancellation asks for is not the fusion\'s to withdraw', [{}, { isCanceled: true }].map((over) => mergeDuplicateEvents([saved(doc(over, {}, LATER, doubt))])[0].quality.requires_review), [true, true]);
+}
+
 console.log('DEC-025 rule 2 — the mark the fusion left goes away when the event is written with its own zone');
 {
   const old = doc(); old.pilot.geo_recompute = { venue: 'Altrove', address: null, latitude: null, longitude: null };
-  check('no mark in the file, and the rest of what the pilot knew stays', ['geo_recompute' in JSON.parse(JSON.stringify(doc({}, {}, RUN, old))).pilot, doc({}, {}, RUN, old).pilot.first_written_at], [false, old.pilot.first_written_at]);
+  check('no mark in the file, and the rest of what the pilot knew stays', [['geo_recompute', 'filled_from', 'native', 'derived'].some((k) => k in saved(doc({}, {}, RUN, old)).pilot), doc({}, {}, RUN, old).pilot.first_written_at], [false, old.pilot.first_written_at]);
 }
 
 console.log('Phase 2.1 — the identity of an event does not change');
