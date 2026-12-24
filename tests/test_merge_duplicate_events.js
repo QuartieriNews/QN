@@ -459,6 +459,35 @@ console.log('precedence inside a rank and whole groups, DEC-025 rules 1 and 4');
   check('a file without pilot.first_written_at stops the merge and names the file', /qn:roma:evt:facebook:7: pilot\.first_written_at missing/.test(msg || ''), true);
 }
 
+console.log('DEC-102, DEC-024 point 3 — an event found on a registry page waits for the owner, outside the merge');
+{
+  const event = (start, over) => Object.assign({ start_at_utc: start, end_at_utc: null, date_precision: 'start_only', venue: 'Sala Comune Esempio', booking_url: null }, over);
+  const one = (id, type, written, over, pilot) => ev(id, type, 'Festa di Quartiere 2026', null,
+    { event: event('2026-11-14T15:00:00Z', over), pilot: Object.assign({ source_title: 'Festa di Quartiere 2026', first_written_at: `2026-11-${written}T08:00:00Z` }, pilot) });
+  const page = (id, written, pilot) => one(id, 'facebook_event', written, { start_at_utc: '2026-11-14T15:30:00Z', booking_url: 'https://biglietti.example/pagina' }, Object.assign({ da_approvare: true }, pilot));
+  const links = (d) => [d.pilot.duplicate_of, d.pilot.lead_url, d.pilot.duplicates, d.event.start_at_utc, d.event.booking_url, d.quality.review_flags];
+  const own = (d) => links(JSON.parse(JSON.stringify(d)));
+  for (const [label, docs] of [
+    ['written first, it does not hide the one the owner collected', [page('fb:1', '01'), one('fb:2', 'facebook_event', '10')]],
+    ['written after, it gives the owner\'s neither its link nor its fields', [one('fb:2', 'facebook_event', '01'), page('fb:1', '10')]],
+    ['nor does it hide the organiser\'s own page', [page('fb:1', '01'), one('web:2', 'web_page', '10')]],
+  ]) check(label, mergeDuplicateEvents(docs).map(links), docs.map(own));
+  const byName = page('fb:1', '01'); delete byName.pilot.da_approvare; byName.source.discovery_strategy = 'registry_page';
+  check('its provenance is enough to know it', mergeDuplicateEvents([byName, one('fb:2', 'facebook_event', '10')]).map((d) => d.pilot.duplicate_of), [undefined, undefined]);
+  check('and one the owner collected merges as before', mergeDuplicateEvents([one('fb:1', 'facebook_event', '01', {}, { da_approvare: false }), one('fb:2', 'facebook_event', '10')])[1].pilot.duplicate_of, 'fb:1');
+  const nameless = page('fb:1', '01'); delete nameless.pilot.source_title;
+  check('it stops no merge either', mergeDuplicateEvents([nameless, one('fb:2', 'facebook_event', '10')]).length, 2);
+  for (const pending of [false, true]) {
+    const before = [one('fb:2', 'facebook_event', '01'), page('fb:1', '10', { da_approvare: false })];
+    const tied = mergeDuplicateEvents(before);
+    check('(an earlier run had tied them)', [tied[0].pilot.lead_url, tied[1].pilot.duplicate_of], ['https://esempio.it/fb:1', 'fb:2']);
+    tied[0].pilot.review_pending = pending; tied[1].pilot.da_approvare = true;
+    check(`the links and the fields of an earlier run go away${pending ? ', from an element in the queue too' : ''}`, mergeDuplicateEvents(tied).map(links), before.map(own));
+  }
+  const node = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'workflows', 'staging_C_fusion.json'), 'utf8')).nodes.find((n) => n.name === 'Fusione');
+  check('the node of staging_C_fusion is this file', node.parameters.jsCode, fs.readFileSync(FILE, 'utf8'));
+}
+
 console.log('n8n adapter branch — exact committed file, stubbed $input/require');
 {
   const src = fs.readFileSync(FILE, 'utf8');
