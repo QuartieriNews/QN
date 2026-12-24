@@ -208,6 +208,29 @@ console.log('T-GEO-18 the codes and values are those of gazetteer.json');
 check('reject_reason', [...seenRejects].filter((c) => !GAZ.reject_reasons.some((x) => x.code === c && x.blocks_publication)), []);
 check('geo_logic_revision is the one of prompts/CHANGELOG.md', read('prompts', 'CHANGELOG.md').includes(`\`geo_logic_revision\` = ${m.GEO_LOGIC_REVISION} |`), true);
 
+console.log('T-GEO-19 the contacts of a source, all invented here, never reach a model');
+for (const [mark, forms] of Object.entries({
+  telefono: ['06 1234567', '+39 333 1234567', '333/1234567', '(06) 1234.5678', '06.58 12 34 56', '06.12.41.11.75', '06.55.1934', '0039 06 1234567', '+39 (0)6 1234567', '800 123 456', '+44 20 7946 0123', '333\n1234567', '𝟑𝟑𝟑 𝟏𝟐𝟑𝟒𝟓𝟔𝟕', '3️⃣3️⃣3️⃣ 1234567', '333 \u200b1234567', '333 · 1234567', '33 31 23 45 67', '393331234567',
+    '06.32 123 456', '06.32-123456', '06.32 - 123 456', '06.32/123.456', '06.32 12 345', '06.32 12.34.56', '06.32 1234', '02.32 123 456', '+39 06.32 123 456', '06/2012 345', '333/2012 345', '06/2034 5678', '0774/2012 34'],
+  email: ['nome@sito.it', 'nome @ sito.it', 'nome@ sito .it', 'nome(at)sito.it', 'NOME [at] SITO [dot] IT', 'nome[chiocciola]sito.live', 'n.cognome@a.sito.eu', 'nome＠sito.it'],
+  link: ['facebook.com/nome.cognome', 'https://sito.example/a?b=1', 'www.sito.live', 'SITO.IT', 'wa.me/393331234567', 'tiktok.com/@nome'], profilo: ['@nome', '@nome.cognome_1'], conto: ['IT60X0542811101000000123456', 'IT 60 X 05428 11101 000000123456', '1234567890123456'],
+  codice: ['XXXYYY00A00X000X', 'xxxyyy00a00x000x', 'XXX YYY 00A00 X000 X', 'XXXYYY 00 A 00 X 000 X'],
+})) check(`[${mark}]`, forms.map((t) => m.maskContacts(`Info ${t}. Via Inventata 5`)), forms.map(() => `Info [${mark}]. Via Inventata 5`));
+check('two numbers, a label, and what stands beside a number', ['tel. 1234567', 'WhatsApp al 123 4567', '06 123456 06 765432', '333 1234567/06 5551234', '06 1234567 18 dicembre', '333 123456 10.30-19.00', '06 123456 2/12/2026', '09.00-13.00 06 1234567', '09.00 06 1234567', '00184 06 1234567', 'via Appia 301 06 1234567', '3331234567 5 €', '06 123456\n2 sale', 'cellulare n. 3331234567', 'Protocollo 0612345678', 'la proposta al numero 0612345678', 'la proposta al 333 2012345', 'n. 045/2026 06 1234567', '03/10 10/10 06 1234567', '03/10 21.00 333 1234567', '21.00 06.32 123 456', '21.00 3331234567', '09.00 3331234567', null].map(m.maskContacts),
+  ['tel. #', 'WhatsApp al #', '# #', '#/#', '# 18 dicembre', '# 10.30-19.00', '# 2/12/2026', '09.00-13.00 #', '09.00 #', '00184 #', 'via Appia 301 #', '# 5 €', '#\n2 sale', 'cellulare n. #', 'Protocollo #', 'la proposta al numero #', 'la proposta al #', 'n. 045/2026 #', '03/10 10/10 #', '03/10 21.00 #', '21.00 #', '21.00 #', '09.00 #', ''].map((x) => x.replace(/#/g, '[telefono]')));
+const stay = ['via Appia 1234', '00184', 'via Appia 300 00184 Roma', 'dalle 10.30 alle 19.00', '09.00-13.00 / 15.00-18.00', '24/12/2026', '03/10/26-08/11/26', '03 10 2026', '05 06 07 08 dicembre', '(+6)\n21/11/2026', '1939-1945', '350.000.000 euro', '€ 350.000.000', 'Hotel 1234567', 'Live @ P.zza Inventata', 'Live@Sala', 'DJ @ Casale. Info e posti', 'Roma.Info', 'P.le/Via Appia', '🧘‍♂️ ❤️'];
+check('dates, hours, prices, street numbers, postcodes and names of places stay', stay.map(m.maskContacts), stay);
+const acts = ['n. 045/2026', 'QC/030456/2026', 'CO/2026/0061234', 'CF/312345/2026', 'QC/2026/06', 'determinazione n. 2026/0654321', 'determinazione n. 012/2026 100', 'n. 045/2026 10.30', 'n. 045/2026 12 dicembre', 'proposta di deliberazione numero 0612345678', 'protocollo CF/2026/0312345',
+  'interrogazione numero ABC 31234 2026', 'mozione QN 03123 2026', 'ordinanza del Sindaco n. 0312345', 'prot. n. 0312345', 'repertorio n. 0312345', 'CIG 0123456789'];
+check('the number of an act stays', acts.map(m.maskContacts), acts);
+const rows = ['03/10, 10/10, 17/10', '03/10 10/10 17/10 24/10', '31.10 07.11 14.11', '03/10-08/11/2026', '03/10 21.00', '03/10 21.00 10/10 21.00', '06.30 150 posti', 'ore 06.30 2026', '06.30 12 13 14 dicembre', '06.30 00184 Roma', '06.30 21/12/2026', '06.30 - 12.30'];
+check('days in a row and an early hour stay', rows.map(m.maskContacts), rows);
+const contacts = { title: 'Festa @nome', description: 'Garbatella, 333 1234567' };
+check('masked in every field of the input, not in the item the tables read', [Object.values(JSON.parse(m.buildModelInput(ev({ name: 'Sala 06 1234567', city: 'nome@sito.it', address: 'sito.it' }, contacts), geo).user.split('\n')[1])), m.readItem(ev({}, contacts), geo).description],
+  [['Festa [profilo]', 'Garbatella, [telefono]', 'Sala [telefono]', '[email]', '[link]'], contacts.description]);
+const masking = fs.readdirSync(path.dirname(FILE)).map((f) => read('code-nodes', f)).filter((s) => s.includes('maskContacts')).map((s) => (s.match(/\/\* -+ contacts: [^]*?end of contacts -+ \*\//) || ['none'])[0]);
+check('every node that masks carries the same text', [new Set(masking).size, masking.includes('none')], [1, false]);
+
 console.log('T-GEO-30 the n8n adapter, from the exact committed file');
 const source = fs.readFileSync(FILE, 'utf8');
 function adapter(json, files) {

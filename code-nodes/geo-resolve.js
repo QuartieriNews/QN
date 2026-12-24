@@ -462,10 +462,49 @@ Do not explain your reasoning. Return the field values only.
 ALLOWED VALUES:
 `;
 
+/* ----- contacts: the same text in every Code node that masks ----------------- */
+
+/** A text for a model without its emails, web addresses, profiles, phones, bank accounts and personal tax
+ *  codes. Dates, hours, prices, street numbers, postcodes and act numbers stay: PLAIN is read first, and no
+ *  phone runs into one. Known limits, not masked: a VAT number, and a profile written without its «@». */
+const maskContacts = (() => {
+  const TLD = String.raw`(?:it|com|org|net|eu|IT|COM|ORG|NET|EU)(?![\p{L}\p{N}])`;
+  const AT = String.raw`\s?[(\[{]\s?(?:at|At|AT|chiocciola)\s?[)\]}]\s?`;
+  const DOT = String.raw`\s?(?:\.|[(\[{]\s?(?:dot|punto)\s?[)\]}])\s?`;
+  const REST = String.raw`(?:[^\s<>"«»]*[^\s<>"«».,;:!?)\]])?`;
+  const EMAIL = String.raw`[\p{L}\p{N}._%+'-]{1,64}(?:(?:\s?@\s?|${AT})(?:[\p{L}\p{N}-]{1,63}${DOT}){1,5}?${TLD}|(?:@|${AT})[\p{L}\p{N}-]{1,63}(?:\.[\p{L}\p{N}-]{1,63})+)`;
+  const LINK = String.raw`(?:[Hh][Tt]{2}[Pp][Ss]?:\/\/|[Ww]{3}\.)[^\s<>"«»]${REST}|(?<![\p{L}\p{N}-])(?:[\p{L}\p{N}-]{1,63}\.){1,5}(?:${TLD}(?:[\/?#]${REST})?|(?:me|gl|gle|ly|be|ee|tv|info|app|link|live|co|io|page)\/${REST})`;
+  const DAY = String.raw`(?:0?[1-9]|[12]\d|3[01])`, MONTH = '(?:0?[1-9]|1[0-2])', YEAR = String.raw`(?:19[5-9]|20[0-4])\d`;
+  const SEP = String.raw`[\s.\/()_*|·•\u2010-\u2014-]`, D = String.raw`(?:${SEP}{0,4}\d)`, NEXT = String.raw`0\d${D}{5}|3\d\d${D}{6}`, GAP = String.raw`[\s,–-]{1,3}`;
+  const TIME = String.raw`(?:[01]?\d|2[0-4])[.:][0-5]\d(?!\d|[.:]\d)`, DM = String.raw`${DAY}[.\/]${MONTH}(?!\d)`;
+  const KNOWN = [String.raw`${DAY}[.\/-]${MONTH}[.\/-](?:(?:19|20)\d\d(?!\d|\.\d)|\d\d(?!\d|[.\/]\d|-\d(?!\d?[.\/])))|${DAY} ${MONTH} (?:19|20)\d\d(?!\d)`,
+    String.raw`(?:${DAY}[\s,.\/-]{1,3}(?:e\s)?){0,9}${DAY}\s(?:gen(?:naio)?|feb(?:braio)?|mar(?:zo)?|apr(?:ile)?|mag(?:gio)?|giu(?:gno)?|lug(?:lio)?|ago(?:sto)?|set(?:tembre)?|ott(?:obre)?|nov(?:embre)?|dic(?:embre)?)\b`,
+    String.raw`${DM}(?:${GAP}(?:${TIME}|${DM})){1,9}`, String.raw`0(?:0[01]\d\d|[1-4]100)(?!\d)`].join('|');
+  const ON = String.raw`[\s\/-]{1,3}(?!${KNOWN}|${TIME}|${YEAR}(?!\d))\d`; // what follows «06.32» when it is no hour
+  const N = String.raw`(?:n|nr|numero|cf)[\s.:°]{1,3}`;
+  const ACT = String.raw`(?:(?:propost|deliber|determin|mozion|ordinanz|interrogazion|protocoll|repertori)\p{L}{1,8}(?:\sd\p{L}{1,4}\s\p{L}{2,20}){0,2},?\s|prot\.?\s?)`;
+  const PLAIN = [KNOWN, String.raw`(?!0(?:6[.:]\d\d|\d[.:]\d\d(?=${ON}[\s.\/-]?\d[\s.\/-]?\d[\s.\/-]?\d[\s.\/-]?\d))${ON}(?:[\s.\/-]?\d){3,6}(?!\d))${TIME}`,
+    String.raw`\d{1,3}(?:\.\d{3}){0,4}(?:,\d\d?)?\s?(?:€|(?:di )?euro\b)|(?:€|\beuro)\s?\d{1,3}(?:\.\d{3}){0,4}(?!\d)`,
+    String.raw`\d{1,7}\/${YEAR}(?!\d|${SEP}{1,4}(?!${KNOWN}|${TIME}|${NEXT})\d[\s.]?\d)|${YEAR}\/\d{3,9}(?!\d)`,
+    String.raw`(?<=${ACT}${N}|\bCIG[\s:]{1,3})(?:\d{5,12}|\d{1,7}\/${YEAR})(?!\d)|(?<=${ACT}(?:${N})?(?:\p{L}{2,4}\s)?)\d{3,6}\s${YEAR}(?!\d)`].join('|');
+  const MORE = String.raw`(?:(?!\s*\n|${SEP}{1,4}(?:${PLAIN}|${NEXT}))${D})`;
+  const PHONE = [String.raw`(?:\+|00)\s?\d{1,3}(?!${SEP}{0,4}(?:${PLAIN}))${D}{7}${MORE}{0,4}`, String.raw`\(?0\d{1,3}${D}{5}${MORE}{0,3}`,
+    String.raw`(?:39)?3\d\d${D}{6}${MORE}?|3\d(?:[ .\/-]\d\d){4}`, String.raw`8(?:0[03]|4\d|9\d)${D}{6}`,
+    String.raw`(?<=\b(?:tel|telefono|cell|cellulare|whats\s?app|infoline|fax|phone|mobile)[\s.:]{0,4}(?:(?:al|n|numero)[\s.:]{1,3})?)\d${D}{4,11}`].join('|');
+  const all = [[EMAIL, 'gu', '[email]'], [LINK, 'gu', '[link]'], [String.raw`(?<![\p{L}\p{N}])@[\p{L}\p{N}_](?:[\p{L}\p{N}_.]*[\p{L}\p{N}_])`, 'gu', '[profilo]'],
+    [String.raw`(?<![\p{L}\p{N}])(?:IT\s?\d\d\s?[A-Z](?:\s?\d){10}(?:\s?[\dA-Z]){12}|\d{16})(?![\p{L}\p{N}])`, 'giu', '[conto]'],
+    [String.raw`(?<![\p{L}\p{N}])[A-Z]{3}\s?[A-Z]{3}\s?\d\d\s?[A-Z]\s?\d\d\s?[A-Z]\s?\d{3}\s?[A-Z](?![\p{L}\p{N}])`, 'giu', '[codice]'],
+    [String.raw`(?<!\d)(?:(${PLAIN})|(?:${PHONE})(?!\d))`, 'giu', '[telefono]']].map(([what, flags, by]) => [new RegExp(what, flags), by]);
+  return (value) => all.reduce((t, [what, by]) => t.replace(what, (m, plain) => (typeof plain === 'string' ? m : by)),
+    (typeof value === 'string' ? value : '').replace(/[\u{1D7CE}-\u{1D7FF}\uFF10-\uFF19\uFF20]/gu, (d) => d.normalize('NFKC')).replace(/(?<=\d)[\uFE0E\uFE0F\u20E3]+|[\u00AD\u200B\u200C\u200E\u200F\u2060]/g, ''));
+})();
+
+/* ----- end of contacts ------------------------------------------------------- */
+
 /** The messages of one pass, the same for both: neither sees the other's answer, and neither sees
- *  `isOnline`, the coordinates or `location.id` (gazetteer.json → resolution). */
+ *  `isOnline`, the coordinates, `location.id` (gazetteer.json → resolution) or a contact of the source. */
 function modelInput(ctx, geo) {
-  const cut = (s, max) => [...s.trim().slice(0, 2 * max)].slice(0, max).join('');
+  const cut = (s, max) => [...maskContacts(s).trim().slice(0, 2 * max)].slice(0, max).join('');
   const field = (v) => cut(text(v), MAX_FIELD);
   const record = {
     title: cut(ctx.title, MAX_TEXT),
@@ -692,7 +731,7 @@ function buildModelInput(item, geo) {
 
 if (typeof $input === 'undefined') {
   module.exports = { GEO_LOGIC_REVISION, PROMPT, norm, municipalityCode, slimGazetteer, loadGeo, lookup, readItem,
-    guardTierA, guardTierB, matchTiers, buildModelInput, validateModelAnswer, needsSecondPass, reconcile,
+    guardTierA, guardTierB, matchTiers, maskContacts, buildModelInput, validateModelAnswer, needsSecondPass, reconcile,
     resolveGeography };
   return;
 }
