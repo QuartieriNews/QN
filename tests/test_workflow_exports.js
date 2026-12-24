@@ -744,14 +744,15 @@ check('the download keeps the run_limit the reading passes', runLimit({ run_limi
   const y = (nm) => node(nm).position[1];
   const into = (name) => Object.entries(L.connections).filter(([, v]) => (v.main || []).some((br) => (br || []).some((x) => x.node === name))).map(([k]) => k);
   // an expression of the export, run on invented data: `data` gives what $('node') has
-  const run = (v, json, data) => new Function('$', '$json', `return (${String(v).replace(/^=\{\{/, '').replace(/\}\}$/, '')});`)((nm) => ({ first: () => ({ json: data[nm] }), item: { json: data[nm] }, all: () => data[nm].map((x) => ({ json: x })) }), json);
+  const run = (v, json, data) => new Function('$', '$json', `return (${String(v).replace(/^=\{\{/, '').replace(/\}\}$/, '')});`)((nm) => ({ isExecuted: nm in data, first: () => ({ json: data[nm] }), item: { json: data[nm] }, all: () => data[nm].map((x) => ({ json: x })) }), json);
   const cond = (nm, json, data) => !!run(node(nm).parameters.conditions.conditions[0].leftValue, json, data);
   const raw = (nm, json, data) => JSON.parse(run(node(nm).parameters.jsonOutput, json, data));
   const codes = L.nodes.filter((n) => n.type === 'n8n-nodes-base.code');
-  check('T-A4-09 lettura: its four Code nodes are sitting-facts.js', codes.length === 4 && codes.every((n) => n.parameters.mode === 'runOnceForEachItem' && n.parameters.jsCode === fs.readFileSync(path.join(CODE, 'sitting-facts.js'), 'utf8')));
+  check('T-A4-09 lettura: its five Code nodes are sitting-facts.js', codes.length === 5 && codes.every((n) => n.parameters.mode === 'runOnceForEachItem' && n.parameters.jsCode === fs.readFileSync(path.join(CODE, 'sitting-facts.js'), 'utf8')));
   const http = L.nodes.filter((n) => n.type === 'n8n-nodes-base.httpRequest');
-  check('T-A4-09 lettura: it asks OpenAI alone, twice, never again on its own; both calls fit in a run', http.map((n) => n.name).sort().join() === 'Prima AI: legge,Seconda AI: rilegge' &&
-    http.every((n) => n.parameters.url === 'https://api.openai.com/v1/chat/completions' && !n.retryOnFail && n.onError === 'continueRegularOutput' && n.parameters.options.timeout <= 110000 && run(n.parameters.jsonBody, { body: { a: 1 } }) === '{"a":1}'));
+  check('T-A4-09 lettura: it asks OpenAI alone, twice and once more to write again, never again on its own; the calls fit in a run', http.map((n) => n.name).sort().join() === 'Prima AI: legge,Prima AI: riscrive,Seconda AI: rilegge' &&
+    http.reduce((s, n) => s + n.parameters.options.timeout, 0) <= 250000 &&
+    http.every((n) => n.parameters.url === 'https://api.openai.com/v1/chat/completions' && !n.retryOnFail && n.onError === 'continueRegularOutput' && run(n.parameters.jsonBody, n.name === 'Prima AI: riscrive' ? { rewrite: { a: 1 }, body: { b: 1 } } : { body: { a: 1 }, rewrite: { b: 1 } }) === '{"a":1}'));
   const drives = L.nodes.filter((n) => n.type === 'n8n-nodes-base.googleDrive');
   check('T-A4-09 lettura: it reads originali/ and letture/, never temporanei/, writes letture/ and costi/, and deletes and changes nothing', !/temporanei/.test(JSON.stringify(L.nodes.filter((n) => n.type !== 'n8n-nodes-base.code'))) &&
     drives.map((n) => `${n.name}:${n.parameters.operation || n.parameters.searchMethod || 'upload'}`).sort().join() === 'Cerca file:query,Salva file giudizi:upload,Salva file lettura:upload,Salva file tentativo:upload,Scarica lettura:download,Scarica seduta:download');
@@ -771,11 +772,14 @@ check('the download keeps the run_limit the reading passes', runLimit({ run_limi
     cond('Lettura già fatta?', {}, { Scelta: { next: { reading_id: 'f1' } } }) && !cond('Lettura già fatta?', {}, { Scelta: { next: { reading_id: null } } }) && out('Lettura già fatta?', 0).join() === 'Scarica lettura' && out('Lettura già fatta?', 1).join() === 'Prepara lettura' &&
     cond('Da leggere?', { ask: 'lettura' }) && !cond('Da leggere?', { ask: 'verifica' }) && out('Da leggere?', 0).join() === 'Prima AI: legge' && out('Da leggere?', 1).join() === 'Seconda AI: rilegge');
   const facts = raw('Prepara fatti', { answer: 1 }, { Domanda: { a: 1, stage: 'read' } });
-  const judged = (ask) => raw('Prepara giudizi', { v: 1 }, { Domanda: { ask, from: 'Domanda' }, Fatti: { from: 'Fatti' } });
+  const judged = (ask, more) => raw('Prepara giudizi', { v: 1 }, Object.assign({ Domanda: { ask, from: 'Domanda' }, Fatti: { from: 'Fatti' } }, more));
   check('T-A4-09 lettura: the answer of a model goes to sitting-facts.js whole, with what came before it', JSON.stringify(facts) === JSON.stringify({ a: 1, stage: 'facts', answer: { answer: 1 } }) &&
     [judged('lettura'), judged('verifica')].every((x, i) => x.from === ['Fatti', 'Domanda'][i] && x.stage === 'verdict' && x.answer.v === 1) && val('Senza giudizi', 'stage') === 'verdict' && node('Senza giudizi').parameters.includeOtherFields === true);
-  check('T-A4-09 lettura: the first costs are saved before the second model is asked, and it is asked only when there is something to check', out('Fatti').join() === 'Un file lettura,Da controllare?' && y('Un file lettura') < y('Da controllare?') &&
+  check('T-A4-09 lettura: the first costs are saved before the second model is asked, and it is asked only when there is something to check', out('Fatti').join() === 'Un file lettura,Da riscrivere?' && y('Un file lettura') < y('Da controllare?') &&
     cond('Da controllare?', { body: {} }) && !cond('Da controllare?', { body: null }) && out('Da controllare?', 0).join() === 'Seconda AI: rilegge' && out('Da controllare?', 1).join() === 'Senza giudizi' && into('Giudizi').sort().join() === 'Prepara giudizi,Senza giudizi');
+  check('T-A4-15 lettura: the second writing is asked after the first costs are saved, its own are saved before the check, and the check reads what came out of it', y('Un file lettura') < y('Da riscrivere?') && cond('Da riscrivere?', { rewrite: {} }) && !cond('Da riscrivere?', { rewrite: null, body: {} }) &&
+    out('Da riscrivere?', 0).join() === 'Prima AI: riscrive' && out('Da riscrivere?', 1).join() === 'Da controllare?' && out('Prima AI: riscrive').join() === 'Prepara riscritti' && out('Prepara riscritti').join() === 'Riscritti' && out('Riscritti').join() === 'Un file lettura,Da controllare?' &&
+    JSON.stringify(raw('Prepara riscritti', { answer: 1 }, { Fatti: { a: 1, stage: 'facts' } })) === JSON.stringify({ a: 1, stage: 'rewritten', answer: { answer: 1 } }) && judged('lettura', { Riscritti: { from: 'Riscritti' } }).from === 'Riscritti');
   check('T-A4-09 lettura: a failure ends the run in error, so that the alert goes, after its files are saved', out('Giudizi').join() === 'Un file giudizi,Errore?' && y('Un file giudizi') < y('Errore?') && cond('Errore?', { error: 'x' }) && !cond('Errore?', { error: null }) &&
     out('Errore?', 0).join() === 'Ferma con errore' && out('Errore?', 1).length === 0 && node('Ferma con errore').type === 'n8n-nodes-base.stopAndError' && node('Ferma con errore').parameters.errorMessage === '={{ $json.error }}');
   check('T-A4-09 lettura: every file goes in its own folder', ['tentativo', 'lettura', 'giudizi'].every((w) => out(`Un file ${w}`).join() === `Testo file ${w}` && out(`Testo file ${w}`).join() === `File ${w}` && out(`File ${w}`).join() === `Salva file ${w}` &&

@@ -98,7 +98,7 @@ prova degli Actor, sezione 6). Gli id delle esecuzioni sono quelli delle sonde
 | Nodi Code della sezione 5, con i test | quelli di A2 FATTI, provati con dati inventati; gli altri DA COSTRUIRE | A2 (sezione 5); A3–A5 |
 | `staging_A_elenco` | PRESENTE per RomaTV, spento (16/11) | provato il 16/11 sulle versioni che hanno portato a quella esportata: 1341 (i controlli di `robots.txt` e 87 righe nuove), 1344 (righe già presenti), 1347 (una riga ricreata); 1348, sulla versione 2026-11-16.4 (la presa tenuta da un'altra corsa: attesa, poi presa; i nodi della presa sono gli stessi della versione esportata, a parte la riga `deferred_rows` di `recording-state.js`, che la presa non usa; la versione esportata aggiunge `deferred_rows` e toglie il riprovare ad «Aggiorna scheda», il tetto delle schede c'era già); 1350, sulla versione 2026-11-16.5 (una riga nuova con la scheda nuova, una ricreata con la scheda aggiornata, una cambiata, una seduta nuova vera); 1355, sulla versione esportata 2026-11-16.6, che ha i nodi Code di `main` dopo la #58, a parte l'orario, la scadenza di prova e il salvataggio delle corse riuscite (quattro cataloghi completi, sei sedute nuove). Il salto della fonte, con la presa tenuta oltre l'attesa, non è provato su n8n. Le corse riuscite non si salvano su n8n: ne resta il registro in `letture/` |
 | `staging_A_testo` | PRESENTE per i testi della piattaforma, spento (24/12) | una versione precedente provata il 24/12 su un Consiglio del V e uno del X (esecuzione 3883). Quella esportata non è mai stata eseguita in n8n: chiederebbe i testi alla fonte, ed è provata solo con i test. Il testo dall'audio è DA COSTRUIRE (A3) |
-| `staging_A_lettura` | PRESENTE come primo passo, spento (24/12) | la versione esportata provata il 24/12 su cinque parti di Consigli, una corsa ciascuna (esecuzioni 4036, 4038, 4041, 4042 e 4043). Sezione 5, «La lettura, primo passo» |
+| `staging_A_lettura` | PRESENTE come primo passo, spento (24/12) | la versione `e68b5c2f` provata il 24/12 su cinque parti di Consigli, una corsa ciascuna (esecuzioni 4036, 4038, 4041, 4042 e 4043); quella esportata, con la seconda scrittura, su due di quelle parti (4049 e 4050). Sezione 5, «La lettura, primo passo» |
 | `staging_A_elementi` | DA COSTRUIRE | A5 |
 | `staging_A_avviso` | PRESENTE, acceso (16/11) | provato con un errore forzato; esportato in `workflows/` |
 | Fixture dei test | DA COSTRUIRE | byte e testi inventati (DEC-109), mai presi da una fonte |
@@ -571,7 +571,30 @@ PROVVISORIE: le conferma l'owner, e un merge del coordinatore non vale come conf
   civico (gli stessi di sopra), con otto parole di seguito uguali alla trascrizione (i nomi dei suoi
   luoghi non contano) o con un nome dopo una carica o una parola come «cittadina», «famiglia»,
   «maestra»; del fatto scartato resta solo il motivo. Una nota, una spiegazione o un luogo che non
-  rispettano le stesse regole si tolgono, e il file lo dice;
+  rispettano le stesse regole si tolgono, e il file lo dice. Due nomi di via di fila, con «tra» ed
+  «e» in mezzo, non sono una copia nemmeno se fanno otto parole (4050): scelta PROVVISORIA;
+- un fatto scartato solo per parole copiate si scrive una seconda volta: una richiesta in più per
+  lettura, al primo modello, per tutti quelli che hanno posto fra gli otto. Il modello riceve
+  titolo, sintesi e luoghi, non la seduta. Il fatto resta scartato se il testo nuovo copia ancora o
+  viola un'altra regola, se cambiano i numeri (in cifre o a parole) o i mesi, se c'è un «non» in più
+  o in meno, se compare una via o una piazza che prima non c'era, o se la chiamata fallisce.
+  Altrimenti perde la sua nota, il secondo modello lo giudica sulla seduta e va in `da_rivedere`.
+  **Il codice non vede il resto**: due numeri scambiati fra loro, una richiesta che diventa una
+  decisione, un ente al posto di un altro, un luogo tolto, una negazione detta senza «non»;
+- `riscrittura` dice quanti fatti sono stati riscritti e quanti tenuti; `null` vuol dire che la
+  richiesta non è partita, o che la corsa in cui è partita si è fermata prima di finire senza tenere
+  niente. La richiesta parte solo se la prima risposta ha lasciato 3.000 token del suo tetto di
+  12.000, quindi le risposte di una corsa non costano mai più dei due tetti di prima; l'entrata in
+  più è di circa 2.000 token (0,002 $). Aspetta al massimo 30 secondi: la corsa ne ha 300. Provata
+  una volta (4049): un fatto riscritto e tenuto;
+- di chi non ha un incarico pubblico i modelli non devono scrivere chi è, nemmeno senza nome:
+  mestiere, parentela, storia, malattia, morte. Chi parla per un comitato, un'associazione o
+  un'impresa tiene quel ruolo (DEC-105), una scelta PROVVISORIA. Di un'intitolazione scrivono il
+  luogo, il giorno e che cosa cambia. Lo chiede il testo per i modelli (`prompts/CHANGELOG.md`), e il
+  codice non lo controlla;
+- «all'unanimità» si scrive solo se la trascrizione lo dice. Se nessuna riga della seduta aperta ha
+  quella parola, il fatto che la porta va in `da_rivedere`, anche quando la scrive solo il secondo
+  modello; da un atto escluso si toglie. Il codice non vede se è detta di un altro voto;
 - il controllo dei nomi è parziale. Va in `da_rivedere` il fatto con una maiuscola dentro la frase
   che non è di un luogo, di un ente noto o di un `luogo` intero del fatto, e quello con un `luogo`
   che può essere una persona: il motivo dice le parole e il campo in cui stanno. Un nome rimasto nel
@@ -601,14 +624,16 @@ PROVVISORIE: le conferma l'owner, e un merge del coordinatore non vale come conf
   costa;
 - un fatto resta «bozza non verificata» anche quando il secondo modello lo conferma. Mancano il
   riscontro, la geografia, la coda e il merge della seconda verifica (DEC-042, punto 2). Il secondo
-  modello non è una prova: nelle cinque parti lette il 24/12 una volta ha scritto che un voto era
-  all'unanimità, che la trascrizione non dice, e un'altra ha dato per sbagliato un minuto giusto;
+  modello non è una prova. Una seduta letta due volte, con richieste diverse (4043 e 4050), ha 7
+  argomenti in comune su 8, e 4 cambiano giudizio. Riletta la trascrizione, dei 7 fatti confermati
+  almeno una volta nessuno è sbagliato; dei 5 confermati una volta sola, l'altra lettura 1 non l'ha
+  trovato, 2 li ha scritti male e 2 li ha fermati a torto la verifica, che non ha visto i due errori
+  veri («all'unanimità», e lavori «iniziati» e non ripresi);
 - la riga della registrazione resta in `confini_fissati`: la porta a `letta` la lettura completa.
 
 Non ci sono ancora: la chiamata dal testo a fine corsa; la presa; il costo di una corsa uccisa da n8n
-durante una chiamata; una seconda scrittura del fatto scartato solo per parole copiate; la lettura
-unita delle parti di una seduta (si leggono una alla volta, e un voto rifatto in una parte dopo non si
-vede); il confronto dei modelli (sezione 6).
+durante una chiamata; la lettura unita delle parti di una seduta (si leggono una alla volta, e un
+voto rifatto in una parte dopo non si vede); il confronto dei modelli (sezione 6).
 
 **Il riscontro (A4 e A5).** `novita_rispetto_agli_atti` di `SPECIFICA_VIDEO.md` (l'emendamento del
 16 settembre) vale `solo dal parlato` solo quando il fatto non compare in nessun atto e in nessuna notizia
@@ -780,13 +805,15 @@ A3:
   Ogni corsa di Apify, anche fallita, ha il suo file di costo (CONTRATTI, sezione 7 A,
   «Costi»), e nessuna richiesta porta cookie o un login.
 
-A4, primo passo (sezione 5): T-A4-01…T-A4-08 e T-A4-10…T-A4-12 in `tests/test_sitting_facts.js`,
+A4, primo passo (sezione 5): T-A4-01…T-A4-08 e T-A4-10…T-A4-16 in `tests/test_sitting_facts.js`,
 T-A4-09 in `tests/test_workflow_exports.js`, con sedute e risposte inventate:
 - T-A4-01 e T-A4-04 le due domande: recinti, forma stretta, che cosa vede il secondo modello.
 - T-A4-02, T-A4-03 e T-A4-10 i fatti che tengono, quelli scartati, gli atti votati ed esclusi.
 - T-A4-05 e T-A4-06 l'esito della verifica e una risposta che non è una risposta.
 - T-A4-07 i costi, anche quando la quantità non si conosce o la chiamata è rifiutata.
 - T-A4-08, T-A4-11 e T-A4-12 i file di una corsa, la ripresa dopo una verifica fallita, quale seduta.
+- T-A4-15 la seconda scrittura: quando si chiede, che cosa riceve, quando il fatto resta scartato.
+- T-A4-16 «all'unanimità» che la trascrizione non dice.
 - T-A4-09 il flusso esportato: le espressioni si eseguono su dati inventati.
 
 **Prove in staging** su n8n, con fonti vere e tutto privato: niente di queste prove entra nel
