@@ -4,6 +4,7 @@ Status: DECIDED (24 dicembre 2026, owner nella sessione del coordinatore, sulle 
 coordinatore). **Vale per una sola sessione e scade alle 9:30 UTC del 24 dicembre 2026**, la fine delle
 nove ore chieste dall'owner, contate dal coordinatore dall'inizio della sessione: dopo, valgono di
 nuovo per intero le regole citate qui sotto.
+Prorogata da DEC-059 (24 dicembre 2026), solo nella scadenza: le 13:00 UTC dello stesso giorno.
 Eccezione temporanea, senza cambiarne il testo, a:
 - DEC-029, punti 1, 3 e 4, solo per le scritture e i merge: gli agenti scrivono come `QN-Builder`, che
   non unisce, e l'account dell'owner resta umano;
