@@ -285,8 +285,13 @@ schede: certa. Il fatto resta `qn:roma:nws:<chiave del comunicato>-f1`, con due 
 - Una corsa interrotta lascia quello che ha scritto; la corsa dopo riparte dal file più vecchio con
   lavoro in sospeso, che un segnalibro nella tabella dei fatti tiene aggiornato (i `fermo` non
   contano), così una corsa non rilegge tutti i file dal 10 novembre. Nessun record si perde, nemmeno
-  quando il modello non ha risposto o la corsa ha trovato la presa occupata; si ripaga solo la
-  chiamata in corso al momento dell'interruzione.
+  quando il modello non ha risposto o la corsa ha trovato la presa occupata. Si ripagano tutte le
+  chiamate non ancora salvate: le schede chieste dalla corsa, o i giudizi del giro in corso. I posti
+  già scritti restano, con i loro id; la corsa dopo mette solo le schede che mancano, e un articolo
+  più vecchio letto dopo si unisce al fatto che trova.
+- Un record che aspetta la risposta trattiene quelli dopo di lui, e il rapporto dice quale
+  (`trattiene`). Se il suo file non c'è più, non si legge o non lo contiene più, diventa `fermo`
+  (`record_non_trovato`).
 - Gira un raggruppamento alla volta, con una presa nella tabella dei fatti che scade dopo 10 minuti e
   non si rinnova (proposta del builder): una corsa fermata finisce di scrivere il nodo in corso, e
   nella prova del 24 dicembre 2026 lo ha fatto per 12 secondi dopo lo stop. Il flusso è
@@ -298,7 +303,9 @@ schede: certa. Il fatto resta `qn:roma:nws:<chiave del comunicato>-f1`, con due 
   raggruppamento lavora sul record come è stato letto la prima volta; accorgersi delle modifiche
   tocca a un passo successivo (CONTRATTI, sezione 2, dice che cosa cambia allora).
 - Cinque risposte di fila mancate o fuori forma fermano i passi 2 e 4, con l'avviso; ripartono quando il
-  coordinatore li riaccende, e il lavoro in sospeso si riprende.
+  coordinatore li riaccende, e il lavoro in sospeso si riprende. Li fermano allo stesso modo tre corse
+  tagliate di fila, perché quello che hanno pagato può mancare dalle righe, e la spesa massima non lo
+  vede. Per quella spesa una chiamata che non dice quanto ha usato pesa come la media delle altre.
 - **Esecuzioni di n8n.** Il piano Starter ne ha 2.500 al mese, già strette (`WORKSTREAM_A.md`,
   sezione 4). La prova mette più file in un'esecuzione, circa una per giorno di dati: una trentina
   in tutto. In esercizio ogni avvio è una corsa: chiamato dalla raccolta ogni ora, circa 720 al

@@ -813,8 +813,8 @@ function stepsHalted(mancateDiFila) {
  *  - `facts`: the table of facts of this rule; `now`; `regola`: `esercizio` or `confronto`;
  *  - `corsa`: the run, written on every scheda it places with what its list was, for the report.
  *  A record restarted by hand (`ripartito: true`) takes its place out of order and holds no one.
- *  Returns the facts, the places taken, the requests for the model and the bookmark: the oldest
- *  file with pending work (stopped records do not count). */
+ *  Returns the facts, the places taken, the requests for the model, the bookmark, the oldest file
+ *  with pending work (stopped records do not count), and the record that holds the others. */
 function placeAll({ records, schede, giudizi, facts, now, regola, corsa }) {
   if (!Array.isArray(records) || !Array.isArray(facts)) throw new Error('input_invalid');
   if (!has(REGOLE, regola)) throw new Error('regola_unknown');
@@ -827,7 +827,7 @@ function placeAll({ records, schede, giudizi, facts, now, regola, corsa }) {
   const fermi = [];
   const richiesteSchede = [];
   let richiestaGiudizio = null;
-  let blocked = false;
+  let blocked = null;
   let segnalibro = null;
   let opened = 0;
   const pending = (r) => { if (segnalibro === null || r.inizio < segnalibro) segnalibro = r.inizio; };
@@ -838,7 +838,7 @@ function placeAll({ records, schede, giudizi, facts, now, regola, corsa }) {
     if (!saved) {
       richiesteSchede.push(r.record_id);
       pending(r);
-      if (!r.ripartito) blocked = true;
+      if (!r.ripartito) blocked = blocked || r.record_id;
       continue;
     }
     const check = checkSchede(saved.risposta, r);
@@ -857,7 +857,7 @@ function placeAll({ records, schede, giudizi, facts, now, regola, corsa }) {
         if (!g) {
           if (richiestaGiudizio === null) richiestaGiudizio = { scheda_id: s.scheda_id, scheda: s, lista, lista_key: key };
           pending(r);
-          if (!r.ripartito) blocked = true;
+          if (!r.ripartito) blocked = r.record_id;
           break;
         }
         if (g.mancato) {
@@ -879,7 +879,7 @@ function placeAll({ records, schede, giudizi, facts, now, regola, corsa }) {
         stato: decision.stato || null, motivi: decision.motivi, tagliata: lista.tagliata, esclusi: lista.esclusi });
     }
   }
-  return { facts: table, posti, fermi, richieste_schede: richiesteSchede, richiesta_giudizio: richiestaGiudizio, segnalibro };
+  return { facts: table, posti, fermi, richieste_schede: richiesteSchede, richiesta_giudizio: richiestaGiudizio, segnalibro, trattiene: blocked };
 }
 
 /** The judgments the two rules still miss, asked ahead (section 5, «L'ordine di lettura»: step 4
@@ -1013,19 +1013,20 @@ const answersOf = (rows, tipo) => rows.filter((r) => r && r.tipo === tipo);
 const reading = (rows) => Object.assign({ letti: [], fermi: [], senza_pagina: {} }, object((rows.find((r) => r && r.chiave === 'lettura') || {}).risposta));
 
 /** The lease of section 6: free when nobody has it or its time is over. Taking it adds the run to
- *  the ones left open (`aperte`): a run cut before its end stays there, and the next one undoes
- *  its places, and pays its calls. `riaccendi`: the coordinator starts steps 2 and 4 again. */
+ *  the ones left open (`aperte`): a run cut before its end stays there, and the next one that ends
+ *  pays its calls. `riaccendi`: the coordinator starts steps 2 and 4 again. */
 function takeLease({ corsa, execution_id, now, riaccendi }) {
   if (!corsa || corsa.chiave !== 'corsa') throw new Error('corsa_missing');
   const libera = !corsa.presa_di || !validInstant(corsa.presa_scade) || Date.parse(corsa.presa_scade) <= Date.parse(now);
   const prima = Object.assign({ aperte: [] }, object(corsa.fatto));
-  return { libera, prima: corsa.presa_scade || '', stato: Object.assign({}, prima, riaccendi ? { mancate_di_fila: 0, riaccesa: true } : {}),
+  return { libera, prima: corsa.presa_scade === undefined ? '' : corsa.presa_scade, stato: Object.assign({}, prima, riaccendi ? { mancate_di_fila: 0, riaccesa: true } : {}),
     riga: { presa_di: String(execution_id), presa_scade: new Date(Date.parse(now) + PRESA_MS).toISOString(),
-      fatto: JSON.stringify(Object.assign({}, prima, { aperte: [...new Set([...prima.aperte, String(execution_id)])] })) } };
+      fatto: JSON.stringify(Object.assign({}, prima, riaccendi ? { mancate_di_fila: 0 } : {}, { aperte: [...new Set([...prima.aperte, String(execution_id)])] })) } };
 }
 
 /** The files of records with pending work, the oldest first: in the days asked and not read yet,
- *  or, on any day, with a record whose answer was missed, or it would hold the others for ever. */
+ *  or, on any day, with a record whose answer was missed, or it would hold the others for ever;
+ *  `persi`, the files of such records that are no longer there. */
 function pendingFiles({ elenco, rows, da, a, max }) {
   if (!elenco || !Array.isArray(elenco.files) || elenco.nextPageToken) throw new Error('elenco_incompleto');
   const letti = new Set(reading(rows).letti);
@@ -1036,7 +1037,7 @@ function pendingFiles({ elenco, rows, da, a, max }) {
     if (m && ((m[1] >= da && m[1] <= a && !letti.has(m[1])) || missed.has(m[1])) && !files.has(m[1])) files.set(m[1], { id: f.id, name: f.name, inizio: m[1] });
   }
   const sorted = [...files.values()].sort((x, y) => (x.inizio < y.inizio ? -1 : 1));
-  return { files: sorted.slice(0, max), restano: Math.max(0, sorted.length - max) };
+  return { files: sorted.slice(0, max), restano: Math.max(0, sorted.length - max), persi: [...missed].filter((i) => !files.has(i)) };
 }
 
 /** The answers missed in a row up to the end of this run, those of the runs left open included;
@@ -1052,11 +1053,17 @@ function missedInARow({ rows, stato, execution_id }) {
   return n;
 }
 
-/** What a run may spend: nothing once answers missed in a row stopped the steps or the spend
- *  reached its bound (sections 6 and 8). */
+/** What a run may spend: nothing once answers missed in a row stopped the steps, or runs cut one
+ *  after the other, which may have paid for answers that no row holds (`tagliate`: it lasts until
+ *  `riaccendi`), or the spend reached its bound (sections 6 and 8). A call that does not say its use
+ *  counts as much as the others do on average. */
 function mayAsk({ rows, stato, tetto_usd, execution_id }) {
   if (stepsHalted(missedInARow({ rows, stato: stato || {}, execution_id: execution_id || '' }))) return { ok: false, motivo: 'mancate_di_fila' };
-  if (rows.reduce((t, r) => t + (Number(r.usd) || 0), 0) >= tetto_usd) return { ok: false, motivo: 'tetto_di_spesa' };
+  if (!(tetto_usd >= 0)) throw new Error('tetto_missing');
+  if (stato && !stato.riaccesa && (stato.tagliate || (stato.aperte || []).length >= TENTATIVI)) return { ok: false, motivo: 'corse_tagliate' };
+  const calls = rows.flatMap(callsOf);
+  const known = rows.reduce((t, r) => t + (Number(r.usd) || 0), 0);
+  if (known * (calls.length / (calls.filter((c) => c.uso).length || calls.length || 1)) >= tetto_usd) return { ok: false, motivo: 'tetto_di_spesa' };
   return { ok: true, motivo: null };
 }
 
@@ -1143,13 +1150,9 @@ function withoutRow({ rows, records, senza_pagina }) {
 /** The rows of the facts of a table, one per id: the last written, when a hand or two runs left two. */
 const factRows = (rows) => new Map(answersOf(rows, 'fatto').slice().sort((a, b) => (a.scritto_il < b.scritto_il ? -1 : a.scritto_il > b.scritto_il ? 1 : 0)).map((r) => [r.chiave, r]));
 
-/** The facts of a table without the places taken by the runs left open: what a cut run wrote is
- *  undone, and nothing else, so an id assigned before it does not change (section 5). */
-function factsOf(rows, stato) {
-  const cut = new Set(stato.aperte || []);
-  return [...factRows(rows).values()].map((r) => object(r.fatto)).map((f) => (f.schede.some((t) => cut.has(t.corsa))
-    ? Object.assign({}, f, { schede: f.schede.filter((t) => !cut.has(t.corsa)) }) : f)).filter((f) => f.schede.length > 0);
-}
+/** The facts of a table, those that a cut run wrote included: a place taken stays taken, so an id
+ *  seen once does not change (sections 5 and 6). */
+const factsOf = (rows) => [...factRows(rows).values()].map((r) => object(r.fatto));
 
 /** Step 4 of a run: the judgments to ask now, with what the table says of the ones missed. */
 function judgmentsToAsk({ rows, tabelle, stato, records, senza_pagina, execution_id, now, max, tetto_usd }) {
@@ -1157,7 +1160,7 @@ function judgmentsToAsk({ rows, tabelle, stato, records, senza_pagina, execution
   const saved = savedAnswers(rows);
   const missed = answersOf(rows, 'giudizio').filter((r) => r.stato === 'mancata');
   const facts = {};
-  for (const regola of Object.keys(tabelle)) facts[regola] = factsOf(tabelle[regola], stato);
+  for (const regola of Object.keys(tabelle)) facts[regola] = factsOf(tabelle[regola]);
   return missingJudgments(Object.assign(saved, { records: saved.records.concat(withoutRow({ rows, records, senza_pagina }).attesa), facts, now, max,
     chieste: missed.filter((r) => String(r.execution_id) === String(execution_id)).map((r) => ({ scheda_id: r.record_id, lista: r.lista })) }))
     .map((g) => Object.assign(g, { salvata: beforeOf(missed.find((r) => r.record_id === g.scheda_id && r.lista === g.lista_key)) }));
@@ -1181,12 +1184,23 @@ function answerCounts(rows) {
   return out;
 }
 
+/** The rows still to ask whose record is not in its file any more (gone, or it does not read): they
+ *  stop, or they would hold the others for ever. */
+function lostRows({ rows, files, persi, records }) {
+  const ready = new Set((records || []).filter((r) => r.stato === 'pronto').map((r) => `${r.inizio} ${r.record_id}`));
+  const looked = new Set((files || []).map((f) => f.inizio).concat(persi || []));
+  return new Map(answersOf(rows, 'schede').filter((r) => r.stato === 'mancata' && looked.has(r.inizio) && !ready.has(`${r.inizio} ${r.record_id}`))
+    .map((r) => [r.chiave, { stato: 'fermo', motivo: 'record_non_trovato' }]));
+}
+
 /** Step 5 of a run, for the two rules: the facts to write and what closes the run: the files read,
  *  the state, the calls to pay (those of the runs left open too), the numbers of the report. A fact
  *  is written when it is new, changed, or decided by another version of the rules of its sources
- *  (`versione`); a row that only a cut run explained is annulled, first. */
-function closeRun({ rows, tabelle, stato, files, records, fermi, senza_pagina, restano, rimandati, execution_id, now, tetto_usd, versione }) {
+ *  (`versione`). `righe`: the rows of `staging_B_schede` to write. */
+function closeRun({ rows: read, tabelle, stato, files, persi, records, fermi, senza_pagina, restano, rimandati, execution_id, now, tetto_usd, versione }) {
   const me = String(execution_id);
+  const perdute = lostRows({ rows: read, files, persi, records });
+  const rows = read.map((r) => Object.assign({}, r, perdute.get(r.chiave)));
   const saved = savedAnswers(rows);
   const { attesa, perse, pagine } = withoutRow({ rows, records, senza_pagina });
   const scrivi = [];
@@ -1194,20 +1208,16 @@ function closeRun({ rows, tabelle, stato, files, records, fermi, senza_pagina, r
   let segnalibro = null;
   for (const regola of Object.keys(tabelle)) {
     const written = factRows(tabelle[regola]);
-    const run = placeAll(Object.assign({}, saved, { records: saved.records.concat(attesa), facts: factsOf(tabelle[regola], stato), now, regola, corsa: me }));
-    const facts = run.facts.map((f) => (written.has(f.content_id) ? Object.assign({}, f, { aperto_il: object(written.get(f.content_id).fatto).aperto_il }) : f));
-    const mine = new Set(facts.map((f) => f.content_id));
-    const orphans = [...written.values()].filter((r) => !mine.has(r.chiave)).map((r) => object(r.fatto));
-    for (const f of orphans) scrivi.push({ regola, annullato: true, fact: f, records: factRecords(f) });
-    for (const f of facts) {
+    const run = placeAll(Object.assign({}, saved, { records: saved.records.concat(attesa), facts: factsOf(tabelle[regola]), now, regola, corsa: me }));
+    for (const f of run.facts) {
       const row = written.get(f.content_id);
-      if (!row || row.fatto !== JSON.stringify(f) || (row.versione || '') !== (versione || '')) scrivi.push({ regola, annullato: false, fact: f, records: factRecords(f) });
+      if (!row || row.fatto !== JSON.stringify(f) || (row.versione || '') !== (versione || '')) scrivi.push({ regola, fact: f, records: factRecords(f) });
     }
     if (run.segnalibro !== null && (segnalibro === null || run.segnalibro < segnalibro)) segnalibro = run.segnalibro;
     const categorie = {};
     for (const r of written.values()) add(categorie, `${r.categoria} ${r.pubblicabile}`);
-    regole[regola] = Object.assign(counts(facts), { posti: run.posti.length, in_attesa: run.richieste_schede.length + Number(run.richiesta_giudizio !== null),
-      annullati: orphans.length, righe_doppie: answersOf(tabelle[regola], 'fatto').length - written.size, categorie_prima_della_corsa: categorie });
+    regole[regola] = Object.assign(counts(run.facts), { posti: run.posti.length, in_attesa: run.richieste_schede.length + Number(run.richiesta_giudizio !== null),
+      trattiene: run.trattiene, righe_doppie: answersOf(tabelle[regola], 'fatto').length - written.size, categorie_prima_della_corsa: categorie });
   }
   const open = new Set(attesa.map((r) => r.inizio));
   const before = reading(rows);
@@ -1228,20 +1238,20 @@ function closeRun({ rows, tabelle, stato, files, records, fermi, senza_pagina, r
   const limited = mine.length > 0 && mine.every((r) => r.motivo === 'http_429');
   const avviso = mayAsk({ rows, stato, tetto_usd, execution_id }).motivo || (limited ? 'http_429' : null);
   return { scrivi, calls, fermata: stepsHalted(mancate), avviso,
-    lettura: { chiave: 'lettura', tipo: 'lettura', risposta: JSON.stringify(lettura), execution_id: me, scritto_il: now },
-    corsa: { presa_di: '', presa_scade: '', execution_id: me, scritto_il: now, fatto: JSON.stringify({ aperte: [], segnalibro, mancate_di_fila: mancate }) },
+    righe: [{ chiave: 'lettura', tipo: 'lettura', risposta: JSON.stringify(lettura), execution_id: me, scritto_il: now }]
+      .concat([...perdute].map(([chiave, fermo]) => Object.assign({ chiave, tipo: 'schede', scritto_il: now }, fermo))),
+    corsa: { presa_di: '', presa_scade: '', execution_id: me, scritto_il: now, fatto: JSON.stringify({ aperte: [], segnalibro, mancate_di_fila: mancate, tagliate: avviso === 'corse_tagliate' }) },
     rapporto: Object.assign({ execution_id: me, now, avviso, corse_tagliate: stato.aperte || [], file_letti: done.length, file_che_restano: restano || 0,
-      file_in_tutto: lettura.letti.length, record: saved.records.length, record_rimandati: rimandati || 0, record_senza_pagina: Object.keys(pagine).length - perse.length,
+      file_in_tutto: lettura.letti.length, record: saved.records.length, record_rimandati: rimandati || 0, record_senza_pagina: Object.values(pagine).filter((n) => n < TENTATIVI).length,
       record_fermi: stopped.length, fermi: stopped, chiamate: { schede: sent.filter((c) => c.passo === 'schede').length, giudizi: sent.filter((c) => c.passo === 'giudizio').length,
         senza_uso: sent.filter((c) => !c.uso).length, senza_uso_in_tutto: all.filter((c) => !c.uso).length }, motivi, segnalibro, fatti_scritti: scrivi.length, regole,
       righe_lette: rows.length, usd_in_tutto: Math.round(rows.reduce((t, r) => t + (Number(r.usd) || 0), 0) * 1e6) / 1e6 }, answerCounts(rows)) };
 }
 
-/** The row of a fact, with what its sources allow (news-fact.js) and the grouping allows. The row
- *  of an annulled fact stays, out of the table of facts, until its id opens a fact again. */
-function factRow({ fact, annullato, pubblicazione, versione, execution_id, now }) {
-  const esito = annullato ? { pubblicabile: false, motivo: 'corsa_tagliata' } : groupingAllows(fact, pubblicazione);
-  return { chiave: fact.content_id, tipo: annullato ? 'annullato' : 'fatto', stato: annullato ? 'annullato' : fact.stato, regola: fact.regola, aperto_il: fact.aperto_il,
+/** The row of a fact, with what its sources allow (news-fact.js) and the grouping allows. */
+function factRow({ fact, pubblicazione, versione, execution_id, now }) {
+  const esito = groupingAllows(fact, pubblicazione);
+  return { chiave: fact.content_id, tipo: 'fatto', stato: fact.stato, regola: fact.regola, aperto_il: fact.aperto_il,
     giorno: refDay(openerOf(fact)) || '', categoria: pubblicazione.categoria, pubblicabile: esito.pubblicabile ? 'si' : 'no', motivo: esito.motivo || '',
     schede: fact.schede.length, fatto: JSON.stringify(fact), versione: versione || '', execution_id: String(execution_id), scritto_il: now };
 }
