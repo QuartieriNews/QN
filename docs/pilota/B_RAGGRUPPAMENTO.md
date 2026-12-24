@@ -82,7 +82,8 @@ hanno il solo giorno, quello che l'elenco scrive per ogni voce (DEC-041); quelli
   quest'ordine: `persone`; `fuori_comune`, per `nel_comune` no o per un luogo di livello `altro` che
   non è Roma (R-C07; per un fatto fuori solo in parte PROVVISORIO, DEC-055, domanda 5);
   `comune_non_detto`, quando nessuna scheda del fatto dice sì (DEC-042, regola 1); `fatto_minore`
-  (PROVVISORIO, DEC-055, domanda 4). Basta una scheda.
+  (PROVVISORIO, DEC-055, domanda 4). Basta una scheda. In fondo `sintesi_da_rivedere`, quando
+  nessuna scheda del fatto ha una sintesi pulita (PROVVISORIO, DEC-049, punto 5).
 - **I fatti,** uno per gruppo: il `content_id` di CONTRATTI sulla scheda che lo ha aperto;
   `aperto_il`, l'istante UTC della prima scrittura, che non cambia; lo stato (`aperto`,
   `in_dubbio`, `unito`); i record, con il ruolo `apre`, `stesso_fatto` o `aggiornamento` (una
@@ -191,7 +192,10 @@ inventati.
   un comunicato senza la data del fatto a più di 7 giorni dal suo fatto, quando la scheda citata è
   un aggiornamento senza la data del fatto. Quanti dettagli è la scelta 2. Una scheda le cui date
   vengono solo da `retrieved_at` non è mai certa, e nemmeno una scheda che cita una scheda le cui
-  date vengono solo da lì (una proposta del builder). Il codice controlla che le prove ci siano, non che
+  date vengono solo da lì (una proposta del builder). Un giorno del fatto che il codice non prende per
+  buono (quello di un comunicato senza l'ora, uguale al suo giorno; uno di anni prima) resta da parte
+  nella scheda, `data_letta`: il testo può dirlo davvero, quindi le date devono essere a posto anche
+  con quello. Può impedire una fusione, mai farla. Il codice controlla che le prove ci siano, non che
   il modello abbia ragione: quello lo misura la prova (sezione 8).
 - **Dubbio:** un `stesso` senza prove verificate, o un `forse`; un `stesso` con le prove quando la
   scheda e una del fatto fanno nomi (motivo `nomi`); una scheda certa con un fatto e, con un altro,
@@ -284,10 +288,26 @@ schede: certa. Il fatto resta `qn:roma:nws:<chiave del comunicato>-f1`, con due 
 - Una corsa interrotta lascia quello che ha scritto; la corsa dopo riparte dal file più vecchio con
   lavoro in sospeso, che un segnalibro nella tabella dei fatti tiene aggiornato (i `fermo` non
   contano), così una corsa non rilegge tutti i file dal 10 novembre. Nessun record si perde, nemmeno
-  quando il modello non ha risposto o la corsa ha trovato la presa occupata; si ripaga solo la
-  chiamata in corso al momento dell'interruzione.
-- Gira un raggruppamento alla volta, con una presa nella tabella dei fatti che scade dopo 5 minuti e
-  si rinnova a ogni scheda messa al suo posto, come in A (`WORKSTREAM_A.md`, sezione 4). Il flusso è
+  quando il modello non ha risposto, la pagina non è arrivata o la corsa ha trovato la presa occupata.
+  I file non letti fino in fondo, o rimasti oltre il massimo della corsa, stanno nella riga `lettura`
+  (`in_attesa`); i giorni chiesti da una corsa interrotta stanno con la presa (`finestre`). La corsa
+  dopo li legge per primi, qualunque giorno chieda, e finché non li ha letti trattengono i record dei
+  file dopo di loro. L'effetto è voluto: il primo giorno chiesto (`da`) non serve più a saltare i file
+  rimasti indietro; per provare solo certi giorni si chiude anche l'ultimo (`a`), o si parte da
+  tabelle vuote. Una corsa che trova la presa occupata non scrive niente: i giorni che chiedeva li
+  richiede la corsa dopo. Un record la cui pagina non è arrivata in tre corse si ferma, e non occupa
+  più il posto di uno di quelli da chiedere. Si ripagano tutte le
+  chiamate non ancora salvate: le schede chieste dalla corsa, o i giudizi del giro in corso. I posti
+  già scritti restano, con i loro id; la corsa dopo mette solo le schede che mancano, e un articolo
+  più vecchio letto dopo si unisce al fatto che trova.
+- Un record che aspetta la risposta trattiene quelli dopo di lui, e il rapporto dice quale
+  (`trattiene`: il record, o `file <inizio>` per un file ancora da leggere). Se il suo file non c'è
+  più, non si legge o non lo contiene più, diventa `fermo` (`record_non_trovato`); un file in attesa
+  che non c'è più va fra i `fermi` del rapporto (`file_non_trovato`): se torna, lo legge una corsa che
+  chiede il suo giorno.
+- Gira un raggruppamento alla volta, con una presa nella tabella dei fatti che scade dopo 10 minuti e
+  non si rinnova (proposta del builder): una corsa fermata finisce di scrivere il nodo in corso, e
+  nella prova del 24 dicembre 2026 lo ha fatto per 12 secondi dopo lo stop. Il flusso è
   suo, mai dentro l'esecuzione della raccolta: se è la raccolta a chiamarlo, lo chiama senza
   aspettarlo, e un suo errore non la ferma. Imposta i 300 secondi e smette di prendere lavoro a 4
   minuti dall'inizio dell'esecuzione, come i flussi di A («I limiti misurati»); quello che non ci sta
@@ -295,8 +315,12 @@ schede: certa. Il fatto resta `qn:roma:nws:<chiave del comunicato>-f1`, con due 
 - Un testo cambiato alla fonte oggi non si vede: `news-parse.js` non rilegge un URL già visto. Il
   raggruppamento lavora sul record come è stato letto la prima volta; accorgersi delle modifiche
   tocca a un passo successivo (CONTRATTI, sezione 2, dice che cosa cambia allora).
-- Cinque risposte di fila mancate o fuori forma fermano i passi 2 e 4, con l'avviso; ripartono quando il
-  coordinatore li riaccende, e il lavoro in sospeso si riprende.
+- Cinque risposte di fila mancate o fuori forma, nell'ordine in cui le chiamate sono partite, fermano i
+  passi 2 e 4, con l'avviso; ripartono quando il coordinatore li riaccende, e il lavoro in sospeso si
+  riprende. Riaccesi, lo restano anche se quella corsa si interrompe: le corse aperte prima si pagano
+  ancora e non contano più (`perdonate`). Li fermano allo stesso modo tre corse
+  tagliate di fila, perché quello che hanno pagato può mancare dalle righe, e la spesa massima non lo
+  vede. Per quella spesa una chiamata che non dice quanto ha usato pesa come la media delle altre.
 - **Esecuzioni di n8n.** Il piano Starter ne ha 2.500 al mese, già strette (`WORKSTREAM_A.md`,
   sezione 4). La prova mette più file in un'esecuzione, circa una per giorno di dati: una trentina
   in tutto. In esercizio ogni avvio è una corsa: chiamato dalla raccolta ogni ora, circa 720 al
