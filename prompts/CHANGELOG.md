@@ -11,6 +11,7 @@ Current state — 28 August 2026:
 | Geography (both passes) | `PROMPT_GEO_BLOCK.md` | `geo_logic_revision` = 5 | Spec v2.5 (resolution method replaced) |
 | Editorial classification | `EDITORIAL_FILTER.md` | — (gated by `editorial_pass_enabled`) | Release 1.4.3–1.4.5 |
 | Event title | `EVENT_TITLE.md` | — | DEC-042, DEC-102 |
+| Marks in the requests on an event | `EVENT_MARKS.md` | — | DEC-042, DEC-102 |
 | Second verification of an event | `EVENT_SECOND_VERIFICATION.md` | — | DEC-015, DEC-042 |
 | Article generation | stored in n8n / Drive config | `generation_revision` = 4 | Spec v2.4, unchanged in v2.5 |
 
@@ -21,16 +22,16 @@ Open item blocking the editorial prompt going live: the commercial-guided-tours 
 
 ## 24 December 2026 — Channel C: the title and the second verification of an event
 
-Files: `EVENT_TITLE.md` and `EVENT_SECOND_VERIFICATION.md`, both new. `EDITORIAL_FILTER.md` is
-unchanged.
+Files: `EVENT_TITLE.md`, `EVENT_SECOND_VERIFICATION.md` and `EVENT_MARKS.md`, all new.
+`EDITORIAL_FILTER.md` and `PROMPT_GEO_BLOCK.md` are unchanged.
 
 What changed: the first model writes our title of an event; a model of another maker reads the source
 again, says for the title, the dates, the state, the place and the page of the record whether the
 announcement contradicts them, and gives its own class. It is not told the class the event has. It is
 shown the page but never asked to choose it: in a first version it was, and repeated a wrong one.
-`code-nodes/event-review.js` carries the texts and reads the answers. Telephone numbers, emails, profiles
-and the names of private organisers are taken out of every request, and both texts say what the mark left
-in their place is.
+`code-nodes/event-review.js` carries the texts and reads the answers. The contacts, and the name of a
+private organiser when the node can tell one, are taken out of every request; the note of
+`EVENT_MARKS.md`, at the end of every system text, lists the marks left in their place.
 
 Why: DEC-015 and DEC-042 want a second, independent verification before an event is kept.
 

@@ -54,7 +54,7 @@ function run(item, replies, node = r) {
 const verdict = (over) => run(event(), [reply(LOCAL), reply(TITLE), reply(Object.assign({}, OK, over))]).done.verification;
 
 console.log('The texts of the prompts are the ones of prompts/');
-for (const [file, text] of [['EDITORIAL_FILTER.md', r.PROMPT_CLASS], ['EVENT_TITLE.md', r.PROMPT_TITLE], ['EVENT_SECOND_VERIFICATION.md', r.PROMPT_VERIFY]]) {
+for (const [file, text] of [['EDITORIAL_FILTER.md', r.PROMPT_CLASS], ['EVENT_TITLE.md', r.PROMPT_TITLE], ['EVENT_SECOND_VERIFICATION.md', r.PROMPT_VERIFY], ['EVENT_MARKS.md', r.PROMPT_MARKS]]) {
   check(file, text, /## Prompt text\n\n```\n([\s\S]*?)\n```/.exec(fs.readFileSync(path.join(root, 'prompts', file), 'utf8'))[1]);
 }
 
@@ -164,15 +164,31 @@ console.log('No contact of a person leaves for a model (AGENTS.md, personal data
   const organiser = (name, url) => /^Organiser: (.*)$/m.exec(r.sourceText(Object.assign(by(name, url), { organizer: { name } }), ctx.now))[1];
   const F = 'https://www.facebook.com/';
   const person = [['Nome Inventato', `${F}people/Nome-Inventato/61550000000000/`], ['Nome Inventato', `${F}profile.php?id=61550000000000`], ['Nome Inventato', null], ['Nome Inventato', `${F}nome.inventato`], ['Nome Del Cognome', `${F}nome.delcognome/`],
-    ['Nome Maria Inventato', `${F}Nome.M.Inventato?x=1`], ['nome inventato', `${F}nome.inventato.71`], ['Teatro Inventato', `${F}teatro.inventato.5`], ['Associazione Inventata', `${F}people/Associazione-Inventata/61550000000000/`]];
-  check('the name of an organiser is withheld when its address is a profile, is missing or is the name with dots', person.map((x) => organiser(...x)), person.map(() => '[a profile, name withheld]'));
-  const bodies = [['Associazione Inventata', `${F}associazione.inventata`], ['Teatro Inventato', `${F}teatro.inventato`], ['Nome Inventato', `${F}nomeinventato`], ['Nome Inventato', `${F}altro.nome`], ['INVENTATA live', `${F}inventata.live`], ['Prenome Inventato', `${F}nome.inventato`], ['Nome Di Una Sigla Inventata', `${F}nome.sigla.inventata`]];
-  check('and not the name of a page', bodies.map((x) => organiser(...x)), bodies.map(([name]) => name));
+    ['Nome Maria Inventato', `${F}Nome.M.Inventato?x=1`], ['nome inventato', `${F}nome.inventato.71`], ['Nome Villa', `${F}people/Nome-Villa/61550000000000/`], ['Nome Gallerini', null]];
+  check('the name of an organiser is withheld when its address is a profile, is missing or is the name with dots', person.map((x) => organiser(...x)), person.map(() => '[nome]'));
+  const bodies = [['Associazione Inventata', `${F}people/Associazione-Inventata/61550000000000/`], ['Teatro Roma', `${F}profile.php?id=61550000000000`], ['Banda Inventata band', null], ['Teatro Inventato', `${F}teatro.inventato.5`], ['Associazione Inventata', `${F}associazione.inventata`], ['Teatro Inventato', `${F}teatro.inventato`], ['Nome Inventato', `${F}nomeinventato`], ['Nome Inventato', `${F}altro.nome`], ['INVENTATA live', `${F}inventata.live`], ['Prenome Inventato', `${F}nome.inventato`], ['Nome Di Una Sigla Inventata', `${F}nome.sigla.inventata`]];
+  check('PROVISIONAL (DEC-049): not the name of a body, whatever its address, nor of a page', bodies.map((x) => organiser(...x)), bodies.map(([name]) => name));
   const step = (name, text, before) => r.next(Object.assign(by(name, null), { source_description: text }, before), ctx).call.body.messages[1].content;
   check('the withheld name is in none of the texts, however it is written', ['Con Nome Inventato, che', 'NOME  INVENTATO', 'di Inventato Nome.', 'Nome\nInventato'].map((t) => /inventato/i.test(step('Nome Inventato', `${t} racconta.`))), Array(4).fill(false));
   check('nor in the geography, where the text is JSON', step('Nome Inventato', 'x', { review: { calls: [], tries: {}, class: LOCAL }, geo: { needs_model: true, prompt: { system: 's', user: JSON.stringify({ description: 'Con Nome\nInventato e\nNome Inventato', location_name: 'Sala' }), schema: { properties: {} } } } }),
     JSON.stringify({ description: 'Con [nome] e\n[nome]', location_name: 'Sala' }));
   check('a name inside a longer word stays, and so does a name of one word', [step('Nome Inventato', 'Il Nome Inventatore, il Prenome Inventato.').includes('Il Nome Inventatore, il Prenome Inventato.'), step('Domenica', 'Ogni domenica.').includes('Ogni domenica.')], [true, true]);
+}
+
+console.log('Our marks, and the brackets of the source');
+{
+  const all = (over) => [['class', {}], ['zone', { class: LOCAL }], ['title', { class: LOCAL }], ['verify', { class: LOCAL, title: TITLE.title }]].map(([step, review]) => {
+    const item = event(Object.assign({}, over, { review: { calls: [], tries: {}, ...review } }, step === 'zone' ? { geo: { needs_model: true, prompt: { system: 's', user: 'u', schema: { properties: {} } } } } : {}));
+    const n = r.next(item, ctx);
+    return [n.review.step, ...n.call.body.messages.map((m) => m.content)];
+  });
+  check('every request says what a mark is, at the end of its system text', all({}).map(([step, system]) => [step, system.endsWith(`\n\n${r.PROMPT_MARKS}`)]), [['class', true], ['zone', true], ['title', true], ['verify', true]]);
+  const written = [...source.slice(0, source.indexOf('end of contacts')).matchAll(/'(\[[a-z]+\])'/g)].map((m) => m[1]).concat('[nome]').sort();
+  check('and names all those the code writes, and no other', [[...new Set(r.PROMPT_MARKS.match(/\[[a-z]+\]/g))].sort(), written.length], [written, 7]);
+  for (const t of ['[ANNULLATO] Il mercato racconta', '[SOLD OUT]', '[Ingresso riservato ai soci]', '［ANNULLATO］']) {
+    const round = `(${t.replace(/^[[［]([^\]］]*)[\]］]/, '$1)')}`;
+    check(`${t}: a word of the source, with round brackets`, all({ event_name: t, source_description: `Info: a [at] b.it. ${t}` }).filter(([step]) => step !== 'zone').map(([, , user]) => [user.includes(`Title: ${round}`), user.includes(`Text: Info: [email]. ${round}`), user.includes(t)]), Array(3).fill([true, true, false]));
+  }
 }
 
 console.log('DEC-015 — who answered');

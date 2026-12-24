@@ -78,6 +78,8 @@ console.log('Phase 1.3 — the source object');
   const { sources, report } = c.sourceEvents([raw(), raw({ id: '2', utcStartDate: '2026-02-30T18:00:00Z' }), { error: 'no_results', input: 'https://www.facebook.com/paginainventata/events' }], RUN);
   check('Phase 1.4: an impossible start is counted, not moved to another day', [sources.length, report.start_unparseable], [1, ['2']]);
   check('a page Apify could not read is counted apart from the events', report.page_errors, [{ input: 'https://www.facebook.com/paginainventata/events', error: 'no_results' }]);
+  const place = c.sourceEvents([raw({ name: '[SOLD OUT] Il mercato', description: '［Annullato］', address: '[Roma]', location: { id: '7', name: 'Sala [B]', latitude: 41.9 } })], RUN).sources[0].geo_input;
+  check('the square brackets of the source become round: the others are our marks', place, { name: '(SOLD OUT) Il mercato', description: '(Annullato)', location: { id: '7', name: 'Sala (B)', latitude: 41.9 }, address: '(Roma)', isOnline: false });
   check('the place goes to the common geography node under Apify names', [sources[0].geo_input.location.streetAddress, sources[0].geo_input.isOnline], ['Via Inventata 10', false]);
   const none = c.sourceEvents([raw({ name: null }), raw({ id: '3', url: ' ' })], RUN);
   check('Phase 5.1: without a name or an address it is counted and is no event', [none.sources.length, none.report.name_or_url_missing], [0, ['1000000000000001', '3']]);

@@ -155,10 +155,13 @@ function sourceObject(raw, run) {
   return source;
 }
 
-/** What the common geography node (geo-resolve.js) reads: the place under Apify's own names. */
+/** What the common geography node (geo-resolve.js) reads: the place under Apify's own names. The square
+ *  brackets of a request are ours (prompts/EVENT_MARKS.md): those of the source become round. */
 function geoInput(raw) {
   const e = object(raw);
-  return { name: text(e.name), description: text(e.description), location: object(e.location), address: text(e.address), isOnline: e.isOnline === true };
+  const round = (v) => (typeof v === 'string' ? v.replace(/[[［]/g, '(').replace(/[\]］]/g, ')') : v);
+  const place = Object.fromEntries(Object.entries(object(e.location)).map(([k, v]) => [k, round(v)]));
+  return { name: round(text(e.name)), description: round(text(e.description)), location: place, address: round(text(e.address)), isOnline: e.isOnline === true };
 }
 
 /** The run the events come from. How they were found is never assumed. */
