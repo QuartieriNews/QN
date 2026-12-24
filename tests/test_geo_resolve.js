@@ -221,9 +221,10 @@ check('two numbers, a label, and what stands beside a number', ['tel. 1234567', 
 const stay = ['via Appia 1234', '00184', 'via Appia 300 00184 Roma', 'dalle 10.30 alle 19.00', '09.00-13.00 / 15.00-18.00', '24/12/2026', '03/10/26-08/11/26', '03 10 2026', '05 06 07 08 dicembre', '(+6)\n21/11/2026', '1939-1945', '350.000.000 euro', '€ 350.000.000', 'Hotel 1234567', 'Live @ P.zza Inventata', 'Live@Sala', 'DJ @ Casale. Info e posti', 'Roma.Info', 'P.le/Via Appia', '🧘‍♂️ ❤️'];
 check('dates, hours, prices, street numbers, postcodes and names of places stay', stay.map(m.maskContacts), stay);
 const acts = ['n. 045/2026', 'QC/030456/2026', 'CO/2026/0061234', 'CF/312345/2026', 'QC/2026/06', 'determinazione n. 2026/0654321', 'determinazione n. 012/2026 100', 'n. 045/2026 10.30', 'n. 045/2026 12 dicembre', 'proposta di deliberazione numero 0612345678', 'protocollo CF/2026/0312345',
-  'interrogazione numero ABC 31234 2026', 'mozione QN 03123 2026', 'ordinanza del Sindaco n. 0312345', 'prot. n. 0312345', 'repertorio n. 0312345', 'CIG 0123456789'];
+  'interrogazione numero ABC 31234 2026', 'mozione QN 03123 2026', 'ordinanza del Sindaco n. 0312345', 'prot. n. 0312345', 'repertorio n. 0312345', 'CIG 0123456789',
+  'determinazione n. 0312345 100 euro', 'determinazione n. 0312345 - 2 lotti', 'CIG 0123456789 2026', 'mozione 031234 2026 5 punti'];
 check('the number of an act stays', acts.map(m.maskContacts), acts);
-const rows = ['03/10, 10/10, 17/10', '03/10 10/10 17/10 24/10', '31.10 07.11 14.11', '03/10-08/11/2026', '03/10 21.00', '03/10 21.00 10/10 21.00', '06.30 150 posti', 'ore 06.30 2026', '06.30 12 13 14 dicembre', '06.30 00184 Roma', '06.30 21/12/2026', '06.30 - 12.30'];
+const rows = ['03/10, 10/10, 17/10', '03/10 10/10 17/10 24/10', '31.10 07.11 14.11', '03/10-08/11/2026', '03/10 21.00', '03/10 21.00 10/10 21.00', '06.30 150 posti', 'ore 06.30 2026', '06.30 12 13 14 dicembre', '06.30 00184 Roma', '06.30 21/12/2026', '06.30 - 12.30', '03/12 06.30 00184 Roma', '10/12 06.30 150 posti'];
 check('days in a row and an early hour stay', rows.map(m.maskContacts), rows);
 const contacts = { title: 'Festa @nome', description: 'Garbatella, 333 1234567' };
 check('masked in every field of the input, not in the item the tables read', [Object.values(JSON.parse(m.buildModelInput(ev({ name: 'Sala 06 1234567', city: 'nome@sito.it', address: 'sito.it' }, contacts), geo).user.split('\n')[1])), m.readItem(ev({}, contacts), geo).description],
