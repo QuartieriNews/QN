@@ -48,7 +48,7 @@ Options, domanda 3:
 A. Ogni fatto: una persona ascolta il suo minuto. Costa di più, cresce con il numero dei fatti, e quel minuto
    da solo può non dire se la seduta era aperta.
 B. Solo un primo gruppo, per esempio venti registrazioni: una persona sente i minuti dubbi che il programma
-   elenca già (nelle cinque registrazioni della notte, 11 punti in 168 minuti) e ascolta per intero alcune
+   elenca già (nelle cinque registrazioni della notte, 8 punti in 168 minuti) e ascolta per intero alcune
    registrazioni, per esempio quattro. Solo l'ascolto intero conta le pause sfuggite al programma, ed è la
    misura che manca.
 C. Nessuno: è la regola di oggi. Restano il programma e la seconda verifica, che legge la stessa
