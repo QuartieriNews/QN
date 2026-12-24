@@ -305,7 +305,10 @@ schede: certa. Il fatto resta `qn:roma:nws:<chiave del comunicato>-f1`, con due 
 - Cinque risposte di fila mancate o fuori forma fermano i passi 2 e 4, con l'avviso; ripartono quando il
   coordinatore li riaccende, e il lavoro in sospeso si riprende. Li fermano allo stesso modo tre corse
   tagliate di fila, perché quello che hanno pagato può mancare dalle righe, e la spesa massima non lo
-  vede. Per quella spesa una chiamata che non dice quanto ha usato pesa come la media delle altre.
+  vede. Per quella spesa una chiamata che non dice quanto ha usato pesa come la media delle altre, o,
+  se non lo dice nessuna, 0,001 $: più della chiamata più cara vista nella prova.
+- Una corsa scrive al massimo 500 fatti, e la corsa dopo continua: circa 200 secondi, così la
+  scrittura finisce prima della presa.
 - **Esecuzioni di n8n.** Il piano Starter ne ha 2.500 al mese, già strette (`WORKSTREAM_A.md`,
   sezione 4). La prova mette più file in un'esecuzione, circa una per giorno di dati: una trentina
   in tutto. In esercizio ogni avvio è una corsa: chiamato dalla raccolta ogni ora, circa 720 al

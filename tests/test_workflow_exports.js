@@ -672,7 +672,8 @@ check('the download keeps the run_limit the reading passes', runLimit({ run_limi
     G.nodes.filter((n) => n.type === 'n8n-nodes-base.code').every((n) => /^\/\*\*\s*\n \* news-(group|model|fact)\.js —/.test(n.parameters.jsCode)));
   check('T-B-R2-30 the run ends before its lease does, and its errors reach the alert flow',
     G.settings.executionTimeout < 300 && G.settings.errorWorkflow === JSON.parse(fs.readFileSync(path.join(DIR, 'staging_B_avviso.json'), 'utf8')).id);
-  check('T-B-R2-30 no execution that succeeds is saved: it carries the texts of the articles', G.settings.saveDataSuccessExecution === 'none');
+  check('T-B-R2-30 no execution that succeeds is saved, by hand or half-way: it carries the texts of the articles',
+    G.settings.saveDataSuccessExecution === 'none' && G.settings.saveManualExecutions === false && G.settings.saveExecutionProgress === false);
   check('T-B-R2-30 the lease is an update of its row, never a new row', ['Prendi', 'Chiudi la corsa'].every((n) => node(n).parameters.operation === 'update'));
   check('T-B-R2-30 nothing is read, asked or written before the lease is taken and read again',
     to('Prendi') === 'Rileggi la corsa' && to('Rileggi la corsa') === 'È mia?' && !to('È mia?', 1) && !to('Libera?', 1) &&
@@ -687,6 +688,11 @@ check('the download keeps the run_limit the reading passes', runLimit({ run_limi
     JSON.stringify(node('Avvio').parameters.rule.interval) === '[{"field":"cronExpression","expression":"22 */3 * * *"}]');
   check('T-B-R2-30 the bound of the spend is one dollar, and no restart is left on', / tetto_usd: 1, /.test(node('Parametri').parameters.jsonOutput) && / riaccendi: false, /.test(node('Parametri').parameters.jsonOutput));
   check('T-B-R2-30 a call to the model is never sent again by itself: it would be paid twice', calls.every((n) => !node(n).retryOnFail));
+  check('T-B-R2-30 the two calls go to one address, and a call refused or lost is an answer to read, not the end of the run', calls.length === 2 && calls.every((n) => {
+    const { url, options } = node(n).parameters;
+    return url === 'https://api.openai.com/v1/chat/completions' && node(n).onError === 'continueRegularOutput' && options.response.response.neverError === true && options.response.response.fullResponse === true;
+  }));
+  check('T-B-R2-30 what was paid or decided is written with three tries', ['Salva le schede', 'Salva i giudizi', 'Salva i fatti', 'Salva la lettura', 'Chiudi la corsa'].every((n) => node(n).retryOnFail === true && node(n).maxTries === 3));
   check('T-B-R2-30 no round of judgments starts after 200 seconds, and a call waits one minute at the most',
     / < 200000 \}\}$/.test(node('Giudizi da chiedere?').parameters.conditions.conditions[0].leftValue) && calls.every((n) => node(n).parameters.options.timeout === 60000));
   // The folders of `B Notizie` in staging: read from `letture` and `originali`, written in `prove` and `costi`.

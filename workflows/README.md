@@ -287,13 +287,13 @@ order without n8n.
   The answers are saved after the whole group of calls: a cut pays again up to `max_record` schede (120)
   or `max_giudizi` judgments (40), and what they cost the first time is in no row and in no file. That
   is why three runs cut one after the other stop the calls.
-- **The bound on the spend** counts the rows, before each group of calls: it can be passed by one
-  group, and it does not see what a cut run lost. Emptying `staging_B_schede` sets the count to zero.
-- **Many facts to write**, as when `versione` changes or the two tables of facts are emptied: about 0.4
-  seconds a row. Over some 700 rows the run is cut, and the next ones go on from there; after three the
-  calls stop until `riaccendi`, though the writing goes on. A run stopped while it writes may outlast
-  its lease with more than about 750 rows: the next one has to start at least 15 minutes after it, or
-  a fact can end up with two rows.
+- **The bound on the spend** counts the rows, before each group of calls, and a call that does not say
+  its use counts as the others do on average, or $0.001 when none says it. It can be passed: by the
+  cost of a group that a cut run lost, and in a rare case, two runs cut and one closed, over and over,
+  by more. Emptying `staging_B_schede` sets the count to zero.
+- **A run writes 500 rows of facts at the most** (`fatti_da_scrivere` in the report says how many are
+  left), and the next one goes on: at about 0.4 seconds a row the writing ends before the lease does.
+  It takes more than one run when `versione` changes or the two tables of facts are emptied.
 - **The row `corsa`** of `staging_B_fatti` holds the lease and must exist before the first run: the
   flow updates it and never creates it, so that two runs cannot both take it. Made by hand, it has
   `chiave` and `tipo` `corsa`, `presa_di` and `presa_scade` empty, and `fatto` `{}`: a run takes the
@@ -303,9 +303,10 @@ order without n8n.
   runs ask nothing; once the cause is known the coordinator sets `riaccendi` to `true` for one run,
   then back to `false`. *Three runs in a row cut before their end*: the same, and the executions in
   error say where they stopped (a Data table that is full or lacks a column fails after the calls are
-  paid). *The bound on the spend*: the same, until `tetto_usd` is raised, which the owner decides.
-  *Every call refused with 429*: a rate limit or an account without credit; the next run tries again
-  by itself.
+  paid). If the run with `riaccendi` is cut too, the calls stay stopped and it has to be set again.
+  *The bound on the spend*: the same, until `tetto_usd` is raised, which the owner decides. *Every
+  call refused with 429*: a rate limit or an account without credit; the next run tries again by
+  itself.
 - **A record that waits for an answer** holds the ones after it; `trattiene` in the report, for each
   rule, says which.
 - **A record that stopped** (`fermi` in the report) holds nobody, and starts again only by hand. When
@@ -324,6 +325,6 @@ order without n8n.
 
 It is off. The schedule in the export, every three hours, is the one the design counts for normal use
 (section 6) and has never run: the trial runs of 24 December 2026 were started one at a time, with a
-schedule of one minute switched on and off by hand. The runs that asked the model used the files and
-the prompts of before; the ones of this export were done on tables of their own
-(`staging_B_prova_*`), with invented answers in the place of the two calls.
+schedule switched on and off by hand. With these files and prompts the model was asked in one run
+only, on tables of their own (`staging_B_prova_*`): 10 records, 16 calls, $0.0033. The runs of before,
+on more records, had other prompts; the cuts and the bounds were tried with invented answers.

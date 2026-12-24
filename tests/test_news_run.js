@@ -528,6 +528,11 @@ console.log('T-B-R2-35 the bounds of a run');
   check('T-B-R2-35 no bound at all stops the run', thrown(() => run(world(), { tetto_usd: undefined })), 'tetto_missing');
   const row = (usd, uso) => ({ usd, uso: JSON.stringify([{ execution_id: '1', uso }]) });
   const ask = (rows, tetto_usd) => g.mayAsk({ rows, stato: {}, tetto_usd, execution_id: '2' }).motivo;
+  const mute = world();
+  const silent = run(mute, { tetto_usd: 0.005, fail: (body) => { const a = answerTo(body); delete a.body.usage; return a; } });
+  check('T-B-R2-35 no answer says its use: the bound still stops the calls', [silent.rapporto.chiamate, silent.avviso, run(mute, { tetto_usd: 0.005 }).calls],
+    [{ schede: 6, giudizi: 0, senza_uso: 6, senza_uso_in_tutto: 6 }, 'tetto_di_spesa', 0]);
+  check('T-B-R2-35 …each counts more than the dearest call seen', [ask([row(null, null)], 0.0006), ask([row(null, null)], 0.0011)], ['tetto_di_spesa', null]);
   check('T-B-R2-35 a call that does not say its use counts as the others do on average', [ask([row(0.01, {}), row(null, null)], 0.02), ask([row(0.01, {}), row(null, null)], 0.021), ask([row(null, null)], 0.01)], ['tetto_di_spesa', null, null]);
   const cuts = world();
   for (let i = 0; i < 3; i += 1) run(cuts, { cut: 'presa' });
@@ -590,6 +595,23 @@ console.log('T-B-R2-37 the rows');
 }
 
 /* ----- T-B-R2-41 the committed export, walked without n8n -------------------------- */
+
+/** 260 facts that have nothing in common, ten a day: 520 rows in the two tables. */
+const MANY = Object.fromEntries(Array.from({ length: 26 }, (_, d) => { const day = new Date(Date.UTC(2026, 7, 1 + 3 * d)).toISOString().slice(0, 10); const i = `${day.replace(/-/g, '')}T080000Z`;
+  return [i, Array.from({ length: 10 }, (_x, k) => Object.assign(record('faro', `m${d}-${k}`, i, `${['incendio', 'rapina', 'soccorso', 'droga', 'truffa'][k % 5]}|via Numero ${10 * d + k}|${20 + k}|${1 + k}`),
+    { published_at_utc: `${day}T07:00:00Z`, retrieved_at: `${day}T08:00:05.000Z` }))]; }));
+const ALL = { drive: MANY, da: '20260801T000000Z', a: '20261031T000000Z', max: 99, giri: 40, max_record: 999 };
+
+console.log('T-B-R2-43 the rows of facts a run writes at most (section 6)');
+{
+  const w = world();
+  const runs = Array.from({ length: 3 }, () => run(w, ALL)).map((r) => [r.rapporto.fatti_scritti, r.rapporto.fatti_da_scrivere, r.avviso]);
+  check('T-B-R2-43 the first writes 500, the next one the rest, then nothing', [runs, both(w).map((t) => t.length)], [[[500, 20, null], [20, 0, null], [0, 0, null]], [260, 260]]);
+  const same = JSON.stringify(both(w));
+  const calls = w.calls;
+  const again = Array.from({ length: 3 }, () => run(w, Object.assign({ versione: 'v2' }, ALL)).rapporto.fatti_scritti);
+  check('T-B-R2-43 the facts decided again by another version: the same, in two runs, and no call', [again, JSON.stringify(both(w)) === same, w.calls - calls], [[500, 20, 0], true, 0]);
+}
 
 const FLOW = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'workflows', 'staging_B_raggruppamento.json'), 'utf8'));
 const COLUMNS = {
