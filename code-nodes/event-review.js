@@ -217,8 +217,14 @@ const clean = (v, max) => line(v).slice(0, max);
  *  the name with dots, as Facebook gives it to a person. A name with a word of BODY is not a person's
  *  (PROVISIONAL, DEC-049: to be confirmed by the owner). */
 const BODY = /associa|federazion|collegi|consorzi|compagni[ae]\b|societ|grupp[oi]\b|comitat|parrocch|teatr|cinema|circol|centro|museo|galleri[ae]\b|bibliotec|librer|scuol|accadem|universit|fondazion|cooperativ|editor|edizion|festival|orchestr|\bcor[oi]\b|studio|spazio|\b(?:casa|villa|arci|a\.?p\.?s|a\.?s\.?d|s\.?r\.?l|s\.?p\.?a|onlus|ets|odv|club|pub|bar|caff[eè]|ristorante|vivaio|band|radio|live|events?|eventi|roma|lazio|italia)\b/i;
+/** A name without the words of BODY that are names of people too, when it is written like a person's: two
+ *  words, or up to four that all begin with a capital. */
+function bodyWords(name) {
+  const w = name.split(/\s+/);
+  return w.length > 4 || (w.length > 2 && w.some((x) => /^\p{Ll}/u.test(x))) ? name : name.replace(/^(?:villa|casa|roma|italia)\s+|\s+(?:villa|casa|roma)$/gi, ' ');
+}
 function isPrivate({ name, url }) {
-  if (BODY.test(String(name).trim().replace(/^(\S+) (?:villa|casa|roma)$/i, '$1'))) return false; // surnames too
+  if (BODY.test(bodyWords(String(name).trim()))) return false;
   if (!url || /\/people\/|\/profile\.php/i.test(url)) return true;
   const [, dotted = '', number] = /facebook\.com\/([a-z]+(?:\.[a-z]+)+)\.?(\d+)?\/?(?:[?#]|$)/i.exec(url) || [];
   const parts = dotted.toLowerCase().split('.').join('[a-z0-9]*');
