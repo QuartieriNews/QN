@@ -2,10 +2,10 @@
 /**
  * Executable acceptance for code-nodes/news-fact.js: the category of a news fact, whether it
  * may be published, its lead source (capofila), the publishers it counts and the sources it
- * cites (docs/pilota/CONTRATTI.md, section 7, «B · Notizie»; DEC-108; DEC-034, R-C02;
- * docs/sources/CRONACA_PROCESSO_2026-10.md, section 4.6), the agency pattern kept equal to
- * news-parse.js, and the n8n adapter evaluated from the exact committed file with stubbed
- * $input/$json. Every URL and text is invented (DEC-109, DEC-031 point 4); the hosts are the
+ * cites (docs/pilota/CONTRATTI.md, section 7, «B · Notizie»; DEC-108; DEC-034, R-C02; DEC-046,
+ * point 1, the cases T-B-SG-nn; docs/sources/CRONACA_PROCESSO_2026-10.md, section 4.6), the
+ * agency pattern kept equal to news-parse.js, and the n8n adapter evaluated from the exact
+ * committed file with stubbed $input/$json. Every URL and text is invented (DEC-109, DEC-031 point 4); the hosts are the
  * outlets the rules name, with invented paths.
  *
  * Run:  node tests/test_news_fact.js   (exit 0 and "ALL PASS" required)
@@ -49,6 +49,8 @@ const ABITARE = (t, extra) => rec('abitarearoma.it', 'news_press', 'fatto-invent
 const FARO = (t, extra) => rec('cdn.ilfaroonline.it', 'news_press', 'fatto-inventato/', t, extra);
 const ROMATODAY = (t) => rec('romatoday.it', 'news_index', 'cronaca/fatto-inventato.html', t);
 const TODAY = (t) => rec('today.it', 'news_index', 'fatto-inventato.html', t);
+/** An open outlet found for one fact (DEC-046, point 2), invented. */
+const APERTA = (t, extra) => rec('testata-inventata.it', 'news_press', 'fatto-inventato.html', t, extra);
 const MESSAGGERO = (t) => rec('ilmessaggero.it', 'news_index', 'roma/fatto-inventato.html', t);
 const T1 = '2026-11-10T08:00:00Z';
 const T2 = '2026-11-10T09:00:00Z';
@@ -62,7 +64,7 @@ console.log('categories (CRONACA_PROCESSO §4.6, CONTRATTI section 7 B «Pubblic
 }
 {
   const r = m.factSources([ABITARE(T1), FARO(T2)]);
-  check('two open outlets of two publishers: «stampa_due_fonti», publishable', [r.categoria, r.pubblicabile], ['stampa_due_fonti', true]);
+  check('T-B-SG-01 two open outlets of two publishers: «stampa_due_fonti», no longer publishable', [r.categoria, r.pubblicabile], ['stampa_due_fonti', false]);
   check('…and both publishers are counted, sorted', r.editori, ['Abitare a Roma', 'Il Faro Online']);
 }
 {
@@ -87,10 +89,67 @@ console.log('categories (CRONACA_PROCESSO §4.6, CONTRATTI section 7 B «Pubblic
   check('one group seen twice beside an open outlet still makes two publishers', r.editori, ['Abitare a Roma', 'Citynews']);
 }
 {
-  const all = [[QUESTURA(T1)], [ABITARE(T1), FARO(T2)], [ABITARE(T1)], [ROMATODAY(T1), MESSAGGERO(T2)], [ROMATODAY(T1)]];
-  check('every category is one of CATEGORIES, and only two may be published',
-    [all.every((x) => m.CATEGORIES.includes(m.factSources(x).categoria)), m.PUBLISHABLE], [true, ['ufficiale', 'stampa_due_fonti']]);
+  const all = [[QUESTURA(T1)], [ABITARE(T1), FARO(T2), ROMATODAY(T3)], [ABITARE(T1), FARO(T2)], [ABITARE(T1)], [ROMATODAY(T1), MESSAGGERO(T2)], [ROMATODAY(T1)]];
+  check('the six categories, each reached, and only two may be published',
+    [all.map((x) => m.factSources(x).categoria), m.PUBLISHABLE], [m.CATEGORIES, ['ufficiale', 'stampa_tre_fonti']]);
 }
+
+console.log('T-B-SG the threshold of the press (DEC-046, point 1)');
+const category = (records) => { const r = m.factSources(records); return [r.categoria, r.pubblicabile]; };
+{
+  const r = m.factSources([ABITARE(T1), FARO(T2), ROMATODAY(T3)]);
+  check('T-B-SG-02 three publishers, two of them open outlets, counted among the three: publishable',
+    [r.categoria, r.pubblicabile, r.editori], ['stampa_tre_fonti', true, ['Abitare a Roma', 'Citynews', 'Il Faro Online']]);
+}
+check('T-B-SG-02 three open outlets of three publishers: publishable', category([ABITARE(T1), FARO(T2), APERTA(T3)]), ['stampa_tre_fonti', true]);
+check('T-B-SG-03 three publishers but one open outlet: one text is not enough', category([ABITARE(T1), ROMATODAY(T2), MESSAGGERO(T3)]), ['stampa_due_fonti', false]);
+check('T-B-SG-04 two open outlets and two closed ones of one group: three publishers', category([ABITARE(T1), FARO(T2), ROMATODAY(T3), TODAY(T3)]), ['stampa_tre_fonti', true]);
+check('T-B-SG-04 one open outlet and two closed ones of one group: two publishers', category([ABITARE(T1), ROMATODAY(T2), TODAY(T3)]), ['stampa_due_fonti', false]);
+check('T-B-SG-05 three closed outlets: nothing to write from', category([ROMATODAY(T1), MESSAGGERO(T2), rec('repubblica.it', 'news_index', 'x.html', T3)]), ['chiuse_due_fonti', false]);
+const lancio = (name) => ({ agency: true, categories: [name] });
+const FARO_SITO = (t, extra) => rec('ilfaroonline.it', 'news_press', 'lancio-inventato/', t, extra);
+const TEMPO = (t, extra) => rec('iltempo.it', 'news_press', 'fatto-inventato.html', t, extra);
+const GIORNALE = (t, extra) => rec('ilgiornale.it', 'news_press', 'fatto-inventato.html', t, extra);
+check('T-B-SG-06 one dispatch on two open outlets is one text', category([ABITARE(T1, lancio('Dire')), FARO(T2, lancio('Dire')), ROMATODAY(T3), MESSAGGERO(T3)]), ['stampa_due_fonti', false]);
+check('T-B-SG-06 one outlet with its article and a dispatch is one outlet', category([ABITARE(T1), ABITARE(T2, lancio('Dire')), ROMATODAY(T3), MESSAGGERO(T3)]), ['stampa_due_fonti', false]);
+check('T-B-SG-06 two dispatches of two agencies on two outlets are two texts', category([ABITARE(T1, lancio('Adnkronos')), FARO(T2, lancio('Dire')), ROMATODAY(T3)]), ['stampa_tre_fonti', true]);
+for (const [name, publisher] of [['ANSA', 'ANSA'], ['Agenzia Nova', 'Agenzia Nova']]) {
+  const r = m.factSources([ABITARE(T1, lancio(name)), FARO(T2), ROMATODAY(T3)]);
+  check(`T-B-SG-06 a dispatch of ${name}, a closed agency, is a publisher but not a text (DEC-108; DEC-046, point 2)`,
+    [r.categoria, r.pubblicabile, r.editori.includes(publisher)], ['stampa_due_fonti', false, true]);
+}
+check('T-B-SG-10 three publishers on two outlets: a dispatch beside an outlet\'s own article is no third voice',
+  category([ABITARE(T1), FARO(T2), FARO_SITO(T3, lancio('Dire'))]), ['stampa_due_fonti', false]);
+const RDN = (t, extra) => rec('romadailynews.it', 'news_press', 'fatto-inventato/', t, extra);
+check('T-B-SG-10 …nor is one dispatch on two outlets: three outlets, two publishers',
+  category([ABITARE(T1), FARO(T2, lancio('Dire')), RDN(T3, lancio('Dire'))]), ['stampa_due_fonti', false]);
+check('T-B-SG-10 three publishers and three outlets, but one outlet stands for two of them: two voices',
+  category([ABITARE(T1), ABITARE(T2, lancio('Adnkronos')), FARO(T2, lancio('Dire')), RDN(T3, lancio('Dire'))]), ['stampa_due_fonti', false]);
+check('T-B-SG-10 the voices move to the outlet that is free: an article and a dispatch on one, that dispatch on another too',
+  [category([ABITARE(T1), ABITARE(T2, lancio('Dire')), FARO(T3, lancio('Dire')), ROMATODAY(T3)]),
+    category([ABITARE(T1, lancio('Dire')), ABITARE(T2), FARO(T1, lancio('Dire')), FARO(T3), RDN(T3, lancio('Dire'))])],
+  [['stampa_tre_fonti', true], ['stampa_tre_fonti', true]]);
+check('T-B-SG-11 an outlet on two hosts, its article and a dispatch: one text, however many closed outlets',
+  [category([FARO(T1), FARO_SITO(T2, lancio('Dire')), ROMATODAY(T3)]), category([FARO(T1), FARO_SITO(T2, lancio('Dire')), ROMATODAY(T3), MESSAGGERO(T3)])],
+  [['stampa_due_fonti', false], ['stampa_due_fonti', false]]);
+check('T-B-SG-11 sky.it and its news site are one publisher', m.factSources([rec('sky.it', 'news_press', 'x.html', T1), rec('tg24.sky.it', 'news_press', 'y.html', T2)]).editori, ['Sky']);
+check('T-B-SG-11 two open outlets of one group, one with a dispatch: one publisher to write from',
+  [category([TEMPO(T1), GIORNALE(T2, lancio('Dire')), ROMATODAY(T3)]), category([TEMPO(T1), GIORNALE(T2, lancio('Dire')), ROMATODAY(T3), MESSAGGERO(T3)])],
+  [['stampa_due_fonti', false], ['stampa_due_fonti', false]]);
+{
+  const amp = rec('amp.testata-inventata.it', 'news_press', 'fatto-inventato.html', T2);
+  const r = m.factSources([amp, APERTA(T1), ROMATODAY(T3), MESSAGGERO(T3)]);
+  check('T-B-SG-12 an outlet that is not listed and its subdomain are one publisher in a fact', [r.categoria, r.editori],
+    ['stampa_due_fonti', ['Caltagirone', 'Citynews', 'testata-inventata.it']]);
+  check('T-B-SG-12 …in `attribuzioni` too', r.attribuzioni.filter((x) => x.source_id.endsWith('testata-inventata.it')).map((x) => x.publisher),
+    ['testata-inventata.it', 'testata-inventata.it']);
+  check('T-B-SG-12 …but a name that only ends the same way is another outlet',
+    m.factSources([APERTA(T1), rec('altratestata-inventata.it', 'news_press', 'x.html', T2)]).editori, ['altratestata-inventata.it', 'testata-inventata.it']);
+}
+check('T-B-SG-07 an official source publishes with no press at all, or below the threshold',
+  [category([CARABINIERI(T1)]), category([QUESTURA(T1), ABITARE(T2)])], [['ufficiale', true], ['ufficiale', true]]);
+check('T-B-SG-07 an official source is not one of the three', m.factSources([QUESTURA(T1), ABITARE(T2), FARO(T3)]).editori.length, 2);
+check('T-B-SG-08 the threshold is the one of DEC-046', m.MIN_PUBLISHERS, 3);
 
 console.log('agency dispatches (R-C02: the same dispatch on several sites is one source)');
 {
@@ -202,7 +261,7 @@ console.log('n8n adapter, from the exact committed file');
   const out = run({ item }, item.json, require, { exports: {} });
   check('the adapter returns the item', out === item, true);
   check('…with the sources the article cites', item.json.attribuzioni.map((a) => a.source_id), ['romatoday.it', 'abitarearoma.it']);
-  check('…and what they allow', item.json.pubblicazione, { categoria: 'stampa_due_fonti', pubblicabile: true,
+  check('…and what they allow', item.json.pubblicazione, { categoria: 'stampa_due_fonti', pubblicabile: false,
     editori: ['Abitare a Roma', 'Citynews'], capofila: { source_id: 'abitarearoma.it', source_channel: 'news_press', url: 'https://abitarearoma.it/fatto-inventato/' } });
   check('…keeping the other fields', item.json.other, 'kept');
   const bad = { json: { records: [] } };

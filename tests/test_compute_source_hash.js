@@ -159,6 +159,33 @@ check('sample counts 11 of 14 (end, cost, booking empty)', countNonEmptyHashedFi
 check('whitespace-only counts as empty', countNonEmptyHashedFields(sample({ event_name: '   ' })), 10);
 check('empty object counts 0', countNonEmptyHashedFields({}), 0);
 
+console.log('T21 in the n8n Code node, which has no URL global');
+{
+  const code = fs.readFileSync(path.join(__dirname, '..', 'code-nodes', 'compute-source-hash.js'), 'utf8');
+  const inNode = (url) => {
+    const item = { json: sample({ source_image_url: url }) };
+    return new Function('$input', '$json', 'require', 'URL', code)({ item }, item.json, require, undefined).json.source.source_hash;
+  };
+  const signed = (q) => `https://scontent-fco1.xx.fbcdn.net/v/t39.30808-6/1_2_n.jpg?${q}`;
+  check('T21: a re-signed image keeps its hash without URL', inNode(signed('oh=A&oe=1')), inNode(signed('oh=B&oe=2')));
+  check('the hash is the one of plain Node', inNode(signed('oh=A')), computeSourceHash(sample({ source_image_url: signed('oh=C') })));
+  const canonical = (u) => hashInputValue('source_image_url', u);
+  for (const u of ['https://a.example/x.jpg', 'HTTPS://CDN.Example/X/y.JPG?q=1#f', 'https://a.example', 'https://a.example?x=1',
+    'https://a.example:443/x', 'http://a.example:80/x', 'http://a.example:8080/x?y', "https://a.example/a%20b/(c)'d~e", 'https://a.example//x//']) {
+    check(`the pattern reads ${u} as the URL parser does`, canonical(u), new URL(u).origin + new URL(u).pathname);
+  }
+  for (const u of ['https://a.example/a/../b.jpg', 'https://a.example/%2E%2e/b', 'http://127.1/x', 'https://a.example:99999/x',
+    'https://user:pw@a.example/x', 'https://a.example/perché.jpg']) {
+    check(`a form the pattern does not read stays a string: ${u}`, canonical(u), u);
+    check('T21: and two signatures of it give one hash', [canonical(`${u}?oh=1&oe=2`), canonical(`${u}?oh=3#x`)], [u, u]);
+  }
+  check('T21: spaces, brackets and quotes too', ['a b.jpg', 'a[1].jpg', 'a|"b".jpg'].map((f) => canonical(`https://a.example/${f}?oh=1`)),
+    ['a b.jpg', 'a[1].jpg', 'a|"b".jpg'].map((f) => `https://a.example/${f}`));
+  check('neither is its scheme rewritten, and the last port is 65535', ['HTTPS://A.example/a/../b?x', 'HTTPS://A.example:65536/a?x', 'HTTPS://A.example:65535/a?x'].map(canonical),
+    ['HTTPS://A.example/a/../b', 'HTTPS://A.example:65536/a', 'https://a.example:65535/a']);
+  check('a text that is not a web address keeps its question mark', canonical('foto? sì'), 'foto? sì');
+}
+
 console.log('n8n adapter branch — exact committed file, stubbed $input/$json/require');
 const src = fs.readFileSync(path.join(__dirname, '..', 'code-nodes', 'compute-source-hash.js'), 'utf8');
 function runNode(json) {
