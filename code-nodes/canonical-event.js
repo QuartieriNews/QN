@@ -42,8 +42,12 @@ const FAR_FUTURE_DAYS = 400;
 const DAY_MS = 86400000;
 /** PROVISIONAL, to be confirmed by the owner. Phase 3.4 reads every date of a source as a repeat, but of
  *  an exhibition Facebook gives only the first and the last day (and, when it is extended, the new last
- *  one). Few dates, far apart and as long as opening hours, are what such a period looks like. */
+ *  one). Few dates, the first two far apart and as long as opening hours, are what such a period looks
+ *  like. */
 const PERIOD = { max_dates: 3, min_days_apart: 28, min_hours: 6 };
+/** The words of an event that comes back, and of a date by which one signs up or buys, not of a closing. */
+const COMES_BACK = /\bogni\s+(?:prim|second|terz|quart|ultim|mese|luned|marted|mercoled|gioved|venerd|sabat|domenic)|\b(?:prim|second|terz|quart|ultim)[oa]\s+(?:luned|marted|mercoled|gioved|venerd|sabat|domenic)|\bvolt[ae] al mese|\bmensil|\brepliche\b|\b(?:due|tre|2|3)\s+(?:date|appuntament|incontr|domenic|sabat|giornat|serat|spettacol|edizion)/i;
+const SIGN_UP = /(?:iscri|prevend|prenot|bigliett|scont|promozion|offert|candidat|domand|adesion)[^.!?\n]{0,40}$/i;
 const MONTHS = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'];
 /** `gazetteer.json → reject_reasons`, `no_description`. */
 const MIN_DESCRIPTION = 40;
@@ -235,16 +239,19 @@ function occurrencesOf(source, ownEnd, old, now) {
   return [...byStart.values()].sort((a, b) => (a.start_at_utc < b.start_at_utc ? -1 : 1));
 }
 
-/** The days on which the announcement says the event closes, as `month-day` or `year-month-day`: «dal 6
- *  ottobre all'11 aprile», «6 ottobre 2026 - 11 aprile 2027», «fino al 13 dicembre». */
+/** The announcement, name and text. */
+const written = (source) => `${source.event_name || ''}\n${source.source_description || ''}`;
+
+/** The days on which the announcement says the event closes, as `month-day` or `year-month-day`: «dal 14
+ *  settembre al 7 marzo», «14/9/2026 - 7/3/2027», «fino al 7 marzo», «prorogata al 7 marzo». */
 function closingDays(source) {
-  const day = `(?:(?:${['luned', 'marted', 'mercoled', 'gioved', 'venerd'].map((d) => `${d}[iì]`).join('|')}|sabato|domenica)\\s+)?\\d{1,2}[°º]?`;
-  const month = `(?:\\s+(?:${MONTHS.join('|')})|[/.]\\d{1,2})`;
+  const day = `(?:(?:${['luned', 'marted', 'mercoled', 'gioved', 'venerd'].map((d) => `${d}[iì]`).join('|')}|sabato|domenica)\\s+)?(?:0?[1-9]|[12]\\d|3[01])[°º]?`;
+  const month = `(?:\\s+(?:${MONTHS.join('|')})|[/.](?:1[0-2]|0?[1-9])(?!\\d))`;
   const year = '(?:(?:\\s+|[/.])20\\d\\d)?';
   const to = "a(?:l(?:l['’])?)?\\s*";
-  const said = new RegExp(`(?:da(?:l(?:l['’])?)?\\s*${day}(?:${month}${year})?,?\\s+${to}|${day}${month}${year}\\s*[-–—]\\s*|(?:fino|sino)\\s+${to})(${day}${month}${year})(?!\\d)`, 'gi');
-  const written = `${source.event_name || ''}\n${source.source_description || ''}`;
-  return new Set([...written.matchAll(said)].map(([, last]) => {
+  const said = new RegExp(`(?:da(?:l(?:l['’])?)?\\s*${day}(?:${month}${year})?,?\\s+${to}|(?<!\\d)${day}${month}${year}\\s*[-–—]\\s*|(?:fino|sino|prorogat[aoie])\\s+${to})(${day}${month}${year})(?!\\d)`, 'gi');
+  const all = written(source);
+  return new Set([...all.matchAll(said)].filter((m) => !SIGN_UP.test(all.slice(0, m.index))).map(([, last]) => {
     const [d, m, y] = last.toLowerCase().replace(/^\D+/, '').split(/[°º]?[\s/.]+/);
     const pad = (n) => String(n).padStart(2, '0');
     return `${y ? `${y}-` : ''}${pad(MONTHS.indexOf(m) + 1 || m)}-${pad(d)}`;
@@ -252,17 +259,17 @@ function closingDays(source) {
 }
 
 /** What the dates of the source are: `repeats`, as Phase 3.4 reads them; a `period`, when the
- *  announcement says it and closes it on the last date; `unclear`, when they only look like one. */
+ *  announcement says it and closes it on the last date; `unclear`, when they only look like one, when
+ *  the announcement also speaks of an event that comes back, or when one of the dates is cancelled. */
 function datesOf(source, ownEnd = null) {
   const dates = (source.start_at_utc && occurrencesOf(source, ownEnd, null, 0)) || [];
-  const days = dates.map((o) => rome(o.start_at_utc).date);
-  const apart = days.slice(1).every((d, i) => (Date.parse(d) - Date.parse(days[i])) / DAY_MS >= PERIOD.min_days_apart);
-  if (dates.length < 2 || dates.length > PERIOD.max_dates || !apart) return { reading: 'repeats' };
+  const day = (o) => rome(o.start_at_utc).date;
+  if (dates.length < 2 || dates.length > PERIOD.max_dates || (Date.parse(day(dates[1])) - Date.parse(day(dates[0]))) / DAY_MS < PERIOD.min_days_apart) return { reading: 'repeats' };
   const long = dates.map((o) => Date.parse(o.end_at_utc) - Date.parse(o.start_at_utc) >= PERIOD.min_hours * 3600000);
   const last = dates[dates.length - 1];
   const said = [...closingDays(source)];
-  const closes = said.length > 0 && said.every((d) => rome(last.start_at_utc).date.endsWith(d));
-  if (closes && last.end_at_utc && long.some(Boolean)) return { reading: 'period', start_at_utc: dates[0].start_at_utc, end_at_utc: last.end_at_utc };
+  const closes = said.length > 0 && said.every((d) => day(last).endsWith(d));
+  if (closes && last.end_at_utc && long.some(Boolean) && !COMES_BACK.test(written(source)) && !source.is_cancelled_source_flag) return { reading: 'period', start_at_utc: dates[0].start_at_utc, end_at_utc: last.end_at_utc };
   return { reading: closes || long.every(Boolean) ? 'unclear' : 'repeats' };
 }
 
@@ -490,6 +497,7 @@ function canonicalEvent(item, runValue, now, previous) {
     },
     publication: old.publication || { desired_status: 'pending', wordpress_post_id: null },
     pilot: Object.assign({}, before.pilot, {
+      geo_recompute: undefined, // the fusion's mark: this zone is the one of this place
       workstream: 'C', registro_id: item.extra.registro_id || before.pilot.registro_id || null, costo: object(item.costo).usd === undefined ? before.pilot.costo || null : item.costo,
       source_title: item.event_name, first_written_at: before.pilot.first_written_at || now, originale: run.original,
       verifica: Object.assign({}, verification, { passed: verification.passed === true, stato: reject === null || FLAGGING.has(reject) ? 'verificato' : 'bozza non verificata' }),

@@ -125,7 +125,7 @@ console.log('geography and Roma Today, DEC-025 rule 2');
   const out = mergeDuplicateEvents([web, cul, rt]);
   const w = out.find((d) => d.content_id === 'w1');
   check('the municipality of another source is never copied', w.geography.municipality_code, null);
-  check('coordinates move, and the place is marked for the gazetteer to resolve again', [w.event.latitude, w.pilot.geo_recompute], [41.9, true]);
+  check('coordinates move, and the place is marked for the gazetteer to resolve again', [w.event.latitude, w.pilot.geo_recompute], [41.9, { venue: 'Sala Comune Esempio', address: null, latitude: null, longitude: null }]);
   check('Roma Today gives no field, even one nobody else has', w.event.booking_url, undefined);
   const webV = Object.assign({}, web, { geography: { municipality_code: 'V', publication_zone_id: 'centocelle', geo_verification_status: 'human_verified' } });
   const v = mergeDuplicateEvents([webV, cul]).find((d) => d.content_id === 'w1');
@@ -457,6 +457,108 @@ console.log('precedence inside a rank and whole groups, DEC-025 rules 1 and 4');
   const noWritten = ev('qn:roma:evt:facebook:7', 'facebook_event', 'Festa', '2026-11-14T15:00:00Z', { pilot: { source_title: 'Festa' } });
   let msg = null; try { mergeDuplicateEvents([noWritten]); } catch (e) { msg = e.message; }
   check('a file without pilot.first_written_at stops the merge and names the file', /qn:roma:evt:facebook:7: pilot\.first_written_at missing/.test(msg || ''), true);
+}
+
+console.log('DEC-102, DEC-024 point 3 — an event found on a registry page waits for the owner, outside the merge');
+{
+  const event = (start, over) => Object.assign({ start_at_utc: start, end_at_utc: null, date_precision: 'start_only', venue: 'Sala Comune Esempio', booking_url: null }, over);
+  const one = (id, type, written, over, pilot) => ev(id, type, 'Festa di Quartiere 2026', null,
+    { event: event('2026-11-14T15:00:00Z', over), pilot: Object.assign({ source_title: 'Festa di Quartiere 2026', first_written_at: `2026-11-${written}T08:00:00Z` }, pilot) });
+  const page = (id, written, pilot) => one(id, 'facebook_event', written, { start_at_utc: '2026-11-14T15:30:00Z', booking_url: 'https://biglietti.example/pagina' }, Object.assign({ da_approvare: true }, pilot));
+  const links = (d) => [d.pilot.duplicate_of, d.pilot.lead_url, d.pilot.duplicates, d.event.start_at_utc, d.event.booking_url, d.quality.review_flags];
+  const own = (d) => links(JSON.parse(JSON.stringify(d)));
+  for (const [label, docs] of [
+    ['written first, it does not hide the one the owner collected', [page('fb:1', '01'), one('fb:2', 'facebook_event', '10')]],
+    ['written after, it gives the owner\'s neither its link nor its fields', [one('fb:2', 'facebook_event', '01'), page('fb:1', '10')]],
+    ['nor does it hide the organiser\'s own page', [page('fb:1', '01'), one('web:2', 'web_page', '10')]],
+  ]) check(label, mergeDuplicateEvents(docs).map(links), docs.map(own));
+  const byName = page('fb:1', '01'); delete byName.pilot.da_approvare; byName.source.discovery_strategy = 'registry_page';
+  check('its provenance is enough to know it', mergeDuplicateEvents([byName, one('fb:2', 'facebook_event', '10')]).map((d) => d.pilot.duplicate_of), [undefined, undefined]);
+  check('and one the owner collected merges as before', mergeDuplicateEvents([one('fb:1', 'facebook_event', '01', {}, { da_approvare: false }), one('fb:2', 'facebook_event', '10')])[1].pilot.duplicate_of, 'fb:1');
+  const nameless = page('fb:1', '01'); delete nameless.pilot.source_title;
+  check('it stops no merge either', mergeDuplicateEvents([nameless, one('fb:2', 'facebook_event', '10')]).length, 2);
+  for (const pending of [false, true]) {
+    const before = [one('fb:2', 'facebook_event', '01'), page('fb:1', '10', { da_approvare: false })];
+    const tied = mergeDuplicateEvents(before);
+    check('(an earlier run had tied them)', [tied[0].pilot.lead_url, tied[1].pilot.duplicate_of], ['https://esempio.it/fb:1', 'fb:2']);
+    tied[0].pilot.review_pending = pending; tied[1].pilot.da_approvare = true;
+    check(`the links and the fields of an earlier run go away${pending ? ', from an element in the queue too' : ''}`, mergeDuplicateEvents(tied).map(links), before.map(own));
+  }
+  const node = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'workflows', 'staging_C_fusion.json'), 'utf8')).nodes.find((n) => n.name === 'Fusione');
+  check('the node of staging_C_fusion is this file', node.parameters.jsCode, fs.readFileSync(FILE, 'utf8'));
+}
+
+console.log('CONTRATTI.md section 7, «La coda» — a copy a person has to look at makes its group wait');
+{
+  const { FLAG_ONLY, inReview } = require(FILE);
+  const codes = require('../gazetteer/gazetteer.json').reject_reasons;
+  check('the codes that only flag are the ones of the gazetteer', [...FLAG_ONLY].sort(), codes.filter((c) => !c.blocks_publication).map((c) => c.code).sort());
+  const pair = (quality, whose) => {
+    const docs = [ev('fb:1', 'facebook_event', 'Festa di Quartiere 2026', null), ev('web:2', 'web_page', 'Festa di Quartiere 2026', null)];
+    docs[0].event = { start_at_utc: '2026-11-14T15:00:00Z', end_at_utc: null, date_precision: 'start_only', venue: 'Sala Comune Esempio' };
+    docs[1].event = { start_at_utc: '2026-11-14T15:00:00Z', end_at_utc: '2026-11-29T15:00:00Z', date_precision: 'exact', venue: 'Sala Comune Esempio' };
+    docs[1].pilot = Object.assign({}, docs[1].pilot, { first_written_at: '2026-11-11T08:00:00Z' });
+    docs[whose].quality = Object.assign({}, docs[whose].quality, quality);
+    return docs;
+  };
+  const seen = (docs) => mergeDuplicateEvents(docs).map((d) => [d.event.end_at_utc, d.pilot.duplicate_of, d.pilot.lead_url, d.quality.review_flags.includes('merge_deferred')]);
+  const waits = [[null, undefined, undefined, true], ['2026-11-29T15:00:00Z', undefined, undefined, true]];
+  const merged = [['2026-11-29T15:00:00Z', undefined, 'https://esempio.it/web:2', false], ['2026-11-29T15:00:00Z', 'fb:1', undefined, false]];
+  const dated = { requires_review: true, review_flags: ['second_verification_date'] };
+  check('(without a doubt the two merge, and the end comes from the source that leads)', seen(pair({}, 1)), merged);
+  check('a date in doubt on the source that leads: nothing moves and nothing is hidden', seen(pair(dated, 1)), waits);
+  check('the same when the doubt is on the element that stays', seen(pair(dated, 0)), waits);
+  check('and with a code that blocks, or a review asked without a reason', [{ reject_reason: 'zone_unknown' }, { requires_review: true }, { requires_review: undefined }].map((q) => seen(pair(q, 1))), [waits, waits, waits]);
+  check('a code that only flags stops no merge', [{ reject_reason: 'no_image' }, { requires_review: true, reject_reason: 'no_image' }].map((q) => seen(pair(q, 1)).map((x) => x[1])), [[undefined, 'fb:1'], [undefined, 'fb:1']]);
+  check('nor does a flag that asks no review', seen(pair({ review_flags: ['start_time_approximate'] }, 1))[1][1], 'fb:1');
+  const first = mergeDuplicateEvents(pair({}, 1));
+  first[1].quality = Object.assign({}, first[1].quality, dated);
+  check('a doubt that comes later takes back what an earlier run had moved', seen(first), waits);
+  first[1].quality = Object.assign({}, first[1].quality, { requires_review: false, review_flags: [] });
+  check('and the first run after the decision merges', seen(mergeDuplicateEvents(first)), merged);
+  check('the review the merge asked for itself is not a doubt of the element', inReview(ev('a', 'web_page', 'Festa', null)), false);
+}
+
+console.log('DEC-025 rule 2 — the zone is resolved again only when the place changes');
+{
+  const at = (id, type, day, over) => ev(id, type, 'Festa di Quartiere 2026', null, { event: Object.assign({ start_at_utc: '2026-11-14T15:00:00Z', end_at_utc: null, date_precision: 'start_only', venue: 'Sala Comune Esempio', address: null, latitude: null, longitude: null }, over),
+    pilot: { source_title: 'Festa di Quartiere 2026', first_written_at: `2026-11-${day}T08:00:00Z` } });
+  const start = () => [at('fb:1', 'facebook_event', '10'), at('web:2', 'web_page', '11', { address: 'Via Inventata 10' })];
+  const resolved = (docs) => docs.map((d) => { const x = JSON.parse(JSON.stringify(d)); delete x.pilot.geo_recompute; return x; });
+  const marks = (docs) => docs.map((d) => d.pilot.geo_recompute);
+  const OWN = { venue: 'Sala Comune Esempio', address: null, latitude: null, longitude: null };
+  const one = mergeDuplicateEvents(start());
+  check('first run: the element takes the address, and its zone is to resolve', [one[0].event.address, marks(one)], ['Via Inventata 10', [OWN, undefined]]);
+  check('a run before the zone is resolved keeps the mark', marks(mergeDuplicateEvents(one)), [OWN, undefined]);
+  const three = mergeDuplicateEvents(resolved(one));
+  check('third run, after the zone is resolved: the same place, no mark', [three[0].event.address, marks(three)], ['Via Inventata 10', [undefined, undefined]]);
+  const moved = resolved(three); moved[1].event.address = 'Via Inventata 99';
+  check('the source changes the address: to resolve again', [mergeDuplicateEvents(moved)[0].event.address, marks(mergeDuplicateEvents(moved))], ['Via Inventata 99', [{ ...OWN, address: 'Via Inventata 10' }, undefined]]);
+  const alone = mergeDuplicateEvents([resolved(three)[0]]);
+  check('the copy is gone: the element goes back to its own place, to resolve again', [alone[0].event.address, marks(alone)], [null, [{ ...OWN, address: 'Via Inventata 10' }]]);
+  const person = resolved(three); person[0].geography = { geo_verification_status: 'human_verified' }; person[0].pilot.geo_recompute = true;
+  check('a zone a person set is never to resolve', marks(mergeDuplicateEvents(person)), [undefined, undefined]);
+  const doubt = (docs, asked) => docs.map((d) => (d.content_id === 'web:2' ? Object.assign({}, d, { quality: Object.assign({}, d.quality, { requires_review: asked, reject_reason: asked ? 'editorial_uncertain' : null }) }) : d));
+  const parted = mergeDuplicateEvents(doubt(one, true));
+  check('the source goes to the queue before the zone is resolved: the old place is back, with the zone it already has', [parted[0].event.address, marks(parted)], [null, [undefined, undefined]]);
+  check('and the mark comes back with the merge', marks(mergeDuplicateEvents(doubt(parted, false))), [OWN, undefined]);
+  const seen = (docs) => [docs[0].event.address, docs[0].geography.publication_zone_id, docs[0].pilot.geo_recompute, docs[0].quality.review_flags];
+  const byHand = JSON.parse(JSON.stringify(one)); Object.assign(byHand[0].geography, { publication_zone_id: 'prati', geo_verification_status: 'human_verified' });
+  const after = mergeDuplicateEvents(byHand);
+  check('a zone verified by a person after the merge keeps the place it was verified on', seen(after), ['Via Inventata 10', 'prati', undefined, []]);
+  check('also when the source goes to the queue, or is gone', [seen(mergeDuplicateEvents(doubt(after, true))).slice(0, 3), seen(mergeDuplicateEvents([after[0]])).slice(0, 3)], [['Via Inventata 10', 'prati', undefined], ['Via Inventata 10', 'prati', undefined]]);
+  const turned = JSON.parse(JSON.stringify(after)); turned[1].event.address = 'Via Inventata 99';
+  check('and another place at the source is a conflict for a person', seen(mergeDuplicateEvents(turned)), ['Via Inventata 10', 'prati', undefined, ['geo_verified_conflict']]);
+  const text = JSON.stringify(one);
+  check('a run that changes nothing gives back the same bytes', JSON.stringify(mergeDuplicateEvents(one)) === text, true);
+}
+
+console.log('Phase 3.4 — a period keeps the identity of its series, and is compared as one');
+{
+  const long = ev('qn:roma:evt:facebook:1-series', 'facebook_event', 'Mercatino di piazza', '2026-10-18T08:00:00Z', { series: null, occurrences: null, event: { start_at_utc: '2026-10-18T08:00:00Z', end_at_utc: '2026-12-20T17:00:00Z', date_precision: 'exact', venue: 'Sala Comune Esempio' } });
+  const web = ev('qn:roma:evt:web:ottobre', 'web_page', 'Mercatino di piazza', '2026-10-18T08:00:00Z');
+  const out = mergeDuplicateEvents([long, web]);
+  check('a period against one date of the same name: a doubt, and no date disappears', out.map((d) => [d.pilot.duplicate_of, d.event.end_at_utc, d.quality.review_flags]), [[undefined, '2026-12-20T17:00:00Z', ['duplicate_doubt']], [undefined, web.event.end_at_utc, ['duplicate_doubt']]]);
 }
 
 console.log('n8n adapter branch — exact committed file, stubbed $input/require');
