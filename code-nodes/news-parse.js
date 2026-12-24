@@ -89,16 +89,30 @@ function parseRss(xml) {
   return out;
 }
 
-/** The releases of the Questura listing: an `elenco_notizie` block each, with its link and
- *  title. The listing gives no date: the record has none until a later step reads it. */
+/** The day of a release, `YYYY-MM-DD`: the first text after its title that is a day and nothing
+ *  else, as the listing writes it (DD-MM-YYYY). A day inside a sentence is the day of something
+ *  else, and one that does not exist is null: none is guessed. */
+function listedDay(after) {
+  const m = />\s*(\d{2})-(\d{2})-(\d{4})\s*</.exec(after);
+  if (!m) return null;
+  const day = `${m[3]}-${m[2]}-${m[1]}`;
+  const t = new Date(`${day}T00:00:00Z`);
+  return !Number.isNaN(t.getTime()) && t.toISOString().slice(0, 10) === day ? day : null;
+}
+
+/** The releases of the Questura listing: an `elenco_notizie` block each, with its link, its
+ *  title and its day. The listing gives no hour: `published_at_utc` is the day alone (DEC-041;
+ *  CONTRATTI.md, section 7 B, «Capofila»). The ones without a day are counted (`undated`). */
 function parseQuesturaListing(html, origin) {
   if (typeof html !== 'string') throw new Error('not a listing page');
   const out = [];
-  for (const m of html.matchAll(/<div class="elenco_notizie[^"]*">[\s\S]*?<h3>\s*<a href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi)) {
-    const url = absolute(m[1], origin);
+  for (const block of html.split(/(?=<div class="elenco_notizie[^"]*">)/i)) {
+    const m = /^<div class="elenco_notizie[^"]*">[\s\S]*?<h3>\s*<a href="([^"]+)"[^>]*>([\s\S]*?)<\/a>([\s\S]*)/i.exec(block);
+    const url = m && absolute(m[1], origin);
     if (!url) continue;
-    out.push({ url, title: text(m[2]), published_at_utc: null, categories: [], agency: false });
+    out.push({ url, title: text(m[2]), published_at_utc: listedDay(m[3]), categories: [], agency: false });
   }
+  out.undated = out.filter((r) => r.published_at_utc === null).length;
   return out;
 }
 
@@ -215,7 +229,8 @@ function newRecords({ files, seen, retrieved_at }) {
       fresh += 1;
       records.push(Object.assign({ source_id, page: `originali/${f.name}`, retrieved_at: retrieved_at || null }, it));
     }
-    outcome.push(Object.assign({ source_id, outcome: 'read', items: items.length, new: fresh }, items.unread ? { unread_rows: items.unread } : {}));
+    outcome.push(Object.assign({ source_id, outcome: 'read', items: items.length, new: fresh }, items.unread ? { unread_rows: items.unread } : {},
+      items.undated ? { undated: items.undated } : {}));
   }
   return { records, seen: index.slice(-SEEN_MAX), outcome };
 }

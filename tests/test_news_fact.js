@@ -246,6 +246,21 @@ check('a record that is not an object', thrown(() => m.factSources([ABITARE(T1),
 check('a record without source_id', thrown(() => m.factSources([Object.assign(ABITARE(T1), { source_id: ' ' })])), 'record_invalid: 0 source_id');
 check('a record without an http(s) URL', thrown(() => m.factSources([Object.assign(ABITARE(T1), { url: 'ftp://x/y' })])), 'record_invalid: 0 url');
 check('a channel that is not a news channel', thrown(() => m.factSources([Object.assign(ABITARE(T1), { source_channel: 'fb_event' })])), 'record_invalid: 0 source_channel');
+{
+  const at = (t, i) => rec('questure.poliziadistato.it', 'news_official', `x${i}`, t);
+  const order = (...times) => m.chronological(times.map(at)).map((r) => r.published_at_utc);
+  check('T-B-QG-03 DEC-041: another day, the day alone counts as its day', order('2026-11-14T07:00:00Z', '2026-11-13', null, '2026-11-12T07:00:00Z'),
+    ['2026-11-12T07:00:00Z', '2026-11-13', '2026-11-14T07:00:00Z', null]);
+  check('T-B-QG-03 …the same day, after the ones with an hour, the last of the day included', order('2026-11-14', '2026-11-14T22:30:00Z', '2026-11-14T07:00:00Z'),
+    ['2026-11-14T07:00:00Z', '2026-11-14T22:30:00Z', '2026-11-14']);
+  check('T-B-QG-03 …the day is the one of Rome', order('2026-11-14', '2026-11-13T23:30:00Z', '2026-11-14T23:30:00Z'), ['2026-11-13T23:30:00Z', '2026-11-14', '2026-11-14T23:30:00Z']);
+  check('T-B-QG-03 …ties in the order they came', [['2026-11-14', '2026-11-14'], [null, null], ['2026-11-14T07:00:00Z', '2026-11-14T07:00:00Z']].map((ts) => m.chronological(ts.map(at)).map((r) => r.url.slice(-1)).join('')),
+    ['01', '01', '01']);
+  const lead = (questura, carabinieri) => m.factSources([rec('questure.poliziadistato.it', 'news_official', 'q', questura), rec('carabinieri.it', 'news_official', 'c', carabinieri)]).capofila.source_id;
+  check('T-B-QG-03 …the two examples of the owner: the lead of two official sources', [lead('2026-11-13', '2026-11-14T07:00:00Z'), lead('2026-11-14', '2026-11-14T17:00:00Z')],
+    ['questure.poliziadistato.it', 'carabinieri.it']);
+  check('T-B-QG-03 a day that does not exist stops the fact', thrown(() => m.factSources([at('2026-02-30', 0)])), 'record_invalid: 0 published_at_utc');
+}
 check('a time that is not an ISO instant', thrown(() => m.factSources([ABITARE('10/11/2026 09:00')])), 'record_invalid: 0 published_at_utc');
 check('a time that is not a real day', thrown(() => m.factSources([ABITARE('2026-13-40T09:00:00Z')])), 'record_invalid: 0 published_at_utc');
 check('30 February is not moved to March', thrown(() => m.factSources([ABITARE('2026-02-30T09:00:00Z')])), 'record_invalid: 0 published_at_utc');
