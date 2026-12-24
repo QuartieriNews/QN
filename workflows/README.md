@@ -144,9 +144,10 @@ file, also when the row that stays is one a page gave, until its date leaves the
 nothing calls it on a schedule. A run takes the first events of the original that can still have a file,
 so the next run goes on from there. Nothing marks the events of a run that writes none, a reading of registry pages first of all,
 or of one that rewrites with `only_new: false`: these ask for their events with `event_ids`, five at a
-time. A reading of pages is called with `registry_page`, and goes to `C Eventi - da approvare/`, never to
-`C Eventi/prove/`. One run at a time: `only_new` reads the folder when the run starts, so a second run started
-before the first has ended takes the same events, pays them again and writes them again.
+time; for a series, the id of any of its dates will do. A reading of pages is called with
+`registry_page`, and goes to `C Eventi - da approvare/`, never to `C Eventi/prove/`. One run at a time:
+`only_new` reads the folder when the run starts, so a second run started before the first has ended takes
+the same events, pays them again and writes them again.
 
 Of the defects listed above it closes one for its own events: the cost of the models reaches
 `pilot.costo`. The cost of the Apify run that read the original does not yet. The others are of the

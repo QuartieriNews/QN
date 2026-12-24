@@ -45,6 +45,14 @@ function request(body) {
     event_ids, limit, write, only_new: b.only_new !== false };
 }
 
+/** The event an id asks for: the one that has it or, for a series, the one with a date of that id, by which
+ *  its file may be named (`file_names` of canonical-event.js). */
+function askedFor(items, id) {
+  const one = items.find((i) => i.source_event_id === id) || items.find((i) => (i.file_names || []).some((name) => name.endsWith(`__${id}.json`)));
+  if (!one) throw new Error(`event ${id} is not in the original`);
+  return one;
+}
+
 /** Stage 'choose', after the claim. Every event of the original goes on: those this run takes whole, with
  *  the file each has; the others with their id and why they were left (`skipped`). An event to process is
  *  taken, and so is one cancelled at source that has a file to mark; one left because it has a file takes
@@ -55,11 +63,11 @@ function choose(items, listing, { event_ids, limit, write, only_new }) {
   if (!Array.isArray(listing) || listing.length === 0 || !listing.every((f) => typeof object(f).name === 'string' && DRIVE_ID.test(String(f.id)))) {
     throw new Error('the listing of C Eventi could not be read');
   }
-  for (const id of event_ids || []) if (!items.some((i) => i.source_event_id === id)) throw new Error(`event ${id} is not in the original`);
+  const asked = event_ids === null ? items : event_ids.map((id) => askedFor(items, id));
   let taken = 0;
   return items.map((i) => {
     const left = (why) => ({ source_event_id: i.source_event_id, ...why });
-    if (event_ids !== null && !event_ids.includes(i.source_event_id)) return left({ skipped: NOT_ASKED });
+    if (!asked.includes(i)) return left({ skipped: NOT_ASKED });
     if (i.failed) return left({ failed: i.failed });
     if (i.file_names.length === 0) return left({ failed: 'its id is not one of Facebook' });
     const previous_ids = listing.filter((f) => i.file_names.includes(f.name)).map((f) => f.id);

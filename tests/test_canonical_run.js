@@ -12,6 +12,7 @@ const path = require('path');
 
 const FILE = path.join(__dirname, '..', 'code-nodes', 'canonical-run.js');
 const { MAX_EVENTS, request, choose, result } = require(FILE);
+const { sourceEvents } = require(path.join(__dirname, '..', 'code-nodes', 'canonical-event.js'));
 
 let failures = 0;
 let checks = 0;
@@ -72,6 +73,26 @@ console.log('Which events, and the file each already has');
   check('an id that is not one of Facebook costs no call', show(choose([event('abc', 'process', [])], listing, all)), [['abc', 'its id is not one of Facebook']]);
   stops('an event that is not there stops the run', () => choose(items, listing, Object.assign({}, all, { event_ids: ['99'] })), /99 is not in the original/);
   for (const bad of [[], [{}], [{ error: 'timeout' }], undefined]) stops(`a listing that is ${JSON.stringify(bad)} is not «no file»`, () => choose(items, bad, all), /could not be read/);
+}
+
+console.log('Phase 2.1 — a series is asked for by the id of any of its dates');
+{
+  // One series read twice, from two of its three dates, and a single event.
+  const id = (day) => `90000${day}`;
+  const child = (day) => ({ id: id(day), utcStartDate: `2026-10-${day}T18:00:00.000Z`, utcEndDate: `2026-10-${day}T20:00:00.000Z` });
+  const row = (day, childEvents) => ({ id: id(day), name: 'Evento inventato', url: `https://www.facebook.com/events/${id(day)}/`, inputUrl: `https://www.facebook.com/events/${id(day)}/`, utcStartDate: child(day).utcStartDate, hasChildEvents: childEvents.length > 0, childEvents });
+  const read = (...rows) => sourceEvents(rows, { discovery_strategy: 'manual_url_collection', retrieved_at: '2026-10-01T10:00:00Z' }).sources.map((s) => Object.assign(s, { claim: { action: 'process' } }));
+  const items = read(row('16', ['16', '23'].map(child)), row('09', ['09', '16', '23'].map(child)), row('30', []));
+  const file = (day) => ({ id: `drive-file-00${day}`, name: `roma__evt__facebook__${id(day)}.json` });
+  const ask = (days, over, from) => choose(from || items, [file('23'), file('31')], Object.assign({ event_ids: days.map(id), limit: 5, write: false, only_new: false }, over)).map((i) => [i.source_event_id, i.previous_ids || i.skipped]);
+  const [SERIES, LEFT] = [[id('09'), ['drive-file-0023']], [id('30'), 'not asked for']];
+  check('the two rows are one event, with the id of one of them', items.map((i) => i.source_event_id), [id('09'), id('30')]);
+  check('the id of the row that stays, of the one that does not, and of the date its file has', ['09', '16', '23'].map((day) => ask([day])), Array(3).fill([SERIES, LEFT]));
+  check('two dates of one series are one event, and take one place', ask(['16', '23', '30'], { limit: 2 }), [SERIES, [id('30'), []]]);
+  check('a run of new events only leaves it, whichever date was asked', ask(['16'], { only_new: true })[0][1], 'it has a file, and this run makes only new ones');
+  check('an event with that id of its own comes before a series that lists it', ask(['23'], { limit: 1 }, read(row('09', ['09', '23'].map(child)), row('23', []))), [[id('09'), 'not asked for'], [id('23'), ['drive-file-0023']]]);
+  for (const day of ['31', '3']) stops(`a date of no series, or a part of an id, still stops the run: ${id(day)}`, () => ask([day]), new RegExp(`^event ${id(day)} is not in the original`));
+  stops('and so does the end of one', () => choose(items, [file('23')], { event_ids: ['23'], limit: 5, write: false, only_new: false }), /^event 23 is not in the original/);
 }
 
 console.log('What may go to C Eventi');
