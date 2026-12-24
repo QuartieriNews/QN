@@ -1,9 +1,11 @@
 #!/usr/bin/env node
 /**
- * Executable acceptance for code-nodes/geo-resolve.js: the steps of prompts/PROMPT_GEO_BLOCK.md,
- * the levels above the zone for news and institutional items, and the n8n adapter evaluated
- * from the exact committed file with stubbed $input/$json/$. The gazetteer, the venue registry and the
- * prompt are the files of the repository; every other record, venue and answer is invented (DEC-109).
+ * Executable acceptance for code-nodes/geo-resolve.js: the steps of prompts/PROMPT_GEO_BLOCK.md in
+ * their order (online, guards tier A, venue registry, guards tier B, alias lookup and 4b, model,
+ * validation), the levels above the zone for news and institutional items, and the n8n adapter
+ * evaluated from the exact committed file with stubbed $input/$json/$. The gazetteer, the venue
+ * registry and the prompt are the files of the repository; every other record, venue and answer
+ * is invented (DEC-109). T-GEO-nn name the cases.
  *
  * Run:  node tests/test_geo_resolve.js   (exit 0 and "ALL PASS" required)
  */
@@ -25,6 +27,7 @@ const PROMPT_FILE = read('prompts', 'PROMPT_GEO_BLOCK.md');
 let failures = 0;
 let checks = 0;
 const seenRejects = new Set();
+const seenStatus = new Set();
 
 function check(label, actual, expected) {
   checks += 1;
@@ -42,14 +45,26 @@ function thrown(fn) {
 }
 const copy = (o) => JSON.parse(JSON.stringify(o));
 
-/** An invented venue record beside the repository's own. */
+/** Invented venue records beside the repository's own. */
 const REGISTRY = copy(VENUES);
-REGISTRY.venues[900] = { name: 'Sala Inventata', neighbourhood_id: null, publication_zone_id: 'garbatella', human_verified: false, status: 'resolved' };
+const venue = (o) => Object.assign({ name: 'Sala Inventata', neighbourhood_id: null, publication_zone_id: '',
+  human_verified: false, status: 'resolved' }, o);
+Object.assign(REGISTRY.venues, {
+  900: venue({ publication_zone_id: 'garbatella' }),
+  901: venue({ publication_zone_id: 'montesacro', neighbourhood_id: 'tufello' }),
+  902: venue({ neighbourhood_id: 'corcolle' }),
+  903: venue({ publication_zone_id: 'garbatella', status: 'unresolved' }),
+  904: venue({ publication_zone_id: 'garbatella', status: 'disputed' }),
+  905: venue({ publication_zone_id: 'garbatella', status: 'disputed', human_verified: true }),
+  906: venue({ publication_zone_id: 'zona-inventata' }),
+  907: venue({ publication_zone_id: 'garbatella', neighbourhood_id: 'tufello' }),
+});
 const geo = m.loadGeo(GAZ, REGISTRY);
 
 function run(item, answers) {
   const r = m.resolveGeography(item, geo, answers);
   if (r.reject_reason) seenRejects.add(r.reject_reason);
+  if (r.geography) seenStatus.add(r.geography.geo_verification_status || `none: ${r.geography.geo_level}`);
   return r;
 }
 /** zone / neighbourhood / level / municipality, then the reject, or the pass the item waits for. */
@@ -66,33 +81,123 @@ const says = (publication_zone, geo_basis) => ({ publication_zone, geo_basis });
 const WAIT = (pass) => ['', null, null, null, `pass ${pass}`];
 const REJECT = (code, municipality) => ['', null, null, municipality || null, code];
 
+console.log('T-GEO-01 the key: gazetteer.json → resolution.lookup');
+check('case, accents, punctuation and spaces', ['  EUR  ', 'CINECITTÀ', 'Cinecitta\u0300', "Tor de' Schiavi", 'Conca d’Oro', 'S.  Angelo', 'Straße'].map(m.norm),
+  ['eur', 'cinecitta', 'cinecitta', 'tor de schiavi', 'conca d oro', 's angelo', 'strasse']);
+check('what is not text is an empty key', [null, undefined, '', ' - ', {}, [], true, NaN].map(m.norm), ['', '', '', '', '', '', '', '']);
+
+console.log('T-GEO-02 the gazetteer: whole or reduced, the same; a broken one stops the run');
+const slim = m.slimGazetteer(GAZ);
+check('the reduced copy is under half the file and reduces to itself', [JSON.stringify(slim).length < read('gazetteer', 'gazetteer.json').length / 2,
+  JSON.stringify(m.slimGazetteer(slim)) === JSON.stringify(slim)], [true, true]);
+const slimGeo = m.loadGeo(copy(slim), REGISTRY);
+const names = GAZ.neighbourhoods.map((n) => n.name_display).concat(GAZ.publication_zones.map((z) => z.name_display));
+check('every name gives the same result with both', names.filter((n) => JSON.stringify(m.resolveGeography(ev({ name: n }), geo)) !==
+  JSON.stringify(m.resolveGeography(ev({ name: n }), slimGeo))), []);
+const broken = (change) => { const g = copy(GAZ); change(g); return thrown(() => m.loadGeo(g, REGISTRY)); };
+check('is_page as text, no pages, no guards, an unknown zone, nothing', [
+  broken((g) => { g.publication_zones.forEach((z) => { z.is_page = z.is_page ? 'TRUE' : 'FALSE'; }); }),
+  broken((g) => { g.publication_zones.forEach((z) => { z.is_page = false; }); }),
+  broken((g) => { delete g.guards; }),
+  broken((g) => { g.neighbourhoods[0].publication_zone_id = 'zona-inventata'; }),
+  thrown(() => m.loadGeo(null, REGISTRY)), thrown(() => m.loadGeo({ data: 'x' }, REGISTRY)), thrown(() => m.loadGeo(GAZ, null)),
+], ['gazetteer_invalid', 'gazetteer_invalid', 'gazetteer_invalid', 'gazetteer_invalid', 'gazetteer_invalid', 'gazetteer_invalid', 'venues_invalid']);
+
 console.log('T-GEO-03 step 0: a person\'s decision');
-let r;
-check('its Municipio is the neighbourhood\'s own', short({ geography: { geo_verification_status: 'human_verified', publication_zone_id: 'eur', neighbourhood_id: 'tre-fontane' } }),
+const human = { publication_zone_id: 'acilia', neighbourhood_id: 'acilia-nord', geo_level: 'neighbourhood', municipality_code: 'X',
+  geo_basis: 'explicit_address', geo_verification_status: 'human_verified', human_verified_at: '2026-12-01T10:00:00Z', geo_logic_revision: 4 };
+let r = run(ev({ name: 'Garbatella', latitude: 45.4 }, { geography: human }));
+check('it stays, whatever the guards say, with the conflict of a lookup marked', [r.geography, r.reject_reason, r.needs_model],
+  [Object.assign({ publication_zone_id: 'acilia', neighbourhood_id: 'acilia-nord', geo_level: 'neighbourhood', municipality_code: 'X',
+    geo_basis: 'explicit_address', geo_verification_status: 'human_verified', geo_conflict: true, geo_logic_revision: 5 },
+  { human_verified_at: '2026-12-01T10:00:00Z' }), null, false]);
+check('no conflict when the lookup agrees or finds nothing', ['Acilia', 'Sala Inventata'].map((name) => run(ev({ name }, { geography: human })).geography.geo_conflict), [false, false]);
+check('a registry record that disagrees is a conflict', run(ev({ id: '900', name: 'x' }, { geography: human })).geography.geo_conflict, true);
+check('a person can say the level of the Municipio', short({ geography: { geo_verification_status: 'human_verified', publication_zone_id: '',
+  geo_level: 'municipality', municipality_code: 'V' } }), ['', null, 'municipality', 'V', null]);
+check('what the person left out is read from the zone', [short({ geography: { geo_verification_status: 'human_verified', publication_zone_id: 'ostia', municipality_code: null } }),
+  short({ geography: { geo_verification_status: 'human_verified', publication_zone_id: '' } })[4]], [['ostia', null, 'zone', 'X', null], 'zone_unknown']);
+check('and its Municipio is the neighbourhood\'s own', short({ geography: { geo_verification_status: 'human_verified', publication_zone_id: 'eur', neighbourhood_id: 'tre-fontane' } }),
   ['eur', 'tre-fontane', 'neighbourhood', 'VIII', null]);
 const decided = (fields) => short({ municipality_code: 'V', geography: Object.assign({ geo_verification_status: 'human_verified', publication_zone_id: '', geo_level: 'city' }, fields) });
 check('every field the person left stays, a null too, and a blank is empty: only a missing one is filled in, and with a zone the level and the Municipio that follow from it', [{ municipality_code: null }, { publication_zone_id: null, municipality_code: ' ' }, {},
   { geo_level: 'municipality', municipality_code: null }, { geo_level: 'municipality' }, { publication_zone_id: 'eur', geo_level: null, municipality_code: null }].map(decided),
 [...Array(3).fill(['', null, 'city', null, null]), ['', null, 'municipality', null, null], ['', null, 'municipality', 'V', null], ['eur', null, 'zone', 'IX', null]]);
+check('any other status is computed again', short(ev({ name: 'Tufello' }, { geography: Object.assign({}, human, { geo_verification_status: 'ai_agreement' }) })),
+  ['montesacro', 'tufello', 'neighbourhood', 'III', null]);
+
+console.log('T-GEO-04 step 0b: online only with the flag, no coordinates and no location.id');
+const online = (location, isOnline) => short({ name: 'Festa', isOnline, location });
+check('online', [online(null, true), online({ name: 'Garbatella' }, true)], [['', null, 'city', null, null], ['', null, 'city', null, null]]);
+check('the flag alone is not enough', [online({ id: '1' }, true), online(ROME, true), online({ latitude: 0 }, true), online(null, 'false'), online(null, 1)],
+  [WAIT(1), WAIT(1), WAIT(1), WAIT(1), WAIT(1)]);
 
 console.log('T-GEO-05 step 1: guards tier A, before the registry');
+check('box, centroid, CITY', [short(ev({ id: '900', latitude: 45.4, longitude: 9.1 })), short(ev({ id: '900', latitude: 41.9, longitude: 12.5 })),
+  short(ev({ id: '900', placeType: 'CITY' })), short(ev({ latitude: 0, longitude: 0 }))],
+[REJECT('outside_rome'), REJECT('centroid_detected'), REJECT('place_type_city'), REJECT('outside_rome')]);
 const box = GAZ.guards.rome_bbox;
 const at = (latitude, longitude) => short(ev({ name: 'Tufello', latitude, longitude }))[4];
 const edges = (d) => [at(box.min_lat - d, 12.4), at(box.max_lat + d, 12.4), at(41.8, box.min_lng - d), at(41.8, box.max_lng + d)];
 check('the edges of the box are inside it, just past them is outside', [edges(0), edges(1e-6)], [Array(4).fill(null), Array(4).fill('outside_rome')]);
 check('the tolerance of the centroid', [at(41.9 + 5e-7, 12.5), at(41.9, 12.5 - 5e-7), at(41.9 + 2e-6, 12.5), at(41.9, 12.5 - 2e-6)], ['centroid_detected', 'centroid_detected', null, null]);
 check('a reject has no basis', run(ev({ latitude: 45.4 })).geography.geo_basis, 'unknown');
+check('coordinates written as text are read', [short(ev({ name: 'Garbatella', latitude: '45.4', longitude: '9.1' })), short(ev({ name: 'Tufello', latitude: '41.9', longitude: '12.47' }))],
+  [REJECT('outside_rome'), ['montesacro', 'tufello', 'neighbourhood', 'III', null]]);
 r = run(ev({ name: 'Garbatella', latitude: '41,9', longitude: 'est' }));
 check('unreadable ones are none, and say so', [r.geography.publication_zone_id, r.warnings], ['garbatella', ['coordinates_unreadable']]);
 
+console.log('T-GEO-06 step 2: the venue registry');
+check('a hit gives the zone and skips tier B', [short(ev({ id: '900', countryCode: null })), short(ev({ id: 901, name: 'London, U.K.' }))],
+  [['garbatella', null, 'zone', 'VIII', null], ['montesacro', 'tufello', 'neighbourhood', 'III', null]]);
+check('its status and basis', [run(ev({ id: '900' })).geography.geo_verification_status, run(ev({ id: '900' })).geography.geo_basis], ['deterministic_venue', 'explicit_address']);
+check('a venue outside the pages', short(ev({ id: '902' })), ['', 'corcolle', 'neighbourhood', 'VI', 'zone_not_published']);
+check('a miss, an unresolved or a disputed record go on', ['1', '903', '904', '406634282835342', '__proto__', 'constructor'].map((id) => short(ev({ id }))), Array(6).fill(WAIT(1)));
+check('a disputed record keeps the value a person set', short(ev({ id: '905' }))[0], 'garbatella');
+check('a record that does not join the gazetteer is a miss, and says so', ['906', '907'].map((id) => [short(ev({ id }))[4], run(ev({ id })).warnings]),
+  [['pass 1', ['venue_record_invalid']], ['pass 1', ['venue_record_invalid']]]);
+
 console.log('T-GEO-07 step 3: guards tier B, after a miss');
+check('foreign segment, city tail, no country', [short(ev({ name: 'Sala Inventata, Firenze' })), short(ev({ city: 'Rome, NY, United States' })), short(ev({ name: 'Garbatella', countryCode: null }))],
+  [REJECT('name_coord_mismatch'), REJECT('name_coord_mismatch'), REJECT('country_code_missing')]);
 check('valid records pass', [ev({ name: 'London Pub' }), ev({ name: 'Teatro Inventato, Sala Grande' }), ev({ city: 'Sala, EUR' }), ev({ city: 'Roma, Italia' }), ev({ city: 'Sala,' }), ev({ city: 'Sala, NY, Roma' })].map((e) => short(e)[4]),
   Array(6).fill('pass 1'));
+check('no coordinates, no tier B', short({ name: 'Festa', location: { name: 'Garbatella' } })[0], 'garbatella');
 
 console.log('T-GEO-08 step 4: names and aliases of the six pilot pages, whole field');
+const PILOT = { prati: 'I', centocelle: 'V', ostia: 'X', garbatella: 'VIII', monteverde: 'XII', montesacro: 'III' };
+for (const [id, code] of Object.entries(PILOT)) {
+  const rows = GAZ.neighbourhoods.filter((n) => n.publication_zone_id === id);
+  const wrong = [];
+  for (const n of rows) {
+    for (const name of [n.name_display, ...n.aliases.split('|').filter(Boolean), n.name_display.toUpperCase()]) {
+      const want = [id, n.resolvable ? n.neighbourhood_id : null, n.resolvable ? 'neighbourhood' : 'zone', code, null];
+      if (JSON.stringify(short(ev({ name }))) !== JSON.stringify(want) || JSON.stringify(short(news([[name, 'quartiere']]))) !== JSON.stringify(want)) wrong.push(name);
+    }
+  }
+  check(`${id}: its ${rows.length} neighbourhoods, as an event and as a news place`, [rows.length > 0, wrong], [true, []]);
+}
 check('each of the four place fields', [{ name: 'Tufello' }, { streetAddress: 'Tufello' }, { address: 'Tufello' }].map((f) => short(ev(Object.assign({ name: 'Sala Inventata' }, f)))[1])
   .concat(short(ev({ name: 'Sala Inventata' }, { address: 'Tufello' }))[1]), Array(4).fill('tufello'));
+check('«Montesacro» is the zone, «Monte Sacro» the neighbourhood', ['Montesacro', 'Monte Sacro', 'monte-sacro'].map((name) => short(ev({ name })).slice(0, 3)),
+  [['montesacro', null, 'zone'], ['montesacro', 'monte-sacro', 'neighbourhood'], ['montesacro', 'monte-sacro', 'neighbourhood']]);
+check('a container is a zone without a neighbourhood, and the queue has its row', [short(ev({ name: 'Ostia' })), run(ev({ name: 'Ostia' })).matched_neighbourhood_id],
+  [['ostia', null, 'zone', 'X', null], 'ostia']);
+check('«Prati Fiscali» is not «Prati», «Ostia Antica» is not «Ostia»', ['Prati Fiscali', 'Prati', 'Ostia Antica'].map((name) => short(ev({ name })).slice(0, 2)),
+  [['montesacro', 'prati-fiscali'], ['prati', 'prati'], ['ostia', 'ostia-antica']]);
+check('a real zone outside the pilot stays that zone', [short(ev({ name: 'Acilia' })), short(news([['Pigneto', 'quartiere']]))[0]], [['acilia', null, 'zone', 'X', null], 'pigneto-torpignattara']);
+check('status and basis', [run(ev({ name: 'Tufello' })).geography.geo_verification_status, run(ev({ name: 'Tufello' })).geography.geo_basis], ['deterministic_alias', 'explicit_zone']);
 check('the Municipio is the neighbourhood\'s own', short(ev({ name: 'Tre Fontane' })), ['eur', 'tre-fontane', 'neighbourhood', 'VIII', null]);
+check('part of a field never decides: a clue, and the model', ['Teatro Prati', 'Garbatella, Roma', 'Montesacro Alto', 'Via dei Prati Fiscali 1000', 'Piazza Inventata, Ostia Antica', 'Sala Nuovo Salario', 'Sala Parco delle Valli'].map((name) =>
+  [short(ev({ name }))[4], run(ev({ name })).clue.zone_ids]),
+[['pass 1', ['prati']], ['pass 1', ['garbatella']], ['pass 1', ['montesacro']], ['pass 1', ['montesacro']], ['pass 1', ['ostia']], ['pass 1', ['montesacro']], ['pass 1', ['montesacro']]]);
+
+console.log('T-GEO-09 ambiguity, places without a page');
+check('«Colle del Sole» is two places', [short(ev({ name: 'Colle del Sole' })), short(news([['Colle del Sole', 'quartiere']], { municipality_code: 'VI' })), run(ev({ name: 'Colle del Sole' })).clue.zone_ids],
+  [REJECT('ambiguous_alias'), REJECT('ambiguous_alias', 'VI'), ['colle-prenestino', 'pisana']]);
+check('its full name is one', short(ev({ name: 'Colle del Sole (Pisana)' })), ['pisana', 'colle-del-sole-xi', 'neighbourhood', 'XI', null]);
+check('step 4b, never the model', [short(ev({ name: 'Corcolle' })), short(news([['Torricola', 'luogo']])), short(ev({ name: 'Agro Romano' }))[4]],
+  [['', 'corcolle', 'neighbourhood', 'VI', 'zone_not_published'], ['', 'torricola', 'neighbourhood', 'VIII', 'zone_not_published'], 'zone_not_published']);
 
 console.log('T-GEO-10 free text: free_text_stoplist, never_substring');
 const clue = (title, loc) => { const x = run(ev(loc || { name: 'Sala Inventata' }, { name: title })); return [x.needs_model, x.clue && x.clue.zone_ids]; };
@@ -103,9 +208,13 @@ check('and never in a field of the address', ['streetAddress', 'address'].map((k
 check('in a news item «Italia» is a neighbourhood only when it is called one', [short(news([['Italia', 'luogo']]))[4], short(news([['Italia', 'altro']]))[4], short(news([['quartiere Italia', 'quartiere']]))[0]], ['pass 1', 'pass 1', 'nomentano']);
 
 console.log('T-GEO-11 the places of a news or institutional item');
+check('«quartiere», «rione» and «zona» before the name', ['quartiere Tufello', 'Zona Tufello', 'rione Tufello'].map((t) => short(news([[t, 'quartiere']]))[1]), ['tufello', 'tufello', 'tufello']);
 check('one zone, with a street beside it', short(news([['Via Inventata 3', 'via'], ['Centocelle', 'quartiere']])), ['centocelle', 'centocelle', 'neighbourhood', 'V', null]);
+check('the finer of two names of a zone; none when they differ', [short(news([['Ostia', 'quartiere'], ['Ostia Antica', 'quartiere']])), short(news([['Tufello', 'quartiere'], ['Val Melaina', 'quartiere']]))],
+  [['ostia', 'ostia-antica', 'neighbourhood', 'X', null], ['montesacro', null, 'zone', 'III', null]]);
 r = run(news([['Tufello', 'quartiere'], ['Centocelle', 'quartiere'], ['Corcolle', 'quartiere']]));
 check('two zones: the model chooses, the clue has them', [r.needs_model, r.clue], [true, { tier: 'exact', zone_ids: ['agro-romano', 'centocelle', 'montesacro'] }]);
+check('two places without a page are still without a page', short(news([['Corcolle', 'quartiere'], ['Torricola', 'quartiere']])), ['', null, 'zone', null, 'zone_not_published']);
 check('a street, a venue or an unknown level go to the model', [[['Via Inventata 3', 'via']], [['Mercato Inventato', 'luogo']], [['Tufello', 'altro']], [['Tufello', 'inventato']]].map((p) => short(news(p))[4]), Array(4).fill('pass 1'));
 const alone = GAZ.neighbourhoods.flatMap((n) => [n.name_display, ...n.aliases.split('|')]).filter((n) => n && !run(news([[n, 'via']])).needs_model);
 check('a street with the name of a neighbourhood is a clue and never decides, whichever the name', [alone, ...['Cassia', 'Trionfale', 'Ostiense'].map((n) => run(news([[n, 'via']])).clue.zone_ids), short(news([['Cassia', 'via'], ['Tufello', 'quartiere']]))[1]],
@@ -121,6 +230,7 @@ check('the names of the other vocabulary', short({ title: 'x', places: [{ testo:
 console.log('T-GEO-12 the levels above the zone (resolution.geo_levels)');
 check('one Municipio, however it is written', ['Municipio V', 'V Municipio', 'Municipio Roma V', 'municipio 5', '5° Municipio', 'quinto municipio', 'V', 'MUNICIPIO ROMA V CENTRO'].map(m.municipalityCode), Array(8).fill('V'));
 check('none, more than one, the old numbering, an article', ['Municipi V e VII', 'Municipio XVI', 'ex Municipio XIII', 'i municipi', 'tutti i municipi', 'I Municipi di Roma', 'Tufello', 'via Inventata 5', '', null].map(m.municipalityCode), Array(10).fill(null));
+check('the first Municipio is not an article', ['Municipio I', 'I Municipio', 'primo municipio', 'Municipio 1'].map(m.municipalityCode), ['I', 'I', 'I', 'I']);
 const ROMANS = 'I II III IV V VI VII VIII IX X XI XII XIII XIV XV'.split(' ');
 const WRITTEN = [(i) => ROMANS[i], (i) => ROMANS[i].toLowerCase(), (i) => String(i + 1), (i) => `${i + 1}°`];
 const AROUND = [(n) => `Municipio ${n}`, (n) => `${n} Municipio`, (n) => `Municipi ${n}`, (n) => `lavori nel ${n} Municipio di Roma`, (n) => `Via Inventata 5, Municipio Roma ${n}`];
@@ -152,6 +262,9 @@ check('a Municipio before «piano» stays one', ['Municipio II piano sociale', '
 r = run(news([['Municipio X, Via Inventata, 5', 'altro'], ['Centocelle', 'quartiere']]));
 check('so a zone in the Municipio of that number is still a mismatch', [r.geography.municipality_code, r.reject_reason, r.warnings], ['X', 'zone_unknown', ['municipality_mismatch']]);
 check('a bracketed old number does not count', ['MUNICIPIO ROMA X (EX MUNICIPIO XIII)', 'Municipio X (ex XIII)', 'MUNICIPIO ROMA VII (EX IX E X)'].map(m.municipalityCode), ['X', 'X', 'VII']);
+check('named, or given by the source, and nothing finer', [short(news([['Municipio X', 'municipio']])), short(news([], municipal)), short(news([], { municipality_code: 'III' }))],
+  [['', null, 'municipality', 'X', null], ['', null, 'municipality', 'V', null], ['', null, 'municipality', 'III', null]]);
+check('its status and basis', [run(news([], municipal)).geography.geo_verification_status, run(news([], municipal)).geography.geo_basis], ['deterministic_alias', 'explicit_zone']);
 r = run(news([['Tufello', 'quartiere']], municipal));
 check('a zone outside the source\'s Municipio goes to a person: nothing is rewritten, the zone is a clue', [r.geography.publication_zone_id, r.geography.municipality_code, r.geography.geo_level, r.reject_reason, r.warnings, r.clue, r.matched_neighbourhood_id],
   ['', 'V', null, 'zone_unknown', ['municipality_mismatch'], { tier: 'exact', zone_ids: ['montesacro'] }, 'tufello']);
@@ -179,6 +292,7 @@ check('the name of the administration is not a place; after a comma it is', ['Bi
 check('the city, only when the block says so and nothing finer is named', [short(news([], { block_level: 'city' })), short(news([['Municipi V e VII', 'municipio']], { block_level: 'city' }), [null, null]),
   short(news([['Via Inventata', 'via']], { block_level: 'city' }), [null, null]), short(news([['Municipio V', 'municipio']], { block_level: 'city' }))],
 [['', null, 'city', null, null], REJECT('zone_unknown'), REJECT('zone_unknown'), ['', null, 'municipality', 'V', null]]);
+check('a code that is not one is dropped, and says so', [short(news([], { municipality_code: '5', block_level: 'municipality' }))[3], run(news([], { municipality_code: 'XX' })).warnings], [null, ['municipality_code_invalid']]);
 
 console.log('T-GEO-13 step 5: the input of the model');
 const block = PROMPT_FILE.slice(PROMPT_FILE.indexOf('```\nLOCATION') + 4, PROMPT_FILE.indexOf('<paste the values'));
@@ -193,6 +307,17 @@ const sent = JSON.parse(m.buildModelInput({ title: long, text: long, municipalit
 check('every field is cut, on whole characters, and the places are counted', [Object.keys(sent), Object.values(sent).map((v) => [...v].length), [...sent.places[0]].length, sent.title === '🎉'.repeat(4000)],
   [['title', 'description', 'location_name', 'city', 'address', 'places', 'municipality'], [4000, 4000, 300, 300, 300, 20, 11], 300, true]);
 
+console.log('T-GEO-14 step 6: the validation of one answer');
+const valid = (a, stated) => { const v = m.validateModelAnswer(a, geo, stated !== false); return [v.publication_zone_id, v.geo_basis, v.reject_reason]; };
+check('a page', valid(says('Ostia', 'explicit_zone')), ['ostia', 'explicit_zone', null]);
+check('as JSON text, fenced or not, with decomposed accents', [valid('{"publication_zone":"Prati","geo_basis":"inferred"}'), valid('```json\n{"publication_zone":"Prati","geo_basis":"inferred"}\n```'), valid(says('Cinecitta\u0300', 'explicit_zone'))[0]],
+  [['prati', 'inferred', null], ['prati', 'inferred', null], 'cinecitta']);
+check('outside the list: another spelling, a neighbourhood, an invention', ['ostia', 'Ostia Lido', 'Tufello', 'Prati (Municipio I)'].map((z) => valid(says(z, 'explicit_zone'))[2]), Array(4).fill('zone_not_in_list'));
+check('a zone without a page', valid(says('Agro Romano', 'explicit_zone')), ['', 'explicit_zone', 'zone_not_published']);
+check('inferred without a stated location', [valid(says('Prati', 'inferred'), false), valid(says('Prati', 'explicit_zone'), false)[0]], [['', 'inferred', 'zone_unknown'], 'prati']);
+check('empty, free text, no basis, a zone with basis unknown', [valid(says('', 'unknown')), valid('Credo sia Prati'), valid({ publication_zone: 'Prati' }), valid(says('Prati', 'unknown')), valid(null), valid([]), valid({ publication_zone: 5 })],
+  Array(7).fill(['', 'unknown', 'zone_unknown']));
+
 console.log('T-GEO-15 the conditional second pass and the reconciliation');
 const street = ev({ name: 'Sala Inventata', address: 'Via Inventata 5, Roma' });
 const bare = ev({ id: '1', name: 'Sala Inventata' });
@@ -200,7 +325,14 @@ const ZONE = (zone, code) => [zone, null, 'zone', code, null];
 check('a street address and an explicit answer: one pass', [short(street, [says('Prati', 'explicit_address')]), run(street, [says('Prati', 'explicit_address')]).geography.geo_verification_status], [ZONE('prati', 'I'), 'ai_single_pass']);
 check('inferred, unknown, or no street address: two', [short(street, [says('Prati', 'inferred')])[4], short(street, [says('', 'unknown')])[4], short(bare, [says('Prati', 'explicit_address')])[4], short(news([['Via Inventata', 'via']]), [says('Prati', 'explicit_address')])[4]],
   ['pass 2', 'pass 2', 'pass 2', null]);
+r = run(bare, [says('Prati', 'explicit_address'), says('Prati', 'inferred')]);
+check('the same zone: accepted, no neighbourhood, the weaker basis', [r.geography, r.needs_model, r.reject_reason, r.ai_zone],
+  [{ publication_zone_id: 'prati', neighbourhood_id: null, geo_level: 'zone', municipality_code: 'I', geo_basis: 'inferred', geo_verification_status: 'ai_agreement', geo_conflict: false, geo_logic_revision: 5 }, false, null, 'Prati']);
+check('different zones, one empty, both empty', [[says('Prati', 'inferred'), says('Ostia', 'inferred')], [says('Prati', 'inferred'), null], [null, says('Prati', 'inferred')], [null, null]].map((a) => short(street, a)[4]),
+  ['ai_disagreement', 'zone_unknown', 'zone_unknown', 'zone_unknown']);
+check('a value outside the list keeps its own code', short(street, [says('Ostia Lido', 'inferred'), says('Ostia', 'inferred')])[4], 'zone_not_in_list');
 check('venue_unresolved is terminal: a location.id, after the model', [short(bare)[4], short(bare, [null, null])[4], short(bare, [says('Prati', 'inferred'), says('Ostia', 'inferred')])[4]], ['pass 1', 'venue_unresolved', 'ai_disagreement']);
+check('the item keeps what the model said, for the queue', run(bare, [says('Prati', 'inferred'), says('Ostia', 'inferred')]).ai_zone, 'Prati | Ostia');
 const told = [['X', 'Ostia'], ['VII', 'Tuscolano-Quadraro'], ['V', 'Ostia']].map(([municipality_code, zone]) => run(news([['Via Inventata', 'via']], { municipality_code }), [says(zone, 'explicit_address')]));
 check('a zone outside the source\'s Municipio goes to a person', told.map((x) => [x.geography.publication_zone_id, x.geography.municipality_code, x.reject_reason, x.warnings, x.ai_zone]),
   [['ostia', 'X', null, [], 'Ostia'], ['tuscolano-quadraro', 'VII', null, [], 'Tuscolano-Quadraro'], ['', 'V', 'zone_unknown', ['municipality_mismatch'], 'Ostia']]);
@@ -215,8 +347,18 @@ check('streetAddress counts as a street address only when it says more than the 
 check('so does a street of any kind in another field', ['Piazza Inventata', 'Sala, viale Inventato 5', 'Borgo Inventato', 'P.zza Inventata', 'Sala, V.le Inventato 5'].map((name) => short(ev({ name }), [says('Prati', 'explicit_address')])[4]), Array(5).fill(null));
 check('not a `via` that is the city', short(news([['Roma', 'via']]), [says('Prati', 'explicit_zone')])[4], 'pass 2');
 
+console.log('T-GEO-16 hostile records: an answer for each, never an exception');
+const hostile = [null, undefined, 5, 'Tufello', [], {}, { location: 5 }, { location: [] }, { location: { name: { a: 1 } } }, { places: 'Tufello' }, { places: [null, 5, {}, { testo: null }, { testo: ' ', livello: 'constructor' }] },
+  { title: {}, description: [] }, { geography: null }, { geography: 'x' }, ev({ latitude: Infinity, longitude: NaN }), ev({ latitude: '', longitude: '' }), { title: '\u0000\ud800', location: { name: ',,,' } }];
+check('nothing to read is zone_unknown, a text goes to the model', hostile.map((h) => short(h)[4]), hostile.map((h, i) => ([6, 14, 15, 16].includes(i) ? 'pass 1' : 'zone_unknown')));
+check('the location as one string', short({ name: 'Festa', location: 'Tufello' })[1], 'tufello');
+const kept = ev({ name: 'Tufello' }, { geography: { geo_verification_status: 'unresolved' }, places: [{ testo: 'x', livello: 'via' }] });
+check('the item is not changed', [copy(kept), run(kept) && kept].map((x) => JSON.stringify(x)).every((x, i, all) => x === all[0]), true);
+
 console.log('T-GEO-18 the codes and values are those of gazetteer.json');
 check('reject_reason', [...seenRejects].filter((c) => !GAZ.reject_reasons.some((x) => x.code === c && x.blocks_publication)), []);
+check('every geography code was seen', GAZ.reject_reasons.filter((x) => ['guard', 'lookup', 'validation'].includes(x.layer) && !seenRejects.has(x.code)).map((x) => x.code), []);
+check('geo_verification_status, all seen; none for the whole city and the online items', [...seenStatus].sort(), [...Object.keys(GAZ.resolution.verification_status_values), 'none: city'].sort());
 check('geo_logic_revision is the one of prompts/CHANGELOG.md', read('prompts', 'CHANGELOG.md').includes(`\`geo_logic_revision\` = ${m.GEO_LOGIC_REVISION} |`), true);
 
 console.log('T-GEO-19 the contacts of a source, all invented here, never reach a model');
@@ -260,6 +402,8 @@ check('the same item again, with the first answer', [out.geo.model_pass, out.geo
 out = adapter(Object.assign(out, { geo_answers: [says('Prati', 'inferred'), '{"publication_zone":"Prati","geo_basis":"inferred"}'] })).json;
 check('and with both', [out.geography.publication_zone_id, out.geo.needs_model, 'prompt' in out.geo], ['prati', false, false]);
 const asText = { Gazetteer: { data: JSON.stringify(GAZ) }, 'Registro luoghi': { data: JSON.stringify(REGISTRY) } };
+check('the files as text, as raw.githubusercontent.com serves them', adapter(ev({ name: 'Tufello' }), asText).json.geography.neighbourhood_id, 'tufello');
+check('a human decision on the item', adapter({ geography: human, geo_input: ev({ name: 'Tufello' }) }).json.geography.publication_zone_id, 'acilia');
 check('a file that did not arrive stops the run', thrown(() => adapter(ev({ name: 'Tufello' }), { Gazetteer: { error: 'x' }, 'Registro luoghi': REGISTRY })), 'gazetteer_invalid');
 
 console.log(`\n${failures === 0 ? 'ALL PASS' : `${failures} FAILURE(S)`} (${checks} checks)`);
