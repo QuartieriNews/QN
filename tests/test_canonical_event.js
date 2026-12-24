@@ -281,6 +281,12 @@ console.log('T38 — one date of a series cancelled at source');
   check('when no date is left the series is cancelled', [over.lifecycle.status, over.series.next_occurrence, ...published(over)], ['cancelled_at_source', null, false]);
 }
 
+console.log('DEC-025 rule 2 — the mark the fusion left goes away when the event is written with its own zone');
+{
+  const old = doc(); old.pilot.geo_recompute = { venue: 'Altrove', address: null, latitude: null, longitude: null };
+  check('no mark in the file, and the rest of what the pilot knew stays', ['geo_recompute' in JSON.parse(JSON.stringify(doc({}, {}, RUN, old))).pilot, doc({}, {}, RUN, old).pilot.first_written_at], [false, old.pilot.first_written_at]);
+}
+
 console.log('Phase 2.1 — the identity of an event does not change');
 {
   const first = canonical(series('2026-09-25'));

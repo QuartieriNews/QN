@@ -445,6 +445,7 @@ function canonicalEvent(item, runValue, now, previous) {
     },
     publication: old.publication || { desired_status: 'pending', wordpress_post_id: null },
     pilot: Object.assign({}, before.pilot, {
+      geo_recompute: undefined, // the fusion's mark: this zone is the one of this place
       workstream: 'C', registro_id: item.extra.registro_id || before.pilot.registro_id || null, costo: object(item.costo).usd === undefined ? before.pilot.costo || null : item.costo,
       source_title: item.event_name, first_written_at: before.pilot.first_written_at || now, originale: run.original,
       verifica: Object.assign({}, verification, { passed: verification.passed === true, stato: reject === null || FLAGGING.has(reject) ? 'verificato' : 'bozza non verificata' }),
