@@ -293,20 +293,28 @@ order without n8n.
   by more. Emptying `staging_B_schede` sets the count to zero.
 - **A run writes 500 rows of facts at the most** (`fatti_da_scrivere` in the report says how many are
   left), and the next one goes on: at about 0.4 seconds a row the writing ends before the lease does.
-  It takes more than one run when `versione` changes or the two tables of facts are emptied.
+  It takes more than one run when `versione` changes or the two tables of facts are emptied. Until
+  `fatti_da_scrivere` is 0 the two tables of facts are not to be compared: one can be behind the other.
 - **The row `corsa`** of `staging_B_fatti` holds the lease and must exist before the first run: the
   flow updates it and never creates it, so that two runs cannot both take it. Made by hand, it has
   `chiave` and `tipo` `corsa`, `presa_di` and `presa_scade` empty, and `fatto` `{}`: a run takes the
   lease only if `presa_scade` is still what it read, empty text or null.
 - **When a run ends with an error of «Ferma con avviso»** it has already closed: `staging_B_avviso`
-  writes the notice in `letture/`, with one of four reasons. *Five answers in a row missed*: the next
+  writes the notice in `letture/`, with one of five reasons. *Five answers in a row missed*: the next
   runs ask nothing; once the cause is known the coordinator sets `riaccendi` to `true` for one run,
   then back to `false`. *Three runs in a row cut before their end*: the same, and the executions in
   error say where they stopped (a Data table that is full or lacks a column fails after the calls are
   paid). If the run with `riaccendi` is cut too, the calls stay stopped and it has to be set again.
-  *The bound on the spend*: the same, until `tetto_usd` is raised, which the owner decides. *Every
-  call refused with 429*: a rate limit or an account without credit; the next run tries again by
-  itself.
+  *The bound on the spend*: the same, until `tetto_usd` is raised, which the owner decides. *The
+  account of the model has no credit*, even for one call refused: the run starts no other group of
+  calls, and the owner adds credit. Then there is nothing to set, `riaccendi` included: the next run
+  asks again what was refused. Until then each run asks one group, which costs nothing, and gives the
+  notice again. *Every call refused with 429* for another reason, as a rate limit, or with none said:
+  the next run tries again by itself; when only some are refused there is no notice.
+- **Why a call failed** is in `motivo` of its row and in `motivi` of the report: the status and what
+  the service calls the error, never its message, which can name the account: for too many requests
+  its `code`, `http_429 rate_limit_exceeded`; without credit its `type` and its `code`,
+  `http_429 insufficient_quota credit_balance_exhausted`, and one of the two is enough.
 - **A record that waits for an answer** holds the ones after it; `trattiene` in the report, for each
   rule, says which.
 - **A record that stopped** (`fermi` in the report) holds nobody, and starts again only by hand. When
@@ -317,7 +325,8 @@ order without n8n.
   its page did not come in three runs, it has none: once the cause is gone, the `<start>` of the file
   comes out of `letti` in the row `lettura`, and the next run reads the file again.
 - The flow saves no data of a successful execution, because it carries the texts of the articles. One
-  that ends with an error is saved with them, for as long as n8n keeps its executions.
+  that ends with an error is saved with them and with the whole answers of the service, for as long as
+  n8n keeps its executions.
 - **To update it** after a change of its files: the new node bodies, prompts and `versione`, by
   script, with the flow off, then the export again. `news-fact.js` and `news-group.js` go here before
   «Righe» of `staging_B_notizie_raccolta` starts to give a day without an hour (DEC-041): with the old
@@ -325,6 +334,7 @@ order without n8n.
 
 It is off. The schedule in the export, every three hours, is the one the design counts for normal use
 (section 6) and has never run: the trial runs of 24 December 2026 were started one at a time, with a
-schedule switched on and off by hand. With these files and prompts the model was asked in one run
-only, on tables of their own (`staging_B_prova_*`): 10 records, 16 calls, $0.0033. The runs of before,
-on more records, had other prompts; the cuts and the bounds were tried with invented answers.
+schedule switched on and off by hand. With these prompts the model answered in two runs only,
+4062 on 10 records and 4069 on 120, on tables of their own (`staging_B_prova_*`). In the next one,
+4072, the account had no credit, and every call was refused. The runs of before, on more records,
+had other prompts; the cuts, the bounds and the notice of the credit were tried with invented answers.

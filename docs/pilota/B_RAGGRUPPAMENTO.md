@@ -306,7 +306,10 @@ schede: certa. Il fatto resta `qn:roma:nws:<chiave del comunicato>-f1`, con due 
   coordinatore li riaccende, e il lavoro in sospeso si riprende. Li fermano allo stesso modo tre corse
   tagliate di fila, perché quello che hanno pagato può mancare dalle righe, e la spesa massima non lo
   vede. Per quella spesa una chiamata che non dice quanto ha usato pesa come la media delle altre, o,
-  se non lo dice nessuna, 0,001 $: più della chiamata più cara vista nella prova.
+  se non lo dice nessuna, 0,001 $: più del doppio di una chiamata media della prova.
+- Una chiamata che il servizio non prende (429) non è una risposta mancata, e la corsa dopo la rifà.
+  Se il motivo è il credito finito, la corsa non comincia altri gruppi di chiamate e avvisa anche per
+  una sola. Un limite di frequenza avvisa solo quando le ha fermate tutte.
 - Una corsa scrive al massimo 500 fatti, e la corsa dopo continua: circa 200 secondi, così la
   scrittura finisce prima della presa.
 - **Esecuzioni di n8n.** Il piano Starter ne ha 2.500 al mese, già strette (`WORKSTREAM_A.md`,

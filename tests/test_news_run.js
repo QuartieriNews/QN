@@ -177,6 +177,9 @@ const first = run(clean);
 const both = (w) => [facts(w, 'esercizio'), facts(w, 'confronto')];
 const CLEAN = both(clean);
 const ERROR = { statusCode: 500, body: '{}' };
+/** The two refusals of the service, as it writes them: too many requests, and no credit. */
+const RATE = { statusCode: 429, body: { error: { message: 'Parole del servizio, conto org-Inventato1.', type: 'tokens', param: null, code: 'rate_limit_exceeded' } } };
+const CREDIT = { statusCode: 429, body: { error: { message: 'Parole del servizio, conto org-Inventato1.', type: 'insufficient_quota', param: null, code: 'credit_balance_exhausted' } } };
 
 console.log('T-B-R2-20 a clean run');
 check('T-B-R2-20 six records asked once, and the judgments of the two that have a likeness', [first.calls, first.rapporto.record, first.rapporto.file_letti], [6 + first.rapporto.chiamate.giudizi, 6, 3]);
@@ -532,7 +535,7 @@ console.log('T-B-R2-35 the bounds of a run');
   const silent = run(mute, { tetto_usd: 0.005, fail: (body) => { const a = answerTo(body); delete a.body.usage; return a; } });
   check('T-B-R2-35 no answer says its use: the bound still stops the calls', [silent.rapporto.chiamate, silent.avviso, run(mute, { tetto_usd: 0.005 }).calls],
     [{ schede: 6, giudizi: 0, senza_uso: 6, senza_uso_in_tutto: 6 }, 'tetto_di_spesa', 0]);
-  check('T-B-R2-35 …each counts more than the dearest call seen', [ask([row(null, null)], 0.0006), ask([row(null, null)], 0.0011)], ['tetto_di_spesa', null]);
+  check('T-B-R2-35 …each counts more than twice an average call', [ask([row(null, null)], 0.0006), ask([row(null, null)], 0.0011)], ['tetto_di_spesa', null]);
   check('T-B-R2-35 a call that does not say its use counts as the others do on average', [ask([row(0.01, {}), row(null, null)], 0.02), ask([row(0.01, {}), row(null, null)], 0.021), ask([row(null, null)], 0.01)], ['tetto_di_spesa', null, null]);
   const cuts = world();
   for (let i = 0; i < 3; i += 1) run(cuts, { cut: 'presa' });
@@ -629,6 +632,7 @@ function walk(w, opts) {
   const set = { da: `"${o.da}"`, a: `"${o.a}"`, max_file: o.max, tetto_usd: o.tetto_usd, riaccendi: o.riaccendi };
   if (o.max_record) set.max_record = o.max_record;
   if (o.giri !== undefined) set.max_giri = o.giri;
+  if (o.max_giudizi) set.max_giudizi = o.max_giudizi;
   const pages = o.pages || pagesOf(o.drive);
   const byName = new Map(FLOW.nodes.map((n) => [n.name, n]));
   const names = new Map(FLOW.nodes.filter((n) => n.type.endsWith('.dataTable')).map((n) => [n.name, n.parameters.dataTableId.value]));
@@ -761,6 +765,42 @@ console.log('T-B-R2-41 the export of staging_B_raggruppamento, node by node');
   check('T-B-R2-41 a list of files that never ends stops the run: it is never read in part', thrown(() => walk(world(), { drive: many })), 'File da leggere: elenco_incompleto');
 }
 
+console.log('T-B-R2-44 a call the service refuses: too many requests, or no credit');
+{
+  /** A run of the export with some calls refused, one judgment at a time, then one with none: the
+   *  schede and the judgments the first asks, what it says, and whether the second leaves the facts
+   *  of a clean run. */
+  const pair = (fail) => {
+    const w = world();
+    const asked = [0, 0];
+    const out = walk(w, { max_giudizi: 1, fail: (body) => { asked[isSchede(body) ? 0 : 1] += 1; return fail(asked.join()); } });
+    const kept = JSON.stringify([w, out.drive, out.error]);
+    const row = JSON.parse(w.esercizio[0].fatto);
+    return { asked, error: out.error, avviso: out.report.avviso, motives: Object.entries(out.report.motivi).filter(([k]) => k.startsWith('http_')),
+      closed: [w.esercizio[0].presa_di, row.aperte.length, row.mancate_di_fila, w.schede.every((r) => !r.tentativi || r.stato === 'risposta')], told: /Parole del servizio|org-/.test(kept), next: [walk(w).error, both(w)] };
+  };
+  const closed = ['', 0, 0, true];
+  const last = (what) => (asked) => (asked === '6,0' ? what : null);
+  const rate = pair(last(RATE));
+  check('T-B-R2-44 too many requests for one call: the judgments go on, and nobody is told', [rate.asked[0], rate.asked[1] > 0, rate.error, rate.avviso, rate.closed, rate.motives, rate.next],
+    [6, true, null, null, closed, [['http_429 rate_limit_exceeded', 1]], [null, CLEAN]]);
+  const credit = pair(last(CREDIT));
+  check('T-B-R2-44 no credit for that same call: the run closes, asks no judgment and says so', [credit.asked, credit.avviso, credit.closed, credit.motives], [[6, 0], 'credito_finito', closed, [['http_429 insufficient_quota credit_balance_exhausted', 1]]]);
+  check('T-B-R2-44 …the notice says who does what, whole in the 300 characters of staging_B_avviso', [/credito OpenAI è finito.*owner.*Billing.*riprende da sola/.test(credit.error), credit.error.length <= 300], [true, true]);
+  check('T-B-R2-44 …and the next run goes on by itself, with the facts of a clean run', credit.next, [null, CLEAN]);
+  const every = pair(() => CREDIT);
+  check('T-B-R2-44 no credit for any call: the same notice', [every.asked, every.closed, every.motives, every.error, every.next], [[6, 0], closed, [['http_429 insufficient_quota credit_balance_exhausted', 6]], credit.error, [null, CLEAN]]);
+  const named = (error) => pair(last({ statusCode: 429, body: { error } }));
+  check('T-B-R2-44 …with only one of its two names too', [named({ type: 'insufficient_quota', code: null }), named({ code: 'credit_balance_exhausted' })].map((x) => [x.asked, x.error === credit.error]), [[[6, 0], true], [[6, 0], true]]);
+  const judged = pair((asked) => (asked === '6,1' ? CREDIT : null));
+  check('T-B-R2-44 no credit at the first group of judgments: no other group is asked', [judged.asked, judged.avviso, judged.closed, judged.next], [[6, 1], 'credito_finito', closed, [null, CLEAN]]);
+  const all = pair(() => RATE);
+  check('T-B-R2-44 too many requests for every call: another notice, and the next run tries again', [/tutte le chiamate.*senza dire che il credito è finito.*riprova da sola/.test(all.error), all.error.length <= 300, all.avviso, all.closed, all.next], [true, true, 'http_429', closed, [null, CLEAN]]);
+  const both429 = pair((asked) => (asked === '6,0' ? CREDIT : RATE));
+  check('T-B-R2-44 the two together: the one that needs a person', [both429.avviso, both429.next], ['credito_finito', [null, CLEAN]]);
+  check('T-B-R2-44 what the service writes, the account included, is in no table, no file and no notice', [credit, every, judged, rate, all, both429].map((x) => x.told), Array(6).fill(false));
+}
+
 console.log('T-B-R2-42 the export and the stages leave the same rows, reports and costs');
 {
   const VERSIONE = /versione: '(\w+)'/.exec(FLOW.nodes.find((n) => n.name === 'Parametri').parameters.jsonOutput)[1];
@@ -781,6 +821,7 @@ console.log('T-B-R2-42 the export and the stages leave the same rows, reports an
   };
   const lame = (t) => (body) => (titled(body, t) ? ERROR : null);
   twins('an answer missed, asked again, and a record that stops at the third', [{ fail: lame('soccorso') }, { fail: lame('soccorso') }, { fail: lame('soccorso') }, {}]);
+  twins('no credit for one call, too many requests for another, and the run after them', [{ fail: (body) => (titled(body, 'soccorso') ? CREDIT : titled(body, 'incendio') ? RATE : null) }, {}]);
   twins('a judgment missed', [{ fail: (body) => (isSchede(body) ? null : ERROR) }, {}]);
   twins('answers missed over two runs, up to five', [{ giri: 0, fail: (b, n) => (n > 3 ? ERROR : null) }, { fail: () => ERROR }, {}, { riaccendi: true }]);
   twins('a run cut after the schede, and the one after it', [{ cut: 'schede' }, {}]);

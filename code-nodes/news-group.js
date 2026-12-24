@@ -1010,7 +1010,7 @@ const PRESA_MS = 10 * 60 * 1000;
 /** The rows of facts a run writes at most, the next one goes on: a row takes about 0.4 seconds, so
  *  they end before the lease does. */
 const MAX_FATTI = 500;
-/** Dollars of a call when no call has said its use: the highest seen in the trial was 0.0005. */
+/** Dollars of a call when no call has said its use: more than twice an average call of the trial. */
 const USD_IGNOTO = 0.001;
 const object = (v) => (typeof v === 'string' && v !== '' ? JSON.parse(v) : {});
 const callsOf = (r) => [].concat(object(r.uso)).filter((c) => c.execution_id);
@@ -1045,24 +1045,30 @@ function pendingFiles({ elenco, rows, da, a, max }) {
   return { files: sorted.slice(0, max), restano: Math.max(0, sorted.length - max), persi: [...missed].filter((i) => !files.has(i)) };
 }
 
+/** A call the service did not take, and one it did not take because the account has no credit: the
+ *  motives of `readAnswer` in news-model.js. */
+const refused = (r) => /^http_429(?: |$)/.test(r.motivo || '');
+const noCredit = (r) => /^http_429 .*\b(?:insufficient_quota|credit_balance_exhausted)\b/.test(r.motivo || '');
+
 /** The answers missed in a row up to the end of this run, those of the runs left open included;
  *  once they stop the steps they stay. */
 function missedInARow({ rows, stato, execution_id }) {
   let n = Number(stato.mancate_di_fila) || 0;
   for (const run of [...(stato.riaccesa ? [] : stato.aperte || []), String(execution_id)]) {
     for (const r of rows) {
-      if (String(r.execution_id) !== run || r.motivo === 'http_429' || stepsHalted(n)) continue;
+      if (String(r.execution_id) !== run || refused(r) || stepsHalted(n)) continue;
       if (['schede', 'giudizio'].includes(r.tipo)) n = r.stato === 'risposta' ? 0 : n + 1;
     }
   }
   return n;
 }
 
-/** What a run may spend: nothing once answers missed in a row stopped the steps, or runs cut one
- *  after the other, which may have paid for answers that no row holds (`tagliate`: it lasts until
+/** What a run may spend: nothing more once one of its calls found the account without credit (the
+ *  next run asks again), once answers missed in a row stopped the steps, or runs cut one after the other, which may have paid for answers that no row holds (`tagliate`: it lasts until
  *  `riaccendi`), or the spend reached its bound (sections 6 and 8). A call that does not say its use
  *  counts as much as the others do on average, or `USD_IGNOTO`. */
 function mayAsk({ rows, stato, tetto_usd, execution_id }) {
+  if (rows.some((r) => String(r.execution_id) === String(execution_id) && noCredit(r))) return { ok: false, motivo: 'credito_finito' };
   if (stepsHalted(missedInARow({ rows, stato: stato || {}, execution_id: execution_id || '' }))) return { ok: false, motivo: 'mancate_di_fila' };
   if (!(tetto_usd >= 0)) throw new Error('tetto_missing');
   if (stato && !stato.riaccesa && (stato.tagliate || (stato.aperte || []).length >= TENTATIVI)) return { ok: false, motivo: 'corse_tagliate' };
@@ -1242,7 +1248,7 @@ function closeRun({ rows: read, tabelle, stato, files, persi, records, fermi, se
   const mine = answers.filter((r) => String(r.execution_id) === me);
   const motivi = {};
   for (const r of mine) if (r.motivo) add(motivi, r.motivo);
-  const limited = mine.length > 0 && mine.every((r) => r.motivo === 'http_429');
+  const limited = mine.length > 0 && mine.every(refused);
   const avviso = mayAsk({ rows, stato, tetto_usd, execution_id }).motivo || (limited ? 'http_429' : null);
   return { scrivi, calls, fermata: stepsHalted(mancate), avviso,
     righe: [{ chiave: 'lettura', tipo: 'lettura', risposta: JSON.stringify(lettura), execution_id: me, scritto_il: now }]
