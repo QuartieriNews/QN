@@ -40,7 +40,7 @@ const REGISTRY = 'registry_page';
 const ARCHIVE_AFTER_DAYS = 7;
 const FAR_FUTURE_DAYS = 400;
 const DAY_MS = 86400000;
-/** PROVISIONAL, to be confirmed by the owner. Phase 3.4 reads every date of a source as a repeat, but of
+/** PROVISIONAL, for the owner to confirm (DEC-057). Phase 3.4 reads every date of a source as a repeat, but of
  *  an exhibition Facebook gives only the first and the last day (and, when it is extended, the new last
  *  one). Few dates, the first two far apart and as long as opening hours, are what such a period looks
  *  like. */
@@ -304,7 +304,8 @@ function writes(all, day) {
 /** What the dates of the source are: `repeats`, as Phase 3.4 reads them; a `period`, when the
  *  announcement says it and closes it on the last date; `unclear`, when they only look like one, when
  *  the announcement also speaks of an event that comes back, or when one of the dates is cancelled. Of three
- *  dates the one in the middle is the old closing: written without a word of an extension, it is a repeat. */
+ *  dates the one in the middle is the old closing: written without a word of an extension, it is a repeat.
+ *  A last date without a duration ends when it starts (Phase 3.3): that is no closing to write as exact. */
 function datesOf(source, ownEnd = null) {
   const dates = (source.start_at_utc && occurrencesOf(source, ownEnd, null, 0)) || [];
   const day = (o) => rome(o.start_at_utc).date;
@@ -315,7 +316,7 @@ function datesOf(source, ownEnd = null) {
   const said = [...closingDays(source)];
   const closes = said.length > 0 && said.every((d) => day(last).endsWith(d));
   const comesBack = COMES_BACK.test(all.replace(CLOSED, ' ')) || (dates.length === 3 && writes(all, day(dates[1])) && !EXTENDED.test(all));
-  if (closes && last.end_at_utc && long.some(Boolean) && !comesBack && !dates.some((o) => o.status === 'cancelled')) return { reading: 'period', start_at_utc: dates[0].start_at_utc, end_at_utc: last.end_at_utc };
+  if (closes && last.end_at_utc > last.start_at_utc && long.some(Boolean) && !comesBack && !dates.some((o) => o.status === 'cancelled')) return { reading: 'period', start_at_utc: dates[0].start_at_utc, end_at_utc: last.end_at_utc };
   return { reading: closes || long.every(Boolean) ? 'unclear' : 'repeats' };
 }
 
@@ -534,7 +535,10 @@ function canonicalEvent(given, runValue, now, previous) {
     day: next ? next.start_at_utc : reading === 'unclear' ? null : startsAt, lastDay: reading === 'period' ? end : null });
   const verification = stale ? Object.assign({}, answer, { passed: false, flags: ['second_verification_of_another_record', ...(answer.flags || [])] }) : answer;
   const toApprove = strategy !== MANUAL;
-  const reject = rejectReason({ item, geography, geoReject, editorial, verification, title, toApprove });
+  // While DEC-057 is open a period waits in the queue (DEC-049, point 5): the flag tells a person why, and the
+  // code it brings stops it in the fusion and on the site. When the owner confirms, this list is empty.
+  const toConfirm = reading === 'period' ? ['period_to_confirm'] : [];
+  const reject = rejectReason({ item, geography, geoReject, editorial, verification, title, toApprove: toApprove || toConfirm.length > 0 });
   const start = rome(startsAt);
   // The place a person saw when setting the zone stays with it, while the source says no other one, nor that it is online.
   const read = { venue: item.location.name, address: item.location.address, latitude: item.location.latitude, longitude: item.location.longitude };
@@ -549,7 +553,7 @@ function canonicalEvent(given, runValue, now, previous) {
   const warnings = [...(item.cost_raw ? [] : ['unknown_cost']),
     ...(Date.parse(startsAt) > Date.parse(now) + FAR_FUTURE_DAYS * DAY_MS ? ['implausible_far_future_date'] : [])];
   const flags = [...new Set([...(verification.checks ? [] : ['second_verification_missing']),
-    ...(Array.isArray(verification.flags) ? verification.flags : []), ...(title ? [] : ['title_missing']), ...(reading === 'unclear' ? ['period_or_repeats_unclear'] : []), ...(toApprove ? ['owner_url_required'] : []),
+    ...(Array.isArray(verification.flags) ? verification.flags : []), ...(title ? [] : ['title_missing']), ...(reading === 'unclear' ? ['period_or_repeats_unclear'] : []), ...toConfirm, ...(toApprove ? ['owner_url_required'] : []),
     ...(REVERSIBLE.includes(object(old.lifecycle).status) ? ['reactivated'] : []),
     ...(item.is_cancelled_source_flag ? ['occurrence_cancelled'] : []), ...(geography.geo_conflict === true ? ['geo_conflict'] : [])])];
   const missing = [['article.title', title], ['article.excerpt', article.excerpt], ['article.content_html', article.content_html],

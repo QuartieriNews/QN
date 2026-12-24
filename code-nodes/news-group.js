@@ -145,8 +145,12 @@ const AMBITI = ['cronaca', 'non_cronaca'];
 const LIVELLI = ['via', 'luogo', 'quartiere', 'altro'];
 const GENERI = ['eta', 'persone', 'oggetto', 'mezzo'];
 const AGGIORNAMENTI = ['convalida', 'scarcerazione', 'processo', 'sentenza', 'indagini', 'altro'];
-const SCHEDA_KEYS = ['ambito', 'tipo', 'data_fatto', 'luoghi', 'dettagli', 'case_status', 'persone', 'fa_nomi',
-  'aggiornamento', 'sintesi'];
+/** The themes of the news that is not cronaca (DEC-050, point 1): an open list, so a scheda that
+ *  fits none says `nessuno`, which is counted and never published. */
+const TEMI = ['mobilita_trasporti', 'lavori_decoro_ambiente', 'servizi_avvisi', 'politica_amministrazione',
+  'cultura_associazioni', 'commercio_lavoro', 'sport_quartiere', 'nessuno'];
+const SCHEDA_KEYS = ['ambito', 'tipo', 'tema', 'data_fatto', 'luoghi', 'nel_comune', 'dettagli', 'case_status', 'persone',
+  'fatto_minore', 'fa_nomi', 'aggiornamento', 'sintesi'];
 
 const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 
@@ -274,6 +278,41 @@ function checkDetail(d) {
   return comparable(d.valore, 80) ? { genere: d.genere, valore: d.valore.trim() } : null;
 }
 
+/** The bounds of the prompt that the code applies, the schede past which an answer is out of form,
+ *  and the days past which the day of a fact that is no update is a misreading and counts as no
+ *  day (the last two are a builder's, PROVISIONAL). */
+const MAX_DETTAGLI = 8;
+const MAX_SCHEDE = 30;
+const GIORNI_FATTO = 3 * 366;
+/** A street without its number, which would make it another place in another scheda. */
+const CIVICO = new RegExp(String.raw`^((?:via|viale|vicolo|piazza|piazzale|piazzetta|largo|corso|lungotevere|lungomare|borgo|salita|circonvallazione)\s.*?\p{L}{3,}.*?)`
+  + String.raw`(?<!\bkm\.?|chilometro)[\s,]+(?:n[.°º]*\s*|numero\s+|civico\s+)?\d{1,4}(?:\s?[-–\/]\s?\d{1,4})?(?:\s?\/?\s?(?:[a-z]|bis|ter))?(?:[\s,]+(?:int|interno|scala|pal|palazzina)\b.*)?$`, 'iu');
+
+/** «un uomo di 40 anni», «donna, 40 anni», «morto a 40 anni»: the age of a person, not the years of a sentence. */
+const anni = (n) => String.raw`\b(?:(?:uomo|uomini|donn[ae]|ragazz[oaie]|giovan[ei]|bambin[oaie]|figli[oaie]?|student(?:e|i|ess[ae])|alunn[oaie]|anzian[oaie]|person[ae]|vittim[ae]|pedon[ei]|operai[oae]?|cittadin[oaie]|conducent[ei]|\p{L}*(?:tur|cicl|automobil|aut)ist[aei]),?\s(?:di\s)?|mort[oaie]\sa\s)${n}\sanni\b`;
+/** The words of a minor: a case of `persone`, whatever the model says (a builder's list, PROVISIONAL). */
+const MINORE = new RegExp(String.raw`\b(?:minorenn[ei]|(?:un|do|tre|quattor|quin|se)dicenn[ei]|diciassettenn[ei]|(?:\d|1[0-7])\s?enn[ei]|bambin[aoei](?!\sGes)|bimb[aoei]|ragazzin[aoei]|neonat[aoei]|adolescent[ei]|(?:una?|due|tre|quattro|cinque|sei|sette|otto|nove|dieci|\d+)\sminor[ei])\b|${anni(String.raw`(?:\d|1[0-7])`)}`, 'iu');
+
+/** What the prompt forbids in a synthesis and a rule can see (a builder's list, PROVISIONAL). The
+ *  answer stands: the scheda says that its line is not for a page before a person has read it. */
+const DA_RIVEDERE = {
+  eta: new RegExp(String.raw`\d\s?enn[ei]\b|(?<!\p{L})\p{L}*(?:dic|vent|trent|quarant|cinquant|sessant|settant|ottant|novant)\p{L}{0,8}enn[ei]\b|\bminorenn[ei]\b|${anni(String.raw`\d{1,3}`)}`, 'iu'),
+  colpevole: /\b(?:ladr[oiae]|(?:spacciat|borseggiat|truffat|rapinat|scippat|stuprat|violentat|molestat)(?:or|ric)[ei]|pusher|assassin[oiae]|omicida|killer|delinquent[ei]|malvivent[ei]|piroman[ei])\b/i,
+  iniziali: /(?<!\p{L})\p{Lu}\.\s?\p{Lu}\.(?!\p{L})/u,
+  nazionalita: /\b(?:un[ao]?|due|tre|quattro|cinque|uomo|donna|uomini|donne|giovan[ei]|ragazz[oaie]|cittadin[oaie])\s(?:(?:romen|rumen|marocchin|tunisin|egizian|algerin|peruvian|ucrain|cilen|colombian|georgian|nigerian|filippin|stranier)[oaie]|(?:albanes|senegales|cines|cingales|bengales|nomad)[ei]|extracomunitari[oae]?)\b/i,
+  contatto: /\[(?:email|link|profilo|telefono|conto|codice)\]/,
+  casa: /\bresidente\sa[d]?\s\p{Lu}|\b(?:(?:sua|loro|propria)\s(?:casa|abitazione)|residente|abita|abitano|abitava)\b[^.;]*\b(?:via|viale|vicolo|piazza|piazzale|largo|corso)\s|\b(?:via|viale|vicolo|piazza|piazzale|largo|corso)(?:\s(?!(?:dal|con|per|alle|ore|circa|km)\b)[\p{L}'’.]+){1,5},?\s(?:n\.?\s?)?\d{1,3}\b(?!\s\p{L}{3,})/iu,
+};
+/** Two capitals in a row that are no place of the scheda may be a name, when the text gives one. */
+const FORSE_NOME = /(?<!\p{L})(?!(?:San|Santa|Squadra|Polizia|Guardia|Croce|Il|La|Lo|Gli|Le|Una?|Uno|Al|Alla|Nel|Nella|Dal|Dalla|Del|Della|Sul|Sulla|In|Tra|Fra|Due|Tre)\s)\p{Lu}\p{Ll}+\s\p{Lu}\p{Ll}+/u;
+
+/** The motives for which a synthesis waits for a person: none for most. */
+function sintesiDaRivedere(sintesi, luoghi, cercaNomi) {
+  const out = Object.keys(DA_RIVEDERE).filter((k) => DA_RIVEDERE[k].test(sintesi));
+  if (cercaNomi && FORSE_NOME.test(luoghi.reduce((t, l) => t.split(l.testo).join('…'), sintesi))) out.push('forse_nome');
+  return out;
+}
+
 /** One scheda as the model writes it, or a motive when it is out of form. */
 function checkOneScheda(s, record) {
   if (!plainObject(s)) return 'scheda_non_oggetto';
@@ -284,11 +323,14 @@ function checkOneScheda(s, record) {
   if (!shortText(s.sintesi, 300)) return 'sintesi';
   const cronaca = s.ambito === 'cronaca';
   if (cronaca ? !TIPI.includes(s.tipo) : (s.tipo !== undefined && s.tipo !== null)) return 'tipo';
+  if (cronaca ? (s.tema !== undefined && s.tema !== null) : !TEMI.includes(s.tema)) return 'tema';
   const agg = s.aggiornamento === undefined || s.aggiornamento === null || s.aggiornamento === '' ? null : s.aggiornamento;
   if (agg !== null && (!cronaca || !AGGIORNAMENTI.includes(agg))) return 'aggiornamento';
   const df = s.data_fatto === undefined || s.data_fatto === null || s.data_fatto === '' ? null : s.data_fatto;
   // An impossible date: not a day, or a fact after the day of the record that tells it.
   if (df !== null && (!validDay(df) || df > record.giorno)) return 'data_fatto';
+  // The day the page was read is no day of a fact either, when it is the only day the record has.
+  const misread = df !== null && ((agg === null && Date.parse(record.giorno) - Date.parse(df) > GIORNI_FATTO * 864e5) || (record.giorno_da_retrieved && df === record.giorno));
   const luoghi = s.luoghi === undefined || s.luoghi === null ? [] : s.luoghi;
   if (!Array.isArray(luoghi)) return 'luoghi';
   for (const l of luoghi) {
@@ -300,22 +342,33 @@ function checkOneScheda(s, record) {
   const checked = dettagli.map(checkDetail);
   if (checked.some((d) => d === null)) return 'dettagli';
   // The signals of DEC-034 point 5: `persone` is a flag (CRONACA_PROCESSO_2026-10.md, phase 2).
-  // The values of `case_status` come with the prompt of B-R2 (section 9); until they are fixed
-  // only an empty one passes, so no free text, and no name, enters a scheda.
+  // The values of `case_status` come with the PR of the filter (CONTRATTI.md, section 7 B,
+  // «Raggruppamento»): until it fixes them only an empty one passes, so no free text, and no
+  // name, enters a scheda.
   if (s.case_status !== undefined && s.case_status !== null) return 'case_status';
-  const p = s.persone;
-  if (p !== undefined && p !== null && typeof p !== 'boolean') return 'persone';
+  if (typeof s.persone !== 'boolean') return 'persone';
+  // A scheda saved before these two were asked has neither: null, and nothing is published on it.
+  const known = (k) => (s[k] === undefined ? null : s[k]);
+  const unread = ['nel_comune', 'fatto_minore'].find((k) => known(k) !== null && typeof s[k] !== 'boolean');
+  if (unread) return unread;
+  const places = luoghi.map((l) => ({ testo: l.livello === 'via' ? l.testo.trim().replace(CIVICO, '$1') : l.testo.trim(), livello: l.livello }));
   return {
     ambito: s.ambito,
     tipo: cronaca ? s.tipo : null,
-    data_fatto: df,
-    luoghi: luoghi.map((l) => ({ testo: l.testo.trim(), livello: l.livello })),
-    dettagli: checked,
-    case_status: s.case_status === undefined ? null : s.case_status,
-    persone: p === undefined ? null : p,
+    tema: cronaca ? null : s.tema,
+    data_fatto: misread ? null : df,
+    luoghi: places,
+    nel_comune: known('nel_comune'),
+    dettagli: cronaca ? checked.slice(0, MAX_DETTAGLI) : [],
+    case_status: known('case_status'),
+    // A minor and a fact whose type is a death are cases of `persone`, whatever the model says
+    // (R-C05, CRONACA_PROCESSO_2026-10.md, 4.4; the type for every death is PROVISIONAL).
+    persone: s.persone || checked.some((d) => d.genere === 'eta' && d.valore < 18) || (cronaca && (s.tipo === 'morte' || MINORE.test(s.sintesi))),
+    fatto_minore: known('fatto_minore'),
     fa_nomi: s.fa_nomi,
     aggiornamento: agg,
     sintesi: s.sintesi.trim(),
+    sintesi_da_rivedere: sintesiDaRivedere(s.sintesi, places, cronaca && s.fa_nomi),
   };
 }
 
@@ -326,6 +379,7 @@ function checkSchede(risposta, record) {
   if (!record || record.stato !== 'pronto') throw new Error('record_not_prepared');
   if (!plainObject(risposta) || !Array.isArray(risposta.schede) || Object.keys(risposta).length !== 1) return { ok: false, motivo: 'forma' };
   if (risposta.schede.length === 0) return { ok: false, motivo: 'nessuna_scheda' };
+  if (risposta.schede.length > MAX_SCHEDE) return { ok: false, motivo: 'troppe_schede' };
   const schede = [];
   for (let i = 0; i < risposta.schede.length; i += 1) {
     const s = checkOneScheda(risposta.schede[i], record);
@@ -815,14 +869,36 @@ function factRecords(fact) {
     published_at_utc: t.published_at_utc, agency: t.agency, categories: t.categories, scheda_id: t.scheda_id, ruolo: t.ruolo }));
 }
 
+/** A place of level `altro` that is Rome or a part of it: any other one is out of the Comune, the
+ *  province included (a builder's list, PROVISIONAL). A Municipio with its number is of Rome. */
+const ROMA = new RegExp(['(?:(?:comune|citta|centro|tutta|zona (?:nord|sud|est|ovest)) (?:di )?)?roma(?: (?:capitale|centro|intera|lazio|rm|(?:nord|sud|est|ovest)(?: (?:est|ovest))?))?', '(?:la )?capitale',
+  '(?:tutti )?(?:i )?municipi(?: (?:[ivx]+|\\d\\d?|e))*(?: (?:di )?roma)?', '(?:il )?centro storico(?: di roma)?', '(?:lido di )?(?:ostia|acilia)(?: (?:lido|antica|levante|ponente))?', 'eur', 'tangenziale est', 'gra|(?:grande )?raccordo anulare',
+  '(?:litorale|periferi[ae]|quadrante)(?: (?:nord|sud|est|ovest|orientale|occidentale))?(?: (?:roman[aoe]|di roma|della capitale|di ostia))?'].map((x) => `^(?:${x})$`)
+  .concat('\\bmunicipio (?:roma )?(?:[ivx]+|\\d\\d?)\\b', '\\b(?:[ivx]+|\\d\\d?) municipio\\b').join('|'));
+
+/** What the schede of a fact say against publishing it, or null: a case of the manual queue
+ *  (DEC-034, point 5); a fact out of the Comune (R-C07), even in part (PROVISIONAL, DEC-055,
+ *  question 5), or that no scheda places in it (DEC-042, rule 1); one person stopped for a minor
+ *  fact (PROVISIONAL, DEC-055, question 4). One scheda is enough, and a signal that is missing
+ *  holds the fact, but the Comune that another scheda says. The zone of a place is the
+ *  geography's. */
+function schedeForbid(schede) {
+  if (schede.some((t) => t.persone !== false)) return 'persone';
+  if (schede.some((t) => t.nel_comune === false || t.luoghi.some((l) => l.livello === 'altro' && !ROMA.test(normKey(l.testo))))) return 'fuori_comune';
+  if (!schede.some((t) => t.nel_comune === true)) return 'comune_non_detto';
+  return schede.some((t) => t.fatto_minore !== false) ? 'fatto_minore' : null;
+}
+
 /** Whether the grouping lets a fact be published, given what news-fact.js says of its sources
  *  (`pubblicazione`): never a fact in doubt or merged (owner choice 3(b)), never a fact of the
- *  comparison rule (section 8, point 2). */
+ *  comparison rule (section 8, point 2), never one that its schede forbid. */
 function groupingAllows(fact, pubblicazione) {
   if (!fact || !STATI.includes(fact.stato)) throw new Error('fact_invalid');
   if (fact.regola !== 'esercizio') return { pubblicabile: false, motivo: 'regola_confronto' };
   if (fact.stato === 'in_dubbio') return { pubblicabile: false, motivo: 'in_dubbio' };
   if (fact.stato === 'unito') return { pubblicabile: false, motivo: 'unito' };
+  const motivo = schedeForbid(fact.schede);
+  if (motivo) return { pubblicabile: false, motivo };
   if (!pubblicazione || pubblicazione.pubblicabile !== true) return { pubblicabile: false, motivo: 'fonti' };
   return { pubblicabile: true, motivo: null };
 }
@@ -854,7 +930,7 @@ function counts(facts) {
 
 if (typeof $input === 'undefined') {
   module.exports = { TRACKING_PARAM, PAGE, comparable, PATH_ENCODE, LONE_SURROGATE, formEncode, formDecode, canonicalUrl, sha256, newsIdentity,
-    ISO_INSTANT, validInstant, SOURCE_CHANNELS, TIPI, FAMIGLIE, AMBITI, LIVELLI, GENERI, AGGIORNAMENTI, VERDETTI, STATI, RUOLI,
+    ISO_INSTANT, validInstant, SOURCE_CHANNELS, TIPI, TEMI, FAMIGLIE, AMBITI, LIVELLI, GENERI, AGGIORNAMENTI, VERDETTI, STATI, RUOLI,
     MOTIVI, REGOLE, FINESTRA_FATTO, FINESTRA_PUBBLICAZIONE, MAX_CANDIDATI, SCHEDE_MOSTRATE, TENTATIVI, MANCATE_DI_FILA,
     romeDay, validDay, undatedFact, inLimit, prepareRecord, prepareFile, prepareFiles, readingOrder, checkSchede, withRecord, factId, normKey, sameFamily,
     detailKey, sharedPlaces, sharedDetails, sameThings, dateWindow, datesInPlace, candidates, listKey, checkGiudizio,
