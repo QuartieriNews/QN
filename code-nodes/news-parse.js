@@ -102,7 +102,8 @@ function listedDay(after) {
 
 /** The releases of the Questura listing: an `elenco_notizie` block each, with its link, its
  *  title and its day. The listing gives no hour: `published_at_utc` is the day alone (DEC-041;
- *  CONTRATTI.md, section 7 B, «Capofila»). The ones without a day are counted (`undated`). */
+ *  CONTRATTI.md, section 7 B, «Capofila»). The ones without a day are counted (`undated`). The
+ *  last entry ends where the page closes its content. */
 function parseQuesturaListing(html, origin) {
   if (typeof html !== 'string') throw new Error('not a listing page');
   const out = [];
@@ -110,7 +111,7 @@ function parseQuesturaListing(html, origin) {
     const m = /^<div class="elenco_notizie[^"]*">[\s\S]*?<h3>\s*<a href="([^"]+)"[^>]*>([\s\S]*?)<\/a>([\s\S]*)/i.exec(block);
     const url = m && absolute(m[1], origin);
     if (!url) continue;
-    out.push({ url, title: text(m[2]), published_at_utc: listedDay(m[3]), categories: [], agency: false });
+    out.push({ url, title: text(m[2]), published_at_utc: listedDay(m[3].split('<!-- content -->')[0]), categories: [], agency: false });
   }
   out.undated = out.filter((r) => r.published_at_utc === null).length;
   return out;
