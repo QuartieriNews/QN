@@ -215,6 +215,15 @@ in «Righe». The state of each host is in the flow's static data, `global.news_
 `stopped` (`at`, `reason` and `resume`), `errors_in_row`, `retry_day`, `robots_day`, `robots_allowed`. The register of
 every run lists the stopped hosts with `since`, `reason` and `resume`.
 
+**A run that fails.** «Righe» reads the index of the URLs already seen and does not write it; «Visti»
+writes it, after «Salva righe». So when a file of the run does not reach Drive the next run gives the
+same records again, as long as the source still lists them. A record can then be
+in two files, for example when Drive wrote the first one and answered with an error, or when two runs
+overlap: the grouping stops the second one (`record_ripetuto`). A run that stops reaches
+`staging_B_avviso`, which writes on Drive too: if Drive is still down the notice is lost, and the
+failed runs are only in n8n's list of executions. The notice does not name a host stopped in the same
+run: the register of the next run does.
+
 **A stop that resumes by itself.** `resume: daily` is the stop that the daily retry of the row
 «Raccolta» covers (DEC-047): the register marks the requests of the retry `retry` and, when the
 retry reaches the page, says whether the host `resumed`. Nobody clears it by hand, unless the owner

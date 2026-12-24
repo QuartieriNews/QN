@@ -173,17 +173,48 @@ check('the node does not use the URL global, which n8n does not have', /new URL\
 console.log('n8n adapter — exact committed file, stubbed $input/$json/$getWorkflowStaticData');
 const src = fs.readFileSync(FILE, 'utf8');
 const store = {};
-function runNode(json) {
+function runNode(json, on = store, body = src) {
   const item = { json };
-  return new Function('$input', '$json', 'require', '$getWorkflowStaticData', 'URL', 'URLSearchParams', src)(
-    { item }, json, require, () => store, undefined, undefined);
+  return new Function('$input', '$json', 'require', '$getWorkflowStaticData', 'URL', 'URLSearchParams', body)(
+    { item }, json, require, () => on, undefined, undefined).json;
 }
+const hour = (n) => ({ files, now: `2026-11-10T${n}:07:00Z`, log_file_name: `notizie_20261110T${n}0700Z.json` });
 {
-  const out = runNode({ files, now: '2026-11-10T22:07:00Z', log_file_name: 'notizie_20261110T220700Z.json' });
-  check('the adapter adds the records and the file to write', [out.json.records.length, out.json.records_file_name], [4, 'notizie_righe_20261110T220700Z.json']);
-  check('the index is kept in the static data', store.news_seen.length, 4);
-  const again = runNode({ files, now: '2026-11-10T23:07:00Z', log_file_name: 'notizie_20261110T230700Z.json' });
-  check('nothing new, no file', [again.json.records.length, again.json.records_file_name], [0, null]);
+  const out = runNode(hour(22));
+  check('the adapter adds the records and the file to write', [out.records.length, out.records_file_name], [4, 'notizie_righe_20261110T220700Z.json']);
+  check('T-B-RS-01 reading the records does not mark them as seen', store.news_seen, undefined);
+  const lost = runNode(hour(23));
+  check('T-B-RS-01 when the file was not written the next run gives the same records', lost.records.map((r) => r.url), out.records.map((r) => r.url));
+  runNode({ stage: 'commit', new_keys: lost.new_keys });
+  check('the index is kept in the static data once the file is written', store.news_seen, first.seen);
+  const again = runNode(hour('00'));
+  check('nothing new, no file', [again.records.length, again.records_file_name], [0, null]);
+}
+check('T-B-RS-02 the commit adds to the index the run read, each key once', m.commitSeen({ seen: ['a', 'b'], new_keys: ['b', 'c'] }), ['a', 'b', 'c']);
+check('T-B-RS-02 it starts an index that is not there', m.commitSeen({ new_keys: ['a'] }), ['a']);
+check('T-B-RS-02 it keeps the newest URLs', [m.commitSeen({ seen: many, new_keys: ['x'] }).length, m.commitSeen({ seen: many, new_keys: ['x'] }).pop()], [m.SEEN_MAX, 'x']);
+check('T-B-RS-02 a commit without its keys is a workflow error', /new_keys/.test(thrown(() => m.commitSeen({ seen: [] })) || ''), true);
+
+console.log('the flow: the index is written after the file, and a stop is told');
+{
+  const load = (f) => JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'workflows', f), 'utf8'));
+  const flow = load('staging_B_notizie_raccolta.json');
+  const node = (name) => flow.nodes.find((n) => n.name === name);
+  const next = (name) => (((flow.connections[name] || {}).main || [])[0] || []).map((t) => t.node);
+  const before = (name) => flow.nodes.map((n) => n.name).filter((n) => next(n).includes(name));
+  check('T-B-RS-03 «Visti» comes only after «Salva righe»', [before('Visti'), before('Prepara visti'), next('Salva righe')], [['Prepara visti'], ['Salva righe'], ['Prepara visti']]);
+  check('T-B-RS-03 a file that is not written stops the run before «Visti»', ['Salva originale', 'Salva registro', 'File righe', 'Salva righe']
+    .filter((n) => node(n).onError || node(n).continueOnFail || node(n).disabled), []);
+  const heights = ['File', 'Testo registro', 'Righe nuove?', 'Avviso?'].map((n) => node(n).position[1]);
+  check('T-B-RS-03 the originals and the register are written before the records: the branches run from the top', heights, heights.slice().sort((a, b) => a - b));
+  check('T-B-RS-03 both nodes are the committed file', ['Righe', 'Visti'].map((n) => node(n).parameters.jsCode === src), [true, true]);
+  const righe = runNode(hour(22), {}, node('Righe').parameters.jsCode);
+  const given = Object.fromEntries(node('Prepara visti').parameters.assignments.assignments.map((a) => [a.name, !/^=/.test(a.value) ? a.value
+    : new Function('$', `return (${a.value.slice(3, -2)});`)((name) => ({ first: () => ({ json: name === 'Righe' ? righe : null }) }))]));
+  const kept = {};
+  runNode(given, kept, node('Visti').parameters.jsCode);
+  check('T-B-RS-03 «Prepara visti» gives «Visti» the keys of «Righe»', kept.news_seen, first.seen);
+  check('T-B-RS-04 a run that stops reaches staging_B_avviso', flow.settings.errorWorkflow, load('staging_B_avviso.json').id);
 }
 
 console.log('');
