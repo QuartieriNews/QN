@@ -426,7 +426,9 @@ const PERSONALE = some('uomini donne investigatori comandante pattuglia pattugli
 const DI = some('di d del dell dello della dei degli delle de');
 const OSPEDALE = some('ospedale policlinico');
 const DEL_NOME = some('roma capitale stato locale locali fuoco urbani arma provinciale territoriale operativo operativa radiomobile mobile investigativo ospedale policlinico p s ps');
-const NUMERO = /^(?:[IVX]+|\d{1,2})$/;
+const NUMERO = /^(?:[IVX]+|\d{1,2})[ºª]?$/;
+/** What may stand between «davanti al» and an office, besides its number. */
+const QUALE = /^(?:(?:prim|second|terz|quart|quint|sest|settim|ottav|non|decim|\p{L}+esim|nuov|vicin)[oa]|locale)$/u;
 /** The railway police works in the stations: what follows its name is where it was. */
 const FERROVIARIA = /^(?:polfer|ferroviari[ae])$/;
 /** The words before an office that say the fact was there, in front of it or against it. */
@@ -437,14 +439,27 @@ const NOME = /^(?!(?:Ad?|Alla?|All|In|Nel|Nella|Nell|Il|La|Lo|L|Gli|Le|Una?|Con|
 const DAVANTI = /^(?:(?:roma|zona|quartiere) )+(?!(?:nord|sud|est|ovest|centro|capitale)\b)/;
 const nameKey = (v) => normKey(v).replace(DAVANTI, '');
 
+const isUnit = (w) => Boolean(w) && (UFFICI.has(w.k) || REPARTI.has(w.k));
+/** Whether the word `b` only says which office it is: «III» or «terzo» in «davanti al III Distretto»,
+ *  «locale» in «davanti alla locale stazione», «X» in «Distretto X». */
+function saysWhich(words, b) {
+  const [prev, w, next] = [words[b - 1], words[b], words[b + 1]];
+  const joined = (x) => /^[\s°]*$/.test(x.dopo);
+  if (!w || !joined(w)) return false;
+  const number = NUMERO.test(w.detto);
+  return (isUnit(next) && (number || QUALE.test(w.k))) || (number && isUnit(prev) && joined(prev));
+}
+
 /** Whether the fact was at the office whose name holds the word `j` («davanti al commissariato X»):
  *  the name begins with the office, not with its people («contro gli agenti del commissariato X»),
- *  and one of the words of SUL_POSTO comes before it. */
+ *  and one of the words of SUL_POSTO comes before it, or before what says which office it is. */
 function wasThere(words, j) {
   const ofName = ({ k }) => [DI, UFFICI, REPARTI, DEL_NOME].some((set) => set.has(k)) || k === 'guardia' || k === 'fiamme';
   let from = j;
-  for (let b = j - 1; b >= 0 && ofName(words[b]); b -= 1) if (!DI.has(words[b].k)) from = b;
-  return (UFFICI.has(words[from].k) || REPARTI.has(words[from].k)) && SUL_POSTO.test(words.slice(Math.max(0, from - 4), from).map((w) => w.k).join(' '));
+  for (let b = j - 1; b >= 0 && (ofName(words[b]) || saysWhich(words, b)); b -= 1) if (!DI.has(words[b].k) && !saysWhich(words, b)) from = b;
+  if (!isUnit(words[from])) return false;
+  if (saysWhich(words, from - 1)) from -= 1;
+  return SUL_POSTO.test(words.slice(Math.max(0, from - 4), from).map((w) => w.k).join(' '));
 }
 
 /** Whether the words that begin at `i` are the end of the name of an office, and no more than that:
@@ -454,7 +469,7 @@ function wasThere(words, j) {
 function endsAnOffice(words, i) {
   let unit = false;
   let several = false;
-  for (let j = UFFICI.has(words[i].k) || REPARTI.has(words[i].k) ? i : i - 1; j >= 0; j -= 1) {
+  for (let j = isUnit(words[i]) ? i : i - 1; j >= 0; j -= 1) {
     const { k, detto, dopo } = words[j];
     if (FERROVIARIA.test(k)) return false;
     if (j < i) {

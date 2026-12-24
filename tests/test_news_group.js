@@ -722,6 +722,13 @@ console.log('T-B-R4-06 the name of an office of police, Carabinieri, Vigili del 
     ['Sassi contro il Comando della Compagnia Carabinieri di Ostia', 'Ostia'], ['un incendio di fronte alla Questura di Ostia', 'Ostia'], ['Rissa nei pressi del distaccamento dei vigili del fuoco di Ostia', 'Ostia'],
     ['Lite davanti alla tenenza della Guardia di Finanza di Ostia', 'Ostia'], ['davanti al posto di polizia dell’ospedale Finto', 'ospedale Finto', 'luogo'], ['Rissa davanti al Distretto X Borgata Finta', 'Borgata Finta'],
     ['Lite davanti a una caserma delle Fiamme Gialle di Ostia', 'Ostia'], ['Sassi contro il Comando Provinciale dei Carabinieri di Ostia', 'Ostia']]), []);
+  check('T-B-R4-06 …with its number, or another word that says which office it is', wrong(false, [
+    ['Rissa davanti al III Distretto di Polizia di Prati', 'Prati'], ['Rissa davanti al III Distretto Prati', 'Prati'], ['Rissa davanti al Distretto X di Polizia di Prati', 'Prati'], ['Rissa di fronte al 3° Distretto di Polizia di Prati', 'Prati'],
+    ['Rissa di fronte al 3º Distretto Prati', 'Prati'], ['Sassi contro il IX Gruppo della Polizia Locale di Ostia', 'Ostia'], ['Rissa nei pressi del terzo distretto di polizia di Prati', 'Prati'], ['Lite davanti alla locale stazione dei Carabinieri di Ostia', 'Ostia'],
+    ['Sassi contro la nuova caserma di via dei Mandorli Finti', 'via dei Mandorli Finti', 'via'], ['Lite davanti al vicino commissariato Prati', 'Prati']]), []);
+  check('T-B-R4-06 …and the number alone does not say that the fact was there', wrong(true, [
+    ['gli agenti del III Distretto di Polizia di Prati', 'Prati'], ['calci contro gli agenti del III Distretto di Polizia di Prati', 'Prati'], ['portato al III Distretto di Polizia di Prati', 'Prati'], ['gli agenti del 3º Distretto Prati', 'Prati'],
+    ['Lite davanti a un distretto, 10 Carabinieri di Ostia feriti', 'Ostia'], ['Lite davanti a un locale, commissariato di Ostia sul posto', 'Ostia'], ['i Carabinieri della locale stazione di Ostia', 'Ostia']]), []);
   check('T-B-R4-06 …but not its people, nor an office where someone is taken', wrong(true, [
     ['si è scagliato contro i Carabinieri della Stazione di Ostia', 'Ostia'], ['la lite è finita davanti agli agenti del commissariato Prati', 'Prati'], ['la lite è finita davanti ai Carabinieri della Stazione di Ostia', 'Ostia'], ['calci contro gli uomini della Compagnia di Ostia', 'Ostia'],
     ['portato presso la Stazione dei Carabinieri di Ostia', 'Ostia'], ['Un uomo è stato portato all’interno del commissariato Prati', 'Prati'], ['fermato davanti a casa e portato in caserma dai militari della Stazione di Ostia', 'Ostia'],

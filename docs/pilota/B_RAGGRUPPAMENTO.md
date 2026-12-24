@@ -55,7 +55,8 @@ hanno il solo giorno, quello che l'elenco scrive per ogni voce (DEC-041); quelli
     del fatto: il codice lo toglie da `luoghi` e lo tiene in `luoghi_di_ufficio`, dove né la fusione né
     la geografia né la voce lo cercano. Se compare anche altrove, vale. Vale anche quando il testo dice
     che il fatto è avvenuto lì: «davanti a», «di fronte a», «nei pressi di» o «contro»
-    un ufficio, non le persone che ci lavorano. La Polizia Ferroviaria non conta come un ufficio, perché
+    un ufficio, anche con il suo numero o un aggettivo («davanti al III Distretto …», «alla locale
+    stazione …»), non le persone che ci lavorano. La Polizia Ferroviaria non conta come un ufficio, perché
     lavora nelle stazioni: «gli agenti della Polizia Ferroviaria della stazione …» dice un luogo. Una
     `sintesi` che dice un luogo tolto così è da rivedere (`luogo_di_ufficio`), e la voce lo segnala. Le
     parole che fanno il nome di un ufficio, e quelle che dicono «lì», sono del builder, PROVVISORIO
