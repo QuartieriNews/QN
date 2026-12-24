@@ -369,7 +369,8 @@ function marksOf(heard, endS) {
 /** The boundary of one recording. `start` is the state the previous part of a bound sitting ended
  *  in, `mai_aperta` for a recording that stands alone; a part after a closed one is heard as one
  *  that stands alone. `heard` is what a person heard: at that minute, and at no other, it takes the
- *  place of what the program heard, as an act declared. */
+ *  place of what the program heard, as an act declared. A silence is of all its minutes: heard going on
+ *  in one of them, it stops nothing. */
 function boundary(words, start, durationS, heard) {
   if (start && !STATES.includes(start)) throw new Error(`state_unknown: ${start}`);
   const first = !start || start === 'chiusa' ? 'mai_aperta' : start;
@@ -379,21 +380,30 @@ function boundary(words, start, durationS, heard) {
   const told = marks.filter((m) => m.quanto === 'minuto');
   const said = actsOf(words).map((a) => Object.assign({ s: words[a.i][0], end: words[a.j][1] }, a));
   const events = whole ? [] : said.filter((e) => !told.some((m) => m.minuto === minute(e.s)));
+  const asked = events.filter((e) => e.atto === 'richiesta').map((e) => e.end);
+  const afterAsking = (t) => asked.some((x) => x <= t && t - x <= ASKED_FOR_S);
+  /** Whether a person heard the sitting go on inside this silence; a start or a resumption there says that
+   *  it had stopped. A mark at its first minute takes its place whatever was heard. */
+  const goesOn = (from, to) => marks.some((m) => {
+    const [a, b] = [secondsOf(m.minuto), m.fino ? secondsOf(m.fino) : null];
+    if (m.risposta !== 'IN CORSO' || a >= to) return false;
+    return b === null ? a > from && HEARD[m.sentito] === null : b > from;
+  });
+  const silent = (from, to) => {
+    if (whole || !(to - from >= SILENCE_S || (to - from >= SILENCE_ASKED_S && afterAsking(from)))) return;
+    const e = { atto: 'silenzio', come: 'dubbio', forma: `${Math.round(to - from)} secondi senza parole`, s: from, end: to };
+    said.push(e);
+    if (!goesOn(from, to) && !told.some((m) => m.minuto === minute(from))) events.push(e);
+  };
+  let until = 0; // stretches may overlap (recording-text.js): the silence goes by the time, the text by its order
+  for (const w of [...words].sort((a, b) => a[0] - b[0])) { silent(until, w[0]); until = Math.max(until, w[1]); }
+  silent(until, endS);
   for (const m of told) {
     const there = said.filter((e) => minute(e.s) === m.minuto);
     const at = there.length ? there[0].s : secondsOf(m.minuto);
     const shut = there.find((e) => e.atto === 'chiusura');
     events.push({ atto: 'ascolto', come: 'dichiarato', forma: `ascolto: ${m.sentito}`, s: at, end: shut ? shut.end : at, going: m.risposta === 'IN CORSO', starts: m.sentito === START, shut: !!shut, secret: there.some((e) => e.forma === SECRET) });
   }
-  const asked = events.filter((e) => e.atto === 'richiesta').map((e) => e.end);
-  const afterAsking = (t) => asked.some((x) => x <= t && t - x <= ASKED_FOR_S);
-  const silent = (from, to) => {
-    if (whole) return;
-    if (to - from >= SILENCE_S || (to - from >= SILENCE_ASKED_S && afterAsking(from))) events.push({ atto: 'silenzio', come: 'dubbio', forma: `${Math.round(to - from)} secondi senza parole`, s: from, end: to });
-  };
-  let until = 0; // stretches may overlap (recording-text.js): the silence goes by the time, the text by its order
-  for (const w of [...words].sort((a, b) => a[0] - b[0])) { silent(until, w[0]); until = Math.max(until, w[1]); }
-  silent(until, endS);
   events.sort((a, b) => a.s - b.s);
 
   let state = first === 'segreta' ? 'sospesa' : first;

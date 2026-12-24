@@ -24,7 +24,7 @@ const ANSWERS = Object.freeze(['IN CORSO', 'FERMA']);
 const HEARD = Object.freeze({ 'appello e inizio': 'IN CORSO', pausa: 'FERMA', ripresa: 'IN CORSO', 'titolo di un atto': null, altro: null });
 /** The rules a sitting is cut with today, as text-run.js writes them (`regole_confine`): the test fails when
  *  this is not the session-boundary.js of the repository. */
-const BOUNDARY_RULES = 'session-boundary.js 738469a1d114';
+const BOUNDARY_RULES = 'session-boundary.js a090226d4bf9';
 /** Seconds to hear before and after a minute. */
 const BEFORE_S = 30;
 const AFTER_S = 90;
@@ -125,48 +125,67 @@ function addedBy(places, filled) {
   return added;
 }
 
+/** What the table says of one recording: each row with an answer and its mark, null when the answer is not
+ *  whole or not one of ours, the questions first, then the rows added by hand (`added`). */
+function saidOf({ sitting, place }, filled, added) {
+  const out = [];
+  for (const r of (filled || []).filter(asked)) {
+    const [ref, kind, at] = r.id.split('|');
+    const risposta = oneOf(ANSWERS, r.risposta);
+    const sentito = oneOf(Object.keys(HEARD), r.che_cosa_si_sente);
+    if (ref !== sitting.recording_ref || ![r.risposta, r.che_cosa_si_sente].some((x) => String(x === null || x === undefined ? '' : x).trim()) || !/^\d+:[0-5]\d(?:-\d+:[0-5]\d)?$/.test(at)) continue;
+    const [minuto, fino] = at.split('-');
+    out.push({ row: r, at, mark: !risposta || ![null, risposta].includes(HEARD[sentito]) ? null : Object.assign({ minuto, risposta, sentito, quanto: kind === 'intero' ? 'intero' : fino ? 'tratto' : 'minuto' }, fino ? { fino } : {}) });
+  }
+  return out.concat(added.filter((x) => x.place === place).map(({ row, mark }) => ({ row, at: mark.minuto, mark })));
+}
+const TWO = 'Per questo minuto ci sono due risposte diverse: lascia solo quella giusta.';
+const WRONG = 'Questa risposta è incompleta o non torna: correggila.';
+/** Those of them to put right: without a mark, or two that say different things of one minute. Only a person
+ *  knows what is right, so none becomes a mark, all stay in the table, and the recording waits. */
+const wrongOf = (said) => said.filter(({ mark: m }) => !m || said.some(({ mark: x }) => x && x.minuto === m.minuto && x.quanto === m.quanto && x.risposta !== m.risposta));
+
 /** Whether the boundary of a sitting was already made with a mark. */
 const inFile = (sitting, mark) => (sitting.confine.ascolto || []).some((x) => ['minuto', 'risposta', 'sentito', 'quanto', 'fino'].every((k) => x[k] === mark[k]));
 
 /** The table: one row for each open question of the first group, with the columns a person fills in empty,
- *  or as `filled` has them, then the rows they added, until the boundary has them. What the program did is
- *  not in it: it would suggest the answer. */
+ *  or as `filled` has them, then the rows they added, until the boundary has them. The answers to put right
+ *  stay, each with the request to do it. What the program did is not in it: it would suggest the answer. */
 function table(sittings, filled) {
   const old = new Map((filled || []).filter(asked).map((r) => [r.id, r]));
   const places = ordered(sittings);
+  const added = addedBy(places, filled);
+  const fix = new Map(places.flatMap((x) => wrongOf(saidOf(x, filled, added)).map(({ row, mark }) => [row, mark ? TWO : WRONG])));
+  const shown = new Set();
+  const told = (row) => Object.assign({}, row, { che_cosa_decidere: fix.get(row) });
   return places.filter((x) => x.place <= FIRST_GROUP).flatMap(({ sitting, place, whole }) => questionsOf(sitting, whole).map((q) => {
     const id = [sitting.recording_ref, q.kind, q.at].join('|');
     const was = old.get(id) || {};
+    shown.add(was);
     return { numero: place, organo: sitting.organo, municipio: sitting.municipality_code, giorno: String(sitting.ora_riferimento_utc).slice(0, 10), collegamento: linkAt(sitting, q.da),
-      minuto: q.at, ascolta_da: minute(q.da), ascolta_a: minute(q.a), che_cosa_decidere: q.ask, risposta: was.risposta || '', che_cosa_si_sente: was.che_cosa_si_sente || '', nota: was.nota || '', id };
-  })).concat(addedBy(places, filled).filter((x) => !inFile(x.sitting, x.mark)).map((x) => x.row));
+      minuto: q.at, ascolta_da: minute(q.da), ascolta_a: minute(q.a), che_cosa_decidere: fix.has(was) ? `${fix.get(was)} ${q.ask}` : q.ask, risposta: was.risposta || '', che_cosa_si_sente: was.che_cosa_si_sente || '', nota: was.nota || '', id };
+  })).concat([...fix.keys()].filter((row) => !shown.has(row) && !added.some((x) => x.row === row)).map(told),
+    added.filter((x) => fix.has(x.row) || !inFile(x.sitting, x.mark)).map(({ row }) => (fix.has(row) ? told(row) : row.che_cosa_decidere === TWO ? Object.assign({}, row, { che_cosa_decidere: '' }) : row)));
 }
 
 /** What a person heard on each recording that has new answers, as session-boundary.js takes it (`ascolto`):
  *  the marks its file has already, or the new cut would lose them, and the new ones in place of those they
- *  change. `by` says who gave the new ones, as a role, and when. To a question, what is not a whole answer,
- *  or is two, is left out and stays asked; the note is for people and goes nowhere. */
+ *  change. `by` says who gave the new ones, as a role, and when. To a question, what is not a whole answer
+ *  is no mark, nor is any of two that differ: `da_correggere` says their minutes, also when nothing else is
+ *  new. The note is for people and goes nowhere. */
 function marksOf(sittings, filled, by) {
   const places = ordered(sittings);
   const added = addedBy(places, filled);
   return places.filter((x) => x.place <= FIRST_GROUP).map(({ sitting, place }) => {
-    const marks = [];
-    for (const r of (filled || []).filter(asked)) {
-      const [ref, kind, at] = r.id.split('|');
-      const risposta = oneOf(ANSWERS, r.risposta);
-      const sentito = oneOf(Object.keys(HEARD), r.che_cosa_si_sente);
-      if (ref !== sitting.recording_ref || !risposta || ![null, risposta].includes(HEARD[sentito]) || !/^\d+:[0-5]\d(?:-\d+:[0-5]\d)?$/.test(at)) continue;
-      const [minuto, fino] = at.split('-');
-      marks.push(Object.assign({ minuto, risposta, sentito, quanto: kind === 'intero' ? 'intero' : fino ? 'tratto' : 'minuto' }, fino ? { fino } : {}, by));
-    }
-    marks.push(...added.filter((x) => x.place === place).map((x) => Object.assign({}, x.mark, by)));
-    const two = (m) => marks.some((x) => x.minuto === m.minuto && x.quanto === m.quanto && x.risposta !== m.risposta);
-    const now = marks.filter((m) => !two(m) && !inFile(sitting, m));
+    const said = saidOf({ sitting, place }, filled, added);
+    const wrong = wrongOf(said);
+    const now = said.filter((x) => !wrong.includes(x) && !inFile(sitting, x.mark)).map((x) => Object.assign({}, x.mark, by));
     // a stop heard now inside a stretch said to go on before: the stretch is asked again
     const stopped = (o) => o.quanto === 'tratto' && o.risposta === 'IN CORSO' && now.some((m) => m.risposta === 'FERMA' && secondsOf(m.minuto) >= secondsOf(o.minuto) && secondsOf(m.minuto) < secondsOf(o.fino));
     const kept = (sitting.confine.ascolto || []).filter((o) => !stopped(o) && !now.some((m) => m.minuto === o.minuto && m.quanto === o.quanto)).map(({ motivo, come_il_programma, ...o }) => o);
-    return { recording_ref: sitting.recording_ref, ascolto: now.length ? kept.concat(now) : [] };
-  }).filter((x) => x.ascolto.length);
+    const da_correggere = [...new Set(wrong.map(({ at }) => at))];
+    return Object.assign({ recording_ref: sitting.recording_ref, ascolto: now.length || wrong.length ? kept.concat(now) : [] }, wrong.length ? { da_correggere } : {});
+  }).filter((x) => x.ascolto.length || x.da_correggere);
 }
 
 const secondsIn = (list) => list.reduce((t, a) => t + a.a_s - a.da_s, 0);
@@ -182,6 +201,7 @@ function results(sittings, ascolto) {
   const interi = { registrazioni: 0, aperti_s: 0, in_piu_s: 0, mancanti_s: 0 };
   const registrazioni = ordered(sittings).map(({ sitting, place, whole }) => {
     const { ascolto: heard, programma, aperta } = sitting.confine;
+    const told = (ascolto || []).find((x) => x.recording_ref === sitting.recording_ref);
     const gone = missing(sitting);
     for (const x of gone.length ? [] : heard || []) { // the program alone was tried on what is left
       if (x.quanto === 'intero') {
@@ -199,7 +219,8 @@ function results(sittings, ascolto) {
     const left = place <= FIRST_GROUP ? questionsOf(sitting, whole) : [];
     const motivo = place > FIRST_GROUP ? `oltre le prime ${FIRST_GROUP} registrazioni: l'owner deve ancora vedere la misura`
       : sitting.regole_confine !== BOUNDARY_RULES ? 'tagliata con altre regole: va ritagliata'
-      : (ascolto || []).some((x) => x.recording_ref === sitting.recording_ref) ? 'ha risposte nuove: va ritagliata'
+      : told && told.da_correggere ? `risposte da correggere nella tabella: ${told.da_correggere.join(', ')}`
+      : told ? 'ha risposte nuove: va ritagliata'
       : gone.length ? `nel testo del file mancano ${gone.join(', ')}: va ritagliata dal testo intero`
       : left.length ? `da ascoltare: ${left.map((q) => (q.kind === 'intero' ? 'tutta' : q.at)).join(', ')}` : null;
     return { recording_ref: sitting.recording_ref, numero: place, per_intero: whole, libera: !motivo, motivo };
@@ -217,8 +238,8 @@ if (typeof $input === 'undefined') {
 /* n8n Code node, "Run Once for Each Item" — the adapter. It reads `sittings`, the files `seduta__` with
  * the birth of each in `creato_il`; `righe`, the table as a person left it (none the first time); `by`,
  * the role and the time of who filled it in. It writes `righe`, the table of today with the answers still
- * good, `ascolto`, the marks of each recording with new answers, and `esito`, and drops the sittings: their
- * text goes no further. */
+ * good, `ascolto`, the marks of each recording with new answers and the minutes to put right, and
+ * `esito`, and drops the sittings: their text goes no further. */
 const j = $json;
 const ascolto = marksOf(j.sittings, j.righe, j.by);
 Object.assign(j, { esito: results(j.sittings, ascolto), ascolto, righe: table(j.sittings, j.righe), sittings: null });

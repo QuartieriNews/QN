@@ -520,13 +520,18 @@ builder, PROVVISORIE.
   sentito, il ruolo di chi ha ascoltato (mai il nome) e quando. `session-boundary.js` rifà il confine da
   lì. Il segno vale per quel minuto e basta: gli altri dubbi restano da ascoltare, e il nuovo confine
   può farne nascere altri. A ogni giro i segni già nel file restano, e una risposta nuova prende il
-  posto di quella di prima per lo stesso minuto. Un inizio o una ripresa sentiti quando la seduta è già
+  posto di quella di prima per lo stesso minuto. Se nella tabella ci sono due risposte diverse per lo
+  stesso minuto, nessuna diventa un segno: restano tutte e due, con la richiesta di lasciarne una. Così
+  una risposta incompleta o che non torna: resta con la richiesta di correggerla, anche se la domanda
+  era già chiusa. Fino ad allora la registrazione non è `libera`. Un silenzio vale per tutti i suoi
+  minuti: se in uno di essi una persona sente la seduta in corso, quel silenzio non la ferma. Se lì
+  sente una ripresa, prima si era fermata. Un inizio o una ripresa sentiti quando la seduta è già
   aperta lasciano una domanda: se si era fermata, manca il minuto in cui si ferma. Una chiusura o una
   seduta segreta sentita come «ferma» resta tale: dopo riapre solo un atto dichiarato, o una persona.
 - **Un tratto lungo** si ascolta tutto. Se la seduta si ferma, chi ascolta aggiunge una riga per ogni
   minuto in cui si ferma o riprende; finché non ci sono, il tratto resta da ascoltare. Una riga aggiunta
   che non si legge ferma il nodo, che ne dice il numero: nessun'altra domanda la richiederebbe. Una
-  risposta incompleta a una domanda invece non ferma niente: la domanda resta. Per una
+  risposta incompleta a una domanda invece non ferma il nodo: resta da correggere. Per una
   registrazione ascoltata per intero valgono solo i minuti detti dalla persona, e se non finiscono
   come dice la risposta il confine non si fissa.
 - **Quando i fatti possono uscire.** Una registrazione è `libera` quando è stata ritagliata con tutte le
@@ -916,8 +921,8 @@ A3:
   Ogni corsa di Apify, anche fallita, ha il suo file di costo (CONTRATTI, sezione 7 A,
   «Costi»), e nessuna richiesta porta cookie o un login.
 - T-A3-23 l'ascolto (sezione 5): un segno vale per il suo minuto e il confine si rifà da lì; tratto
-  lungo e registrazione intera; un segno fuori forma, due risposte diverse, o una sosta dentro un tratto
-  che va avanti, fermano il nodo.
+  lungo e registrazione intera; un silenzio in cui la seduta va avanti; un segno fuori forma, due
+  risposte diverse, o una sosta dentro un tratto che va avanti, fermano il nodo.
 
 A4, primo passo (sezione 5): T-A4-01…T-A4-08 e T-A4-10…T-A4-18 in `tests/test_sitting_facts.js`,
 T-A4-09 in `tests/test_workflow_exports.js`, T-A4-19 e T-A4-20 in `tests/test_sitting_listening.js`,
@@ -937,7 +942,7 @@ con sedute e risposte inventate:
 - T-A4-09 il flusso esportato: le espressioni si eseguono su dati inventati.
 - T-A4-19 la tabella di chi ascolta: quali registrazioni, una domanda per ogni motivo, niente testo.
 - T-A4-20 le risposte: i segni, le righe aggiunte a mano, il secondo giro, quando una registrazione è
-  libera, il testo che manca, una ripresa a seduta aperta, la misura.
+  libera, il testo che manca, una ripresa a seduta aperta, le risposte da correggere, la misura.
 
 **Prove in staging** su n8n, con fonti vere e tutto privato: niente di queste prove entra nel
 repository. Totale atteso circa 1,2 € più la corsa dell'elenco di YouTube, tetto 2 €, dentro
