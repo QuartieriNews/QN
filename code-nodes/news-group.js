@@ -209,7 +209,8 @@ function prepareRecord(record, inizio, index) {
   let giorno;
   let fromRetrieved = false;
   if (record.published_at_utc !== null && record.published_at_utc !== undefined) {
-    if (!validInstant(record.published_at_utc)) return stop('data_illeggibile', { record_id: recordId });
+    // The day alone (DEC-041) is its own day of Rome: it reads as midnight UTC.
+    if (!validDay(record.published_at_utc) && !validInstant(record.published_at_utc)) return stop('data_illeggibile', { record_id: recordId });
     giorno = romeDay(record.published_at_utc);
   } else if (validInstant(record.retrieved_at)) {
     giorno = romeDay(record.retrieved_at);
