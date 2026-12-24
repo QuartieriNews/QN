@@ -499,7 +499,7 @@ function sinceFusion(event, pilot, read, same) {
 
 /** The codes that say the place is another one, not that it was not found. */
 const CONTRADICTS = ['outside_rome', 'name_coord_mismatch'];
-const GEOGRAPHY = ['municipality_code', 'publication_zone_id', 'neighbourhood_id', 'geo_level', 'geo_basis',
+const GEOGRAPHY = ['municipality_code', 'municipality_candidates', 'publication_zone_id', 'neighbourhood_id', 'geo_level', 'geo_basis',
   'geo_verification_status', 'geo_conflict', 'human_verified_at', 'human_verified_by', 'geo_logic_revision'];
 
 /** Stage 'canonical', Part III. `item` is a source object with `event`, `source.source_hash`,
@@ -543,7 +543,7 @@ function canonicalEvent(given, runValue, now, previous, zoneNames = []) {
   const editorial = object(item.editorial);
   const article = object(item.article);
   const title = text(article.title);
-  const placed = Boolean(geography.publication_zone_id || geography.municipality_code);
+  const placed = Boolean(geography.publication_zone_id || geography.municipality_code || (geography.municipality_candidates || []).length);
   const isRome = typeof geography.is_rome === 'boolean' ? geography.is_rome : geoReject === 'outside_rome' ? false : placed || null;
   const next = reading === 'repeats' && live(occurrences).find((o) => Date.parse(o.start_at_utc) >= Date.parse(now));
   const answer = object(item.verification);

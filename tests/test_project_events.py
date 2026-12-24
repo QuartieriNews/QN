@@ -197,6 +197,13 @@ def test_T17_projected_start_is_the_rome_day_not_the_utc_day():
     assert (e["start"], e["end"]) == ("2026-10-25", "2026-10-25"), e
 
 
+def test_dec_054_an_event_without_a_municipality_is_projected_without_one():
+    # T-GEO-20: the zone is there and the event is published; the candidates stay in the canonical file
+    d = doc(geography={"publication_zone_id": "za", "municipality_code": None, "municipality_candidates": ["V", "VII"], "geo_level": "zone"})
+    built, _ = p.build([d], "2026-10-01", set())
+    assert [(e["publication_zone_id"], e["municipality_code"], "municipality_candidates" in e) for e in built["events"]] == [("za", None, False)]
+
+
 def test_phase_3_3_assumed_end_is_not_shown():
     e = p.project(doc(event__date_precision="start_only"))
     assert (e["start"], e["end"]) == ("2026-10-15", None), e

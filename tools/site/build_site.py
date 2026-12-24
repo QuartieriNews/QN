@@ -135,7 +135,7 @@ def rows_of(events, ref, featured=()):
     window, featured ones included, so taking an item into "in evidenza" cannot un-collapse
     its venue (review cycle 1, item 4); the featured item itself is listed once, above."""
     def place(e):  # two parishes with one name in two neighbourhoods are two venues
-        return e.get("venue"), e.get("publication_zone_id"), e.get("municipality_code")
+        return e.get("venue"), e.get("publication_zone_id") or e.get("municipality_code")
 
     dates = Counter(place(e) for e in events)
     rows, by_venue = [], {}

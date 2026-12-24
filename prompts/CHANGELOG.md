@@ -4,11 +4,11 @@ One entry per prompt change, newest first. Every entry states: date, prompt file
 changed, why, and which revision integer it bumps (`generation_revision` or
 `geo_logic_revision`). The revision values in production must match the top of this file.
 
-Current state — 28 August 2026:
+Current state — 24 December 2026:
 
 | Prompt family | File | Revision | Set by |
 |---|---|---|---|
-| Geography (both passes) | `PROMPT_GEO_BLOCK.md` | `geo_logic_revision` = 5 | Spec v2.5 (resolution method replaced) |
+| Geography (both passes) | `PROMPT_GEO_BLOCK.md` | `geo_logic_revision` = 6 | DEC-054 (the municipality of a zone that straddles municipalities) |
 | Editorial classification | `EDITORIAL_FILTER.md` | — (gated by `editorial_pass_enabled`) | Release 1.4.3–1.4.5 |
 | Event title | `EVENT_TITLE.md` | — | DEC-042, DEC-102 |
 | Marks in the requests on an event | `EVENT_MARKS.md` | — | DEC-042, DEC-102 |
@@ -19,6 +19,23 @@ Current state — 28 August 2026:
 
 Open item blocking the editorial prompt going live: the commercial-guided-tours decision
 (`tests/golden_set_editorial.json → known_gap`, Drive decision log D-001).
+
+---
+
+## 24 December 2026 — The municipality of a zone that straddles municipalities
+
+File: `PROMPT_GEO_BLOCK.md`, «What to store» — outside the text sent to the model, which does
+not change.
+
+What changed: at zone level `municipality_code` follows `gazetteer.json` →
+`resolution.store`: null, with the warning `municipality_undetermined` and the possible ones
+in `municipality_candidates`, when nothing says in which municipality the item lies.
+
+Why: DEC-054. The zone's `primary_municipality` was a guess for the six zones that straddle
+municipalities, and an item could appear under a municipality it is not in.
+
+Revision bumped: `geo_logic_revision` 5 → 6 (`code-nodes/geo-resolve.js`). The method changed,
+not the zone, the neighbourhood or the reject of any item.
 
 ---
 

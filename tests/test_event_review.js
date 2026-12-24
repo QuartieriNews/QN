@@ -72,6 +72,7 @@ console.log('DEC-015 — the two models');
   const at = (over) => /^Place: (.*)$/m.exec(r.next(event(Object.assign({ review: { calls: [], tries: {}, class: LOCAL, title: TITLE.title } }, over)), ctx).call.body.messages[1].content)[1];
   check('it is given the place as the source has it, with the Municipio of the gazetteer', at({}), 'Biblioteca Inventata, Via Inventata 10, Roma, Municipio I');
   check('an event without a Municipio, and one without a place', [at({ geography: { publication_zone_id: '', geo_level: 'city' } }), at({ location: null, geography: null })], ['Biblioteca Inventata, Via Inventata 10, Roma', 'none']);
+  check('T-GEO-20 nor one whose zone lies in two Municipi', at({ geography: { publication_zone_id: 'eur', geo_level: 'zone', municipality_code: null, municipality_candidates: ['IX', 'VIII'] } }), 'Biblioteca Inventata, Via Inventata 10, Roma');
   const page = (geography) => /^Page: (.*)$/m.exec(r.next(event({ geography, review: { calls: [], tries: {}, class: LOCAL, title: TITLE.title } }), ctx).call.body.messages[1].content)[1];
   check('it is shown the page, by the name readers see: two pages of one Municipio are two records', [page({ publication_zone_id: 'prati', municipality_code: 'I' }), page({ publication_zone_id: 'trastevere', municipality_code: 'I' }), page({ geo_level: 'city' }), page({})], ['Prati', 'Trastevere', 'the whole city', 'none']);
   check('it is not asked to choose it: that is the gazetteer\'s', /zones>|which zone|which page/i.test(verify.messages[0].content), false);
