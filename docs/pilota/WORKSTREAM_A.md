@@ -98,7 +98,8 @@ prova degli Actor, sezione 6). Gli id delle esecuzioni sono quelli delle sonde
 | Nodi Code della sezione 5, con i test | quelli di A2 FATTI, provati con dati inventati; gli altri DA COSTRUIRE | A2 (sezione 5); A3–A5 |
 | `staging_A_elenco` | PRESENTE per RomaTV, spento (16/11) | provato il 16/11 sulle versioni che hanno portato a quella esportata: 1341 (i controlli di `robots.txt` e 87 righe nuove), 1344 (righe già presenti), 1347 (una riga ricreata); 1348, sulla versione 2026-11-16.4 (la presa tenuta da un'altra corsa: attesa, poi presa; i nodi della presa sono gli stessi della versione esportata, a parte la riga `deferred_rows` di `recording-state.js`, che la presa non usa; la versione esportata aggiunge `deferred_rows` e toglie il riprovare ad «Aggiorna scheda», il tetto delle schede c'era già); 1350, sulla versione 2026-11-16.5 (una riga nuova con la scheda nuova, una ricreata con la scheda aggiornata, una cambiata, una seduta nuova vera); 1355, sulla versione esportata 2026-11-16.6, che ha i nodi Code di `main` dopo la #58, a parte l'orario, la scadenza di prova e il salvataggio delle corse riuscite (quattro cataloghi completi, sei sedute nuove). Il salto della fonte, con la presa tenuta oltre l'attesa, non è provato su n8n. Le corse riuscite non si salvano su n8n: ne resta il registro in `letture/` |
 | `staging_A_testo` | PRESENTE per i testi della piattaforma, spento (24/12) | una versione precedente provata il 24/12 su un Consiglio del V e uno del X (esecuzione 3883). Quella esportata non è mai stata eseguita in n8n: chiederebbe i testi alla fonte, ed è provata solo con i test. Il testo dall'audio è DA COSTRUIRE (A3) |
-| `staging_A_lettura`, `staging_A_elementi` | DA COSTRUIRE | A4, A5 |
+| `staging_A_lettura` | PRESENTE come primo passo, spento (24/12) | la versione esportata provata il 24/12 su cinque parti di Consigli, una corsa ciascuna (esecuzioni 4036, 4038, 4041, 4042 e 4043). Sezione 5, «La lettura, primo passo» |
+| `staging_A_elementi` | DA COSTRUIRE | A5 |
 | `staging_A_avviso` | PRESENTE, acceso (16/11) | provato con un errore forzato; esportato in `workflows/` |
 | Fixture dei test | DA COSTRUIRE | byte e testi inventati (DEC-109), mai presi da una fonte |
 | Credenziali condivise e DEC-036 | DALL'OWNER, fatto il 14/11 | |
@@ -540,6 +541,75 @@ una ripresa dichiarata taglia dall'ultimo atto formale, e i minuti dubbi, compre
 registrazione che si chiude aperta, sono fra quelli da ascoltare. Chi li ascolta, e se prima di
 pubblicare, è la domanda 3 di DEC-052 («Da ascoltare», sopra).
 
+**La lettura, primo passo (A4, 24 dicembre 2026).** `sitting-facts.js` e `staging_A_lettura` leggono
+le sedute aperte di `originali/` indicate in «Inizio», una per corsa, e scrivono i fatti candidati in
+`letture/`, `fatti__<chiave>.json`, in parole nostre e con i minuti. Finché DEC-052 è aperta ogni
+fatto ha `pubblicabile` falso, senza niente che lo apra. Le scelte sono del builder,
+PROVVISORIE: le conferma l'owner, e un merge del coordinatore non vale come conferma (DEC-049):
+- un modello legge (`gpt-6.1-terra`) e un altro (`gpt-6.2-sol`) rilegge la stessa seduta e giudica
+  ogni fatto e la sua nota, senza vedere la qualità data dal primo. I fatti gli arrivano in un
+  recinto loro: sono materiale da giudicare, mai istruzioni;
+- ogni atto votato nella seduta letta, salvo i verbali e l'immediata eseguibilità, o è un fatto o sta
+  fra gli atti esclusi con il motivo. Il secondo modello dice i minuti di quelli che mancano da tutti
+  e due gli elenchi (`atti_non_elencati`);
+- prima di andare a un modello la trascrizione perde i telefoni, gli indirizzi email e i siti che si
+  riconoscono (`maskContacts`, la stessa funzione degli altri canali, copiata uguale), e numero
+  civico, scala e interno scritti in cifre o dopo la loro parola. I segni di tempo e quasi tutti i
+  numeri degli atti restano; nel dubbio si toglie, quindi può sparire anche il numero di un punto
+  all'ordine del giorno. Un contatto può ancora arrivare al modello: un indirizzo email dettato
+  («chiocciola»); un numero civico a parole («via dei Tigli dodici»)
+  o prima della via («il 12 di via dei Tigli»); un telefono a parole detto in
+  meno di cinque numeri o interrotto da altre parole, o metà in cifre; un numero diviso fra più di
+  due righe. I nomi di persona nella trascrizione ci sono;
+- un file di `originali/` tagliato con regole del confine diverse da quelle di oggi
+  (`regole_confine`) non si legge. Chi cambia le regole ritaglia le sedute prima di rimetterle in
+  «Inizio»: una seduta non ritagliata non spende niente, ma consuma i suoi tre tentativi in errore.
+  Ciò che `letture/` ha di prima dell'ultimo cambio della seduta parla di un altro testo e non
+  conta: né fatti, né prima lettura, né tentativi. Fra due file con lo stesso nome vale il più
+  recente;
+- il codice scarta un fatto senza un minuto del testo, troppo lungo, con un recapito o un numero
+  civico (gli stessi di sopra), con otto parole di seguito uguali alla trascrizione (i nomi dei suoi
+  luoghi non contano) o con un nome dopo una carica o una parola come «cittadina», «famiglia»,
+  «maestra»; del fatto scartato resta solo il motivo. Una nota, una spiegazione o un luogo che non
+  rispettano le stesse regole si tolgono, e il file lo dice;
+- il controllo dei nomi è parziale. Va in `da_rivedere` il fatto con una maiuscola dentro la frase
+  che non è di un luogo, di un ente noto o di un `luogo` intero del fatto, e quello con un `luogo`
+  che può essere una persona: il motivo dice le parole e il campo in cui stanno. Un nome rimasto nel
+  titolo o nella sintesi sta quindi anche lì: chi corregge a mano pulisce anche `da_rivedere`, e il
+  sito non lo mostra mai. Per un atto escluso o una spiegazione le parole si tolgono. **Un
+  `da_rivedere` vuoto non vuol dire «nessun nome»**: passano senza segno un cognome che comincia la
+  frase, uno che è anche la parola di un luogo o di un ente («Villa», «Genio»), uno preso per il
+  nome di un luogo («la via di…», «il parco …») e uno scritto minuscolo. Nel verso opposto il segno
+  va anche su fatti puliti: 16 frasi inventate su 77; delle cinque parti lette il 24/12, 3 fatti su
+  10, e in nessuno dei tre le parole segnate erano un nome di persona. **Il codice non vede una
+  persona che si riconosce senza il suo nome**: bastano un ruolo, un luogo e un giorno. È successo
+  in un fatto su 10, e il segno che portava riguardava un luogo. Quindi una persona legge ogni
+  fatto, segnato o no. Nessun nome di persona, solo il ruolo: la trascrizione automatica li storpia
+  e nessuno li ha verificati. È più stretto di DEC-105, che i nomi pertinenti li vuole: lo rivede
+  A5;
+- un fatto che nomina solo Roma o il Municipio porta il segno `senza_luogo`; il minuto è quello in cui
+  si sente ciò che dice il titolo, e lo giudica anche il secondo modello; se il primo non lo dà, è il
+  primo dei suoi segni e il fatto va fra quelli `da_rivedere`; il tratto dice se l'apertura o la
+  ripresa è dichiarata o desunta, o se la seduta continua dalla parte prima;
+- una lettura o una verifica fallita non fa una seduta letta: scrive `lettura_errore__`, con lo
+  stato HTTP, e ferma la corsa in errore, così parte l'avviso. Il tentativo si scrive prima di
+  aprire la seduta (`lettura_tentativo__`), quindi conta anche se la corsa muore o il file non si
+  legge: dopo tre la seduta aspetta una persona e si passa alle altre. Quando restano solo sedute
+  così, ogni corsa finisce in errore finché una persona non le toglie da «Inizio». La prima lettura
+  si salva con i suoi costi prima della seconda chiamata (`lettura__`): se fallisce la verifica, si
+  rifà solo quella. Una chiamata partita senza dire quanto ha usato costa `null`; una rifiutata non
+  costa;
+- un fatto resta «bozza non verificata» anche quando il secondo modello lo conferma. Mancano il
+  riscontro, la geografia, la coda e il merge della seconda verifica (DEC-042, punto 2). Il secondo
+  modello non è una prova: nelle cinque parti lette il 24/12 una volta ha scritto che un voto era
+  all'unanimità, che la trascrizione non dice, e un'altra ha dato per sbagliato un minuto giusto;
+- la riga della registrazione resta in `confini_fissati`: la porta a `letta` la lettura completa.
+
+Non ci sono ancora: la chiamata dal testo a fine corsa; la presa; il costo di una corsa uccisa da n8n
+durante una chiamata; una seconda scrittura del fatto scartato solo per parole copiate; la lettura
+unita delle parti di una seduta (si leggono una alla volta, e un voto rifatto in una parte dopo non si
+vede); il confronto dei modelli (sezione 6).
+
 **Il riscontro (A4 e A5).** `novita_rispetto_agli_atti` di `SPECIFICA_VIDEO.md` (l'emendamento del
 16 settembre) vale `solo dal parlato` solo quando il fatto non compare in nessun atto e in nessuna notizia
 già estratta. Nello studio il riscontro era sugli atti di un mese chiuso; nel pilota gli atti
@@ -709,6 +779,15 @@ A3:
   Nessun Actor di YouTube parte finché `fonte:youtube_elenco` ha un `apify_run_id` (sezione 4).
   Ogni corsa di Apify, anche fallita, ha il suo file di costo (CONTRATTI, sezione 7 A,
   «Costi»), e nessuna richiesta porta cookie o un login.
+
+A4, primo passo (sezione 5): T-A4-01…T-A4-08 e T-A4-10…T-A4-12 in `tests/test_sitting_facts.js`,
+T-A4-09 in `tests/test_workflow_exports.js`, con sedute e risposte inventate:
+- T-A4-01 e T-A4-04 le due domande: recinti, forma stretta, che cosa vede il secondo modello.
+- T-A4-02, T-A4-03 e T-A4-10 i fatti che tengono, quelli scartati, gli atti votati ed esclusi.
+- T-A4-05 e T-A4-06 l'esito della verifica e una risposta che non è una risposta.
+- T-A4-07 i costi, anche quando la quantità non si conosce o la chiamata è rifiutata.
+- T-A4-08, T-A4-11 e T-A4-12 i file di una corsa, la ripresa dopo una verifica fallita, quale seduta.
+- T-A4-09 il flusso esportato: le espressioni si eseguono su dati inventati.
 
 **Prove in staging** su n8n, con fonti vere e tutto privato: niente di queste prove entra nel
 repository. Totale atteso circa 1,2 € più la corsa dell'elenco di YouTube, tetto 2 €, dentro
