@@ -268,6 +268,109 @@ check('the download keeps the run_limit the reading passes', runLimit({ run_limi
   check('backup: a stop reaches the alert workflow', R.settings.errorWorkflow === 'mFrh9UN4BVbhZAHz');
 }
 
+// T-D-testo-08: staging_D_testo reads the originals already on Drive, never the portal, and each of
+// its writes adds a file (CONTRATTI.md, «Lo storico»; code-nodes/archive-text.js).
+{
+  const T = load('staging_D_testo');
+  const node = (name) => T.nodes.find((n) => n.name === name);
+  const to = (name, o) => next(T, name, o).join();
+  const cond = (name) => node(name).parameters.conditions.conditions[0].leftValue;
+  const textCode = fs.readFileSync(path.join(CODE, 'archive-text.js'), 'utf8');
+  const drive = T.nodes.filter((n) => n.type === 'n8n-nodes-base.googleDrive');
+  check('testo: no request leaves for a site and nothing outside starts it, only its schedule',
+    !T.nodes.some((n) => /httpRequest|webhook|executeWorkflow/i.test(n.type)) &&
+    T.nodes.filter((n) => /Trigger$/.test(n.type)).map((n) => n.type).join() === 'n8n-nodes-base.scheduleTrigger');
+  check('testo: Drive is searched, read and added to, never updated, moved or deleted',
+    drive.every((n) => ['search', 'download', 'upload'].includes(n.parameters.searchMethod ? 'search' : n.parameters.operation || 'upload')) &&
+    drive.filter((n) => !n.parameters.searchMethod && !n.parameters.operation).map((n) => n.name).sort().join() === 'Salva registro,Salva testo');
+  check('testo: the texts have their own folder, apart from the originals and the records',
+    node('Salva testo').parameters.folderId.value !== D.download.nodes.find((n) => n.name === 'Salva PDF').parameters.folderId.value &&
+    node('Salva testo').parameters.folderId.value !== D.download.nodes.find((n) => n.name === 'Salva record').parameters.folderId.value &&
+    node('Testi').parameters.queryString.includes(node('Salva testo').parameters.folderId.value));
+  check('testo: the weekly backup does not copy the texts (DEC-051)',
+    !JSON.stringify(load('staging_D_riserva')).includes(node('Salva testo').parameters.folderId.value));
+  check('testo: the three Code nodes are archive-text.js',
+    T.nodes.filter((n) => n.type === 'n8n-nodes-base.code').map((n) => n.name).sort().join() === 'Registro,Scelta,Testo' &&
+    T.nodes.filter((n) => n.type === 'n8n-nodes-base.code').every((n) => n.parameters.jsCode === textCode && n.parameters.mode === 'runOnceForEachItem'));
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const of = (name, ...keys) => keys.map((k) => node(name).parameters[k]);
+  const folder = (name) => D.download.nodes.find((n) => n.name === name).parameters.folderId.value;
+  check('testo: the records, the originals and the texts are listed whole, from the folders of D, and an empty folder is still an answer',
+    ['Record', 'Originali', 'Testi'].every((nm) => same(of(nm, 'resource', 'searchMethod', 'returnAll'), ['fileFolder', 'query', true]) && node(nm).alwaysOutputData === true) &&
+    of('Record', 'queryString')[0] === `'${folder('Salva record')}' in parents and mimeType != 'application/vnd.google-apps.folder' and trashed = false` &&
+    of('Originali', 'queryString')[0] === `'${folder('Salva PDF')}' in parents and name contains 'roma__arc__' and trashed = false`);
+  const named = (field, out) => ({ fieldToAggregate: [{ fieldToAggregate: field, renameField: true, outputFieldName: out }] });
+  check('testo: each listing becomes one list, then the originals chosen are taken one by one', same(of('Nomi record', 'fieldsToAggregate')[0], named('name', 'record_names')) &&
+    same(of('Nomi testi', 'fieldsToAggregate')[0], named('name', 'text_names')) && same(of('Elenco originali', 'aggregate', 'destinationFieldName'), ['aggregateAllItemData', 'originals']) &&
+    same(of('Esiti', 'aggregate', 'destinationFieldName'), ['aggregateAllItemData', 'outcomes']) && same(of('Da leggere', 'fieldToSplitOut', 'include'), ['work', 'noOtherFields']) &&
+    of('Scarica PDF', 'fileId')[0].value === '={{ $json.file_id }}' &&
+    ['Dopo la lettura', 'Inizio', 'Record', 'Nomi record', 'Originali', 'Elenco originali', 'Testi', 'Nomi testi', 'Prepara scelta', 'Scelta', "C'è da leggere?"]
+      .every((nm, k, a) => k === 0 || to(a[k - 1]) === nm) && to('Da leggere') === 'Documenti' && to('Unisci') === 'Prepara testo');
+  check('testo: a file has the name and the content its step gives, and a step hands on only its own fields', ['File testo', 'File registro'].every((nm) =>
+    same(node(nm).parameters, { operation: 'toText', sourceProperty: 'text', options: { fileName: '={{ $json.name }}' } })) &&
+    ['Salva testo', 'Salva registro'].every((nm) => of(nm, 'name')[0] === '={{ $binary.data.fileName }}') &&
+    T.nodes.filter((n) => n.type === 'n8n-nodes-base.set').every((n) => n.parameters.includeOtherFields === false && n.parameters.mode === 'manual'));
+  check('testo: each question of the flow asks if its condition is true', T.nodes.filter((n) => n.type === 'n8n-nodes-base.if').every((n) =>
+    n.parameters.conditions.conditions.length === 1 && same(n.parameters.conditions.conditions[0].operator, { type: 'boolean', operation: 'true', singleValue: true })));
+  check('testo: every page of the PDF is read, one by one, by n8n itself', node('Estrai testo').type === 'n8n-nodes-base.extractFromFile' &&
+    same(node('Estrai testo').parameters, { operation: 'pdf', binaryPropertyName: 'data', options: { joinPages: false } }));
+  check('testo: the bytes read are hashed, SHA-256 in hex, and the hash travels with their text', node('Impronta').type === 'n8n-nodes-base.crypto' &&
+    same(node('Impronta').parameters, { action: 'hash', type: 'SHA256', binaryData: true, binaryPropertyName: 'data', dataPropertyName: 'sha256', encoding: 'hex' }) &&
+    node('Unisci').parameters.combineBy === 'combineByPosition' && T.connections.Impronta.main[0][0].index === 0 && T.connections['Estrai testo'].main[0][0].index === 1);
+  check('testo: one original at a time, and the time of the run is checked before each',
+    node('Documenti').parameters.batchSize === 1 && to('Documenti', 1) === 'Entro il tempo?' && to('Entro il tempo?', 0) === 'Scarica PDF' &&
+    to('Entro il tempo?', 1) === 'Non letto' && leadsTo(T, 'Scarica PDF') === 'Entro il tempo?');
+  const budget = Number(node('Inizio').parameters.assignments.assignments.find((a) => a.name === 'budget_ms').value);
+  const inTime = (ms) => new Function('$now', 'DateTime', '$', `return (${cond('Entro il tempo?').replace(/^=\{\{/, '').replace(/\}\}$/, '')});`)(
+    { toMillis: () => ms }, { fromISO: () => ({ toMillis: () => 0 }) }, () => ({ first: () => ({ json: { started_at: 'x', budget_ms: budget } }) }));
+  check('testo: past its time a run asks for no other original, and the retries of the last one still fit in 300 seconds',
+    drive.every((n) => n.retryOnFail === true && n.maxTries * n.waitBetweenTries <= 25000) && budget + 3 * 20000 < 300000 &&
+    inTime(budget - 1) === true && inTime(budget) === false);
+  check('testo: every original read or failed, the download included, reaches the node and a file, then the loop',
+    ['Non letto', 'Scritto'].every((nm) => to(nm) === 'Documenti') && to('Scarica PDF', 0) === 'Impronta,Estrai testo' && to('Scarica PDF', 1) === 'Prepara testo' &&
+    node('Scarica PDF').onError === 'continueErrorOutput' && node('Estrai testo').onError === 'continueRegularOutput' &&
+    ['Prepara testo', 'Testo', 'Contenuto testo', 'File testo', 'Salva testo', 'Scritto'].every((nm, i, a) => i === 0 || to(a[i - 1]) === nm));
+  // Every field a node hands on, with its expression: a field lost or read from elsewhere shows here.
+  const given = (name) => Object.fromEntries(node(name).parameters.assignments.assignments.map((a) => [a.name, a.value.replace(/^=\{\{ | \}\}$/g, '')]));
+  const start = (k) => `$('Inizio').first().json.${k}`;
+  const outcome = (k) => `$('Testo').item.json.${k}`;
+  const G = given('Inizio');
+  check('testo: a run starts from its instant, its name and version, a whole limit and the first extraction',
+    G.started_at === '$now.toUTC().toISO()' && G.workflow === 'staging_D_testo' && /^\d{4}-\d{2}-\d{2}\.\d+$/.test(G.workflow_version) &&
+    Number(G.limit) >= 1 && Number(G.limit) <= 100 && G.extraction === '1');
+  check('testo: the selection has the sizes, the start of the run and every name in testi/',
+    same(given('Prepara scelta'), { stage: 'select', limit: start('limit'), started_at: start('started_at'), extraction: start('extraction'),
+      record_names: "$('Nomi record').first().json.record_names", originals: "$('Elenco originali').first().json.originals", text_names: '$json.text_names' }) &&
+    same(node('Originali').parameters.options.fields, ['id', 'name', 'size']) &&
+    node('Testi').parameters.queryString === `'${node('Salva testo').parameters.folderId.value}' in parents and trashed = false`);
+  check('testo: the node gets the hash, every page, their number and the error of the tool', same(given('Prepara testo'), {
+    stage: 'text', original_name: "$('Documenti').first().json.original_name", sha256: "$json.sha256 || ''", pages: 'Array.isArray($json.text) ? $json.text : []',
+    numpages: '$json.numpages || 0', tool_version: "$json.version || ''", error: "$json.error ? String($json.error.message || $json.error) : ''", extraction: start('extraction'),
+    extracted_at: '$now.toUTC().toISO()', workflow: start('workflow'), workflow_version: start('workflow_version') }));
+  check('testo: the file of testi/ is the record of the node under its name, and the register gets its outcome without the text',
+    same(given('Contenuto testo'), { name: '$json.text_file_name', text: 'JSON.stringify($json.text_record, null, 1)' }) &&
+    same(given('Scritto'), { archive_id: outcome('archive_id'), esito: outcome('esito'), reason: `${outcome('reason')} || ''`, pagine: `${outcome('text_record.pagine')} || 0`,
+      senza_testo: `(${outcome('text_record.pagine_senza_testo')} || []).length`, caratteri: `${outcome('text_record.caratteri')} || 0` }) &&
+    same(given('Non letto'), { archive_id: '$json.archive_id', esito: 'non_letto' }));
+  check('testo: the register goes to letture/, where the other registers of D are, with its run and every outcome',
+    node('Salva registro').parameters.folderId.value === folder('Salva registro') &&
+    same(given('Prepara registro'), { stage: 'log', started_at: start('started_at'), finished_at: '$now.toUTC().toISO()', workflow: start('workflow'),
+      workflow_version: start('workflow_version'), execution_id: '$execution.id', selection: "$('Scelta').first().json.selection", outcomes: '$json.outcomes || []' }) &&
+    same(given('Contenuto registro'), { name: '$json.name', text: 'JSON.stringify($json.log, null, 1)' }) &&
+    ['Esiti', 'Prepara registro', 'Registro', 'Contenuto registro', 'File registro', 'Salva registro'].every((nm, k, a) => k === 0 || to(a[k - 1]) === nm));
+  check('testo: two starts a night, after the reading and before the backup',
+    same(node('Dopo la lettura').parameters.rule.interval, [{ field: 'cronExpression', expression: '47,57 3 * * *' }]) && T.settings.timezone === 'Europe/Rome');
+  const left = (selection) => new Function('$json', `return (${cond('Resta indietro qualcosa?').replace(/^=\{\{/, '').replace(/\}\}$/, '')});`)({ selection });
+  const none = { given_up: 0, too_large: 0, no_size: 0, already_read: 9, copies: 1 };
+  check('testo: with nothing to read a run writes its register only when an original was left behind, and nothing else',
+    cond("C'è da leggere?") === '={{ $json.work.length > 0 }}' && to("C'è da leggere?", 0) === 'Da leggere' && to("C'è da leggere?", 1) === 'Resta indietro qualcosa?' &&
+    to('Resta indietro qualcosa?', 0) === 'Prepara registro' && to('Resta indietro qualcosa?', 1) === '' &&
+    left(none) === false && ['given_up', 'too_large', 'no_size'].every((k) => left(Object.assign({}, none, { [k]: 1 })) === true));
+  check('testo: a stop reaches the alert workflow of D, and no run, good, failed or started by hand, leaves its texts in n8n',
+    T.settings.errorWorkflow === 'mFrh9UN4BVbhZAHz' && T.settings.saveDataSuccessExecution === 'none' && T.settings.saveDataErrorExecution === 'none' &&
+    T.settings.saveManualExecutions === false && T.settings.saveExecutionProgress === false && T.active === false);
+}
+
 // The owner's pace for Atti Web (CONTRATTI.md, «Il ritmo del pilota»): 15 seconds between two
 // requests to the portal, 100 documents a day. The menu, the run's first request, follows none.
 {

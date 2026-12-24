@@ -146,6 +146,28 @@ quota: «Controllo PDF» of `staging_D_attiweb_download` (execution 1903) had a 
 PDF, and the reading stopped (DEC-033, rule 4). `staging_D_attiweb_list` was then switched off,
 and it stays off until the owner decides.
 
+`staging_D_testo` writes the text of the originals already on Drive, one file each in
+`D Storico/testi/` (`code-nodes/archive-text.js`, DEC-051). It never asks the portal for anything,
+calls no model and costs nothing: the text comes from n8n's own «Extract from File». It starts an
+original only in the first 225 seconds of a run, so that the run stays under 300 seconds with the
+retries of its last Drive calls, up to a minute, and it takes at most `limit` originals («Inizio»).
+The next run goes on from those that still have no text file, so nothing has to be told where to
+resume. A reading that failed writes a mark without a text in the same folder: that original goes
+last, and after three marks it is left and counted (`lasciati`); to have it read again, somebody
+moves its marks away. An original over 20 MB (`troppo_grandi`), or that Drive gives no size for
+(`senza_dimensione`), is not opened and is counted too. The register of a run is
+`letture/attiweb_testi_<start>.json`; a run with nothing to read writes one only when an original
+was left behind in one of these three ways. A higher `extraction` in «Inizio» reads every original
+again from its PDF, into a second file beside the first; which of the two counts, `currentTexts`
+says, and whoever reads the folder takes its files from there. The weekly backup does not copy the
+texts: they are made again from the originals, which it copies. n8n keeps the data of no run, good,
+failed or started by hand, because a run carries the texts: a failed run still reaches
+`staging_D_avviso` (tried on 24 December 2026 with a flow that only stops), and what it had already
+written stays. The two starts of the night, 3:47 and 3:57, come after the reading, which ends at
+about 3:30, and before the weekly backup. Together they read at most 120 originals a night, a
+little more than the download brings in a day: the 798 of 24 December 2026, read that night with
+more starts, would take about seven nights.
+
 ### La raccolta delle notizie
 
 `staging_B_notizie_raccolta` reads the sources of channel B every hour (CONTRATTI.md, section 7 B,
