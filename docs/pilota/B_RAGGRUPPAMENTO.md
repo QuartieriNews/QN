@@ -287,8 +287,9 @@ schede: certa. Il fatto resta `qn:roma:nws:<chiave del comunicato>-f1`, con due 
   contano), così una corsa non rilegge tutti i file dal 10 novembre. Nessun record si perde, nemmeno
   quando il modello non ha risposto o la corsa ha trovato la presa occupata; si ripaga solo la
   chiamata in corso al momento dell'interruzione.
-- Gira un raggruppamento alla volta, con una presa nella tabella dei fatti che scade dopo 5 minuti e
-  si rinnova a ogni scheda messa al suo posto, come in A (`WORKSTREAM_A.md`, sezione 4). Il flusso è
+- Gira un raggruppamento alla volta, con una presa nella tabella dei fatti che scade dopo 10 minuti e
+  non si rinnova (proposta del builder): una corsa fermata finisce di scrivere il nodo in corso, e
+  nella prova del 24 dicembre 2026 lo ha fatto per 12 secondi dopo lo stop. Il flusso è
   suo, mai dentro l'esecuzione della raccolta: se è la raccolta a chiamarlo, lo chiama senza
   aspettarlo, e un suo errore non la ferma. Imposta i 300 secondi e smette di prendere lavoro a 4
   minuti dall'inizio dell'esecuzione, come i flussi di A («I limiti misurati»); quello che non ci sta

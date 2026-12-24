@@ -1068,6 +1068,10 @@ console.log('T-B-R2-13 what the prompt forbids in a synthesis, seen by the code;
   const listed = rec('quest', 'b', null, '2026-11-10T07:00:00Z');
   check('T-B-R2-13 …and so is the day the page was read, when the record has no other', [listed.giorno_da_retrieved, one(listed, { data_fatto: '2026-11-10' }).data_fatto, one(listed, { data_fatto: '2026-11-09' }).data_fatto,
     get({ data_fatto: '2026-11-10' }).data_fatto], [true, null, '2026-11-09', '2026-11-10']);
+  const alone = (record) => Object.assign({}, record, { published_at_utc: '2026-11-10', giorno: '2026-11-10', giorno_da_retrieved: false });
+  const daysOf = (record) => ['2026-11-10', '2026-11-09'].map((d) => one(record, { data_fatto: d }).data_fatto);
+  check('T-B-R2-40 …and the day of a release that gives no hour (DEC-041), not the one of a release with its hour, nor of an article',
+    [daysOf(alone(listed)), daysOf(rec('cara', 'b', '2026-11-10T07:00:00Z')), daysOf(alone(r))], [[null, '2026-11-09'], ['2026-11-10', '2026-11-09'], ['2026-11-10', '2026-11-09']]);
   const many = (n) => g.checkSchede({ schede: Array(n).fill(BASE) }, r);
   check('T-B-R2-13 an answer with too many schede is out of form', [many(30).ok, many(31).motivo], [true, 'troppe_schede']);
 

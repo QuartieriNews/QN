@@ -332,8 +332,10 @@ function checkOneScheda(s, record) {
   const df = s.data_fatto === undefined || s.data_fatto === null || s.data_fatto === '' ? null : s.data_fatto;
   // An impossible date: not a day, or a fact after the day of the record that tells it.
   if (df !== null && (!validDay(df) || df > record.giorno)) return 'data_fatto';
-  // The day the page was read is no day of a fact either, when it is the only day the record has.
-  const misread = df !== null && ((agg === null && Date.parse(record.giorno) - Date.parse(df) > GIORNI_FATTO * 864e5) || (record.giorno_da_retrieved && df === record.giorno));
+  // The day the page was read, when the record has no other, is no day of a fact either; nor is
+  // the day of a release that gives no hour (DEC-041), which the source does not say of the fact.
+  const dayAlone = record.giorno_da_retrieved || (record.source_channel === 'news_official' && validDay(record.published_at_utc));
+  const misread = df !== null && ((agg === null && Date.parse(record.giorno) - Date.parse(df) > GIORNI_FATTO * 864e5) || (dayAlone && df === record.giorno));
   const luoghi = s.luoghi === undefined || s.luoghi === null ? [] : s.luoghi;
   if (!Array.isArray(luoghi)) return 'luoghi';
   for (const l of luoghi) {
@@ -1004,7 +1006,7 @@ function counts(facts) {
  * of the scheda), and `lettura`, the files read. The tables of facts have one row per fact, and the
  * one of the rule in use has `corsa`, the lease and the state. A row keeps its objects as JSON text;
  * `uso` is the list of the calls of the row, each with its run. */
-const PRESA_MS = 5 * 60 * 1000;
+const PRESA_MS = 10 * 60 * 1000;
 const object = (v) => (typeof v === 'string' && v !== '' ? JSON.parse(v) : {});
 const callsOf = (r) => [].concat(object(r.uso)).filter((c) => c.execution_id);
 const answersOf = (rows, tipo) => rows.filter((r) => r && r.tipo === tipo);
