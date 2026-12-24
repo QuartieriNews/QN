@@ -3,7 +3,7 @@
  * Executable acceptance for code-nodes/session-boundary.js: the boundary of the open sitting
  * (tools/sources-study/report2/SPECIFICA_NOMI_E_TERRITORIO.md, section 2; DEC-036, point 5;
  * docs/pilota/WORKSTREAM_A.md, section 5, «Il confine»): one case for each reading. Cases
- * T-A3-09…T-A3-12 and T-A3-15 of WORKSTREAM_A.md, section 6. The n8n adapter is evaluated from
+ * T-A3-09…T-A3-12, T-A3-15 and T-A3-23 of WORKSTREAM_A.md, section 6. The n8n adapter is evaluated from
  * the exact committed file. Every word and minute is invented (DEC-109).
  *
  * Run:  node tests/test_session_boundary.js   (exit 0 and "ALL PASS" required)
@@ -86,14 +86,28 @@ console.log('T-A3-10 — a sitting nobody declares open again');
   const at = (first, second) => open(run([OPENING, [30, 'sospendo la seduta'], first, ...talk(first[0] + 8, second[0]), second, ...talk(second[0] + 8, 1500)], null, 1500)).length;
   check('T-A3-10 the act that proves it is neither at once nor too long after', [at([300, FLOOR], [306, VOTE]), at([300, FLOOR], [300 + m.PROOF_S[1] + 5, VOTE]), at([300, FLOOR], [300 + m.PROOF_S[1] - 5, VOTE])], [1, 1, 2]);
   check('T-A3-10 a minute after the suspension only a declared act resumes', [at([30 + m.AGAIN_S - 5, FLOOR], [100, VOTE]), at([30 + m.AGAIN_S + 5, FLOOR], [120, VOTE])], [1, 2]);
-  const acts1 = ['cedo la parola al consigliere', 'ha facoltà di parlare', 'passiamo alla votazione', 'favorevoli dieci contrari due', 'il verbale è approvato', 'la proposta è approvata', 'diamo il benvenuto al nostro ospite'];
-  check('T-A3-10 the acts of an open sitting that resume it', acts1.map((p) => at([100, p], [200, VOTE])), acts1.map(() => 2));
-  const not = ["segretario proceda con l'appello", 'prego consigliera Inventata', 'nomino scrutatori', 'passiamo al secondo punto', 'diamo il benvenuto a tutti', 'do la parola al segretario', 'osserviamo un minuto di silenzio'];
-  check('T-A3-10 the roll, a courtesy, the scrutineers and the agenda do not', not.map((p) => [at([100, p], [200, p]), at([100, p], [200, VOTE])]), not.map(() => [1, 1]));
+  const acts1 = ['cedo la parola al consigliere', 'ha facoltà di parlare', 'passiamo alla votazione', 'favorevoli dieci contrari due', 'il verbale è approvato', 'la proposta è approvata', 'diamo il benvenuto al nostro ospite', 'passiamo al secondo punto'];
+  check('T-A3-10 the acts of an open sitting that resume it, the passage to a point of the agenda among them (DEC-052, 2A)', acts1.map((p) => at([100, p], [200, VOTE])), acts1.map(() => 2));
+  const not = ["segretario proceda con l'appello", 'prego consigliera Inventata', 'nomino scrutatori', 'diamo il benvenuto a tutti', 'do la parola al segretario', 'osserviamo un minuto di silenzio'];
+  check('T-A3-10 the roll, a courtesy and the scrutineers do not', not.map((p) => [at([100, p], [200, p]), at([100, p], [200, VOTE])]), not.map(() => [1, 1]));
   const after = (phrase, start) => [open(run([[100, FLOOR], [120, phrase]], start, 200)).length, listen(run([[100, FLOOR], [120, phrase]], start, 200))[0]];
-  check('T-A3-10 what cannot resume cannot prove a resumption either: the agenda and the scrutineers prove an opening alone', ['passiamo al secondo punto', 'nomino scrutatori', 'prego consigliera Inventata', VOTE, 'dichiaro chiusa la seduta'].map((p) => [after(p, 'sospesa'), after(p)[0]]),
-    [[[0, '01:40 ripresa possibile'], 1], [[0, '01:40 ripresa possibile'], 1], [[0, '01:40 ripresa possibile'], 0], [[1, '01:40 ripresa desunta'], 1], [[1, '01:40 ripresa desunta'], 1]]);
+  check('T-A3-10 what cannot resume cannot prove a resumption either: the scrutineers prove an opening alone; the agenda proves both', ['passiamo al secondo punto', 'nomino scrutatori', 'prego consigliera Inventata', VOTE, 'dichiaro chiusa la seduta'].map((p) => [after(p, 'sospesa'), after(p)[0]]),
+    [[[1, '01:40 ripresa desunta'], 1], [[0, '01:40 ripresa possibile'], 1], [[0, '01:40 ripresa possibile'], 0], [[1, '01:40 ripresa desunta'], 1], [[1, '01:40 ripresa desunta'], 1]]);
   check('T-A3-10 a guest welcomed proves nothing: only the first of two', open(run([OPENING, [30, 'sospendo la seduta'], [100, FLOOR], [120, 'diamo il benvenuto al nostro ospite']], null, 300)).length, 1);
+  // DEC-052, 2A: who says «passiamo al punto» is not known, so its minute is listened to, first act or second
+  const POINT = 'passiamo al secondo punto';
+  const resumed = (first, second, start = 'sospesa') => { const b = run([[100, first], ...talk(110, 200), [200, second], ...talk(210, 300)], start, 300); return [open(b), b.da_ascoltare.map((x) => [x.minuto, x.motivo]).slice(0, -1), b.atti[0].forma]; };
+  const passage = (say) => `ripresa desunta: ${say} è il passaggio a un punto dell'ordine del giorno, e non si sa chi parla`;
+  check('T-A3-10 the passage to a point resumes, from its minute, and somebody listens to it', resumed(POINT, VOTE), [[[100, 300]], [['01:40', passage('il primo atto')]], 'ordine del giorno']);
+  check('T-A3-10 it proves a resumption, and somebody listens to both minutes', resumed(FLOOR, POINT), [[[100, 300]], [['01:40', 'ripresa desunta'], ['03:20', passage('l\'atto che la prova')]], 'parola data']);
+  check('T-A3-10 two passages: both minutes', resumed(POINT, 'procediamo con la proposta successiva')[1].map((x) => x[0]), ['01:40', '03:20']);
+  check('T-A3-10 without one the list is as before; an opening too', [resumed(FLOOR, VOTE)[1], resumed(POINT, VOTE, null)[1], resumed(FLOOR, POINT, null)[1]], [[['01:40', 'ripresa desunta']], [['01:40', 'apertura desunta']], [['01:40', 'apertura desunta']]]);
+  check('T-A3-10 a proposal handed over is no passage to it', ['passiamo la proposta agli uffici', 'passiamo questa mozione alla segreteria', 'passiamo alla mozione successiva', 'proseguiamo con le interrogazioni'].map((p) => at([100, p], [200, VOTE])), [1, 1, 2, 2]);
+  check('T-A3-10 a word before it changes neither', ['passiamo ora la proposta agli uffici', 'passiamo poi subito questa mozione alla segreteria', 'passiamo quella proposta agli uffici', 'passiamo direttamente quell’interrogazione all’assessore', 'passiamo ora alla proposta successiva', 'procediamo quindi con quella mozione', 'passiamo subito al punto tre'].map((p) => at([100, p], [200, VOTE])), [1, 1, 1, 1, 2, 2, 2]);
+  check('T-A3-10 nor do the others of the list', ['adesso', 'allora', 'dunque', 'anche', 'pure', 'invece'].map((w) => ['la proposta agli uffici', 'alla proposta successiva'].map((p) => at([100, `passiamo ${w} ${p}`], [200, VOTE]))), Array(6).fill([1, 2]));
+  check('T-A3-10 one passage alone resumes nothing, and somebody listens', [open(run([[100, POINT]], 'sospesa', 150)), listen(run([[100, POINT]], 'sospesa', 150))], [[], ['01:40 ripresa possibile']]);
+  check('T-A3-10 nor does one said for later, asked or told, nor any after a closure, a secret sitting or within the minute', [['Al rientro passiamo al punto tre.', 'sospesa'], ['Quando passiamo al punto tre?', 'sospesa'], ['Il presidente disse passiamo al punto tre.', 'sospesa'], [POINT, 'segreta']].map(([p, s]) => open(run([[100, p], [200, VOTE]], s, 250)).length)
+    .concat(['La seduta è chiusa.', 'passiamo in seduta segreta'].map((x) => open(run([OPENING, [30, x], [200, POINT], [250, VOTE]], null, 300)).length), at([30 + m.AGAIN_S - 5, POINT], [100, VOTE])), [0, 0, 0, 0, 1, 1, 1]);
   const floor = [[100, 'La parola alla consigliera Inventata.'], [106, 'Grazie presidente, buongiorno.'], [200, 'Favorevoli.'], [203, 'Contrari.']];
   check('T-A3-10 the floor given and taken, and a vote, said in two breaths', acts(run([OPENING, [30, 'sospendo la seduta'], ...floor], null, 300)), ['00:10 apertura', '00:30 sospensione', '01:40 ripresa ?']);
 }
@@ -199,6 +213,88 @@ console.log('T-A3-11 — the parts of a sitting');
   check('T-A3-11 a state that does not exist fails', (() => { try { run(second, 'boh', 80); return null; } catch (e) { return e.message; } })(), 'state_unknown: boh');
 }
 
+console.log('T-A3-23 — what a person heard, and the boundary made again from there');
+{
+  const VOTE = 'pongo in votazione il documento';
+  // a title read aloud, that asks to suspend something else: the program takes it for a break
+  const parts = [OPENING, ...talk(20, 100), [100, 'mozione che chiede di sospendere la tariffa inventata'], ...talk(120, 400), [400, VOTE], ...talk(420, 600), [600, 'la seduta è chiusa'], [610, 'FUORI']];
+  const mark = (minuto, risposta, sentito, more) => Object.assign({ minuto, risposta, sentito, chi: 'owner', quando: '2026-12-24T08:15:00Z' }, more);
+  const cut = (marks, x = parts, dur = 620, start = null) => m.boundary(words(x), start, dur, marks);
+  const left = (b) => b.da_ascoltare.map((x) => `${x.minuto} ${x.motivo.split(':')[0]}`);
+  const TITLE = mark('01:42', 'IN CORSO', 'titolo di un atto');
+  const before = cut();
+  check('T-A3-23 without anybody listening the sitting stops at the title, and the minute is asked', [open(before), left(before), 'ascolto' in before], [[[10, 102], [400, 604]], ['01:42 pausa chiesta o proposta', '06:40 ripresa desunta'], false]);
+  const b = cut([TITLE]);
+  check('T-A3-23 «the title of an act, and the sitting goes on»: what follows is in, and that minute is asked no more', [open(b), left(b), b.atti.map((a) => a.atto)], [[[10, 604]], [], ['apertura', 'chiusura']]);
+  check('T-A3-23 the file says what was heard, who heard it by role, when, and what the program had done', [b.ascolto, b.programma], [[{ minuto: '01:42', risposta: 'IN CORSO', sentito: 'titolo di un atto', quanto: 'minuto', chi: 'owner', quando: '2026-12-24T08:15:00Z', motivo: before.da_ascoltare[0].motivo, come_il_programma: false }], before.aperta]);
+  check('T-A3-23 the same minute, heard as a break: out as before, now without a doubt', [cut([mark('01:42', 'FERMA', 'pausa')])].map((x) => [open(x), left(x), x.atti[1].dubbio, x.ascolto[0].come_il_programma]), [[[[10, 102], [400, 604]], ['06:40 ripresa desunta'], false, true]]);
+  // that minute and no other
+  const two = [OPENING, [100, 'mozione che chiede di sospendere la tariffa inventata'], ...talk(120, 200), [200, VOTE], [230, 'chiedo una sospensione'], ...talk(240, 300)];
+  const one = cut([TITLE], two, 300);
+  check('T-A3-23 it holds for that minute alone: the next doubt is still asked', [open(one), left(one)], [[[10, 230]], ['03:50 pausa chiesta o proposta']]);
+  check('T-A3-23 nor does a request that was a title make a short silence after it a break', [[], [mark('01:42', 'IN CORSO', 'titolo di un atto')]].map((x) => open(cut(x, [OPENING, ...talk(20, 100), [100, 'mozione che chiede di sospendere la tariffa inventata'], [100 + 8 + m.SILENCE_ASKED_S + 5, 'parole'], [150, VOTE], [170, 'parole']], 175))), [[[10, 102]], [[10, 175]]]);
+  // a resumption nobody declares: heard, it is one; heard that it is not, it is none
+  const back = [OPENING, [30, 'la seduta è sospesa'], [100, 'la parola alla consigliera Inventata'], ...talk(110, 200), [200, VOTE], ...talk(210, 300)];
+  const yes = cut([mark('01:40', 'IN CORSO', 'ripresa')], back, 300);
+  check('T-A3-23 an inferred resumption that is heard is one, at the same second', [open(cut([], back, 300)), open(yes), left(yes), yes.atti[2]], [[[10, 30], [100, 300]], [[10, 30], [100, 300]], ['05:00 la registrazione finisce a seduta aperta'],
+    { atto: 'ripresa', s: 100, minuto: '01:40', forma: 'ascolto: ripresa', desunto: false, dubbio: false, motivo: null, ascolto: true }]);
+  const no = cut([mark('01:40', 'FERMA', 'altro')], back, 300);
+  check('T-A3-23 heard that it is not, the sitting stays out, and the act after it waits for its own proof', [open(no), left(no)], [[[10, 30]], ['03:20 ripresa possibile']]);
+  check('T-A3-23 one possible act, heard, opens alone; a person also opens again after a closure', [cut([mark('01:40', 'IN CORSO', 'ripresa')], [[100, 'la parola alla consigliera Inventata'], ...talk(110, 150)], 150), cut([mark('01:40', 'IN CORSO', 'ripresa')], [OPENING, [30, 'la seduta è chiusa'], ...talk(100, 150)], 150)].map((x) => [open(x), x.atti.pop().atto]), [[[[100, 150]], 'apertura'], [[[10, 34], [100, 150]], 'ripresa']]);
+  check('T-A3-23 a break the program never heard', open(cut([mark('02:00', 'FERMA', 'pausa'), mark('02:40', 'IN CORSO', 'ripresa')], [OPENING, ...talk(20, 300)], 300)), [[10, 120], [160, 300]]);
+  check('T-A3-23 heard as stopped between two acts, the first does not resume it with the second', [[], [mark('03:20', 'FERMA', 'altro')]].map((x) => { const c = cut(x, [OPENING, [30, 'la seduta è sospesa'], [180, 'la parola alla consigliera Inventata'], ...talk(190, 220), [220, VOTE], [240, 'parole']], 250); return [open(c).length, left(c)]; }),
+    [[2, ['03:00 ripresa desunta', '04:10 la registrazione finisce a seduta aperta']], [1, ['03:00 ripresa possibile', '03:40 ripresa possibile']]]);
+  // a closure that acts after it make doubtful: heard, it is a closure, and only a declared act reopens
+  const shut = [OPENING, [30, 'la seduta è chiusa'], ...talk(40, 400), [400, VOTE], [450, 'la parola alla consigliera Inventata'], [470, VOTE], [500, 'parole']];
+  check('T-A3-23 a closure that later acts make doubtful, heard as one, stays a closure', [[], [mark('00:30', 'FERMA', 'altro')]].map((x) => { const c = cut(x, shut, 510); return [open(c), left(c), c.stato_finale, c.atti[1].atto, c.atti[1].dubbio]; }),
+    [[[[10, 34]], ['00:30 chiusura contraddetta da atti della seduta sentiti dopo'], 'chiusa', 'chiusura', true], [[[10, 34]], [], 'chiusa', 'chiusura', false]]);
+  check('T-A3-23 it is counted as the program had it; heard as no closure, the sitting goes on', [cut([mark('00:30', 'FERMA', 'altro')], shut, 510).ascolto[0].come_il_programma, open(cut([mark('00:30', 'IN CORSO', 'altro')], shut, 510)), cut([mark('00:30', 'IN CORSO', 'altro')], shut, 510).ascolto[0].come_il_programma], [true, [[10, 510]], false]);
+  check('T-A3-23 a closure heard while the sitting is suspended closes it, and acts after it do not reopen it', [[], [mark('01:40', 'FERMA', 'altro')]].map((x) => { const c = cut(x, [OPENING, [30, 'la seduta è sospesa'], [100, 'la seduta è chiusa'], [200, VOTE], [260, 'la parola alla consigliera Inventata'], [280, 'parole']], 290); return [open(c), c.stato_finale]; }), [[[[10, 30]], 'chiusa'], [[[10, 30]], 'chiusa']]);
+  const hidden = [OPENING, [30, 'passiamo in seduta segreta'], ...talk(40, 200), [200, VOTE], [260, 'la parola alla consigliera Inventata'], [280, 'parole']];
+  check('T-A3-23 a secret sitting heard as a stop is still secret: acts do not reopen it', [[], [mark('00:31', 'FERMA', 'altro')]].map((x) => { const c = cut(x, hidden, 290); return [open(c), c.stato_finale]; }).concat([[[], cut([mark('00:41', 'FERMA', 'altro')], [OPENING, [30, 'la seduta è sospesa'], [40, 'passiamo in seduta segreta'], ...talk(50, 200), [200, VOTE], [260, 'la parola alla consigliera Inventata']], 280).stato_finale]]), [[[[10, 31]], 'segreta'], [[[10, 31]], 'segreta'], [[], 'segreta']]);
+  check('T-A3-23 and it stays secret when a person hears it stopped at another minute', cut([mark('02:00', 'FERMA', 'altro')], hidden, 290).stato_finale, 'segreta');
+  // nobody declares it, then a silence; a person hears it resume; a declared resumption later takes away only what was a guess
+  const later = [[10, VOTE], [30, 'la parola alla consigliera Inventata'], [40, 'parole'], [300, 'parole'], ...talk(320, 400), [400, VOTE], ...talk(420, 500), [500, 'dichiaro aperta la seduta'], [520, 'parole']];
+  check('T-A3-23 what a person heard is not taken away by an opening declared later', [cut([], later, 525), cut([mark('05:00', 'IN CORSO', 'ripresa')], later, 525)].map((c) => open(c).some(([a]) => a === 300)), [false, true]);
+  check('T-A3-23 the second is the one of the word, and what is compared is that', cut([mark('01:40', 'IN CORSO', 'ripresa')], [OPENING, [30, 'la seduta è sospesa'], [100.6, 'la parola alla consigliera Inventata'], ...talk(110, 200), [200, VOTE], [210, 'parole']], 220).ascolto[0].come_il_programma, true);
+  // the answers on a stretch: long without an act, and the end
+  const long = [OPENING, ...talk(20, 1400), [1400, VOTE], [1410, 'parole']];
+  const asked = cut([], long, 1420).da_ascoltare;
+  check('T-A3-23 a stretch is asked with its end', asked.map((x) => [x.minuto, x.fino, x.motivo.replace(/^\d+/, 'N')]), [['00:10', '23:20', 'N minuti aperti senza un atto della seduta'], ['23:40', '23:40', 'la registrazione finisce a seduta aperta']]);
+  const all = (risposta, fino) => mark('00:10', risposta, risposta === 'FERMA' ? 'pausa' : 'altro', { quanto: 'tratto', fino });
+  const END = mark('23:40', 'IN CORSO', 'altro', { quanto: 'tratto', fino: '23:40' });
+  check('T-A3-23 heard whole and going on, it is asked no more; heard up to a minute before, it is', [[all('IN CORSO', '23:20'), END], [all('IN CORSO', '20:00'), END]].map((x) => left(cut(x, long, 1420))), [[], ['00:10 23 minuti aperti senza un atto della seduta']]);
+  check('T-A3-23 a stretch that goes on is as the program had it, one that stops is not', [all('IN CORSO', '23:20'), all('FERMA', '23:20')].map((x) => cut([x, END], long, 1420).ascolto.map((a) => a.come_il_programma)), [[true, true], [false, true]]);
+  check('T-A3-23 heard that it stops, it waits for the minute; with the minute it is settled', [[all('FERMA', '23:20'), END], [all('FERMA', '23:20'), END, mark('05:00', 'FERMA', 'pausa'), mark('06:00', 'IN CORSO', 'ripresa')]].map((x) => { const c = cut(x, long, 1420); return [open(c), left(c)]; }),
+    [[[[10, 1420]], ['00:10 23 minuti aperti senza un atto della seduta']], [[[10, 300], [360, 1420]], ['06:00 17 minuti aperti senza un atto della seduta']]]);
+  check('T-A3-23 a minute heard inside a stretch cuts it in two, and each part is asked if it is long', [['12:00', 'IN CORSO'], ['20:00', 'IN CORSO']].map(([x, y]) => left(cut([mark(x, y, 'altro'), END], long, 1420))), [[], ['00:10 20 minuti aperti senza un atto della seduta']]);
+  const ends = [OPENING, ...talk(20, 1200), [1200, 'la seduta è sospesa']];
+  check('T-A3-23 heard that it stops, and the program knows only where it ends: it still waits for the minute', left(cut([mark('00:10', 'FERMA', 'pausa', { quanto: 'tratto', fino: '20:00' })], ends, 1210)), ['00:10 20 minuti aperti senza un atto della seduta']);
+  check('T-A3-23 the minute that stops it late in the stretch settles it', left(cut([all('FERMA', '23:20'), END, mark('18:00', 'FERMA', 'pausa'), mark('19:00', 'IN CORSO', 'ripresa')], long, 1420)), []);
+  const again = [OPENING, [30, 'la seduta è chiusa'], [100, 'dichiaro aperta la seduta'], ...talk(110, 1300), [1300, VOTE], [1310, 'la seduta è chiusa']];
+  check('T-A3-23 a minute and the stretch that begins there have each its own answer and its own reason', [left(cut([], again, 1320)), cut([mark('01:40', 'IN CORSO', 'ripresa'), mark('01:40', 'IN CORSO', 'altro', { quanto: 'tratto', fino: '21:40' })], again, 1320)].map((x) => (x.ascolto ? [left(x), x.ascolto.map((a) => [a.quanto, a.motivo, a.come_il_programma])] : x)),
+    [['01:40 riapertura dopo una chiusura', '01:40 20 minuti aperti senza un atto della seduta'], [[], [['minuto', 'riapertura dopo una chiusura', true], ['tratto', '20 minuti aperti senza un atto della seduta', true]]]]);
+  check('T-A3-23 that a stretch was heard says nothing of a break inside it that nobody marked', left(cut([mark('20:00', 'FERMA', 'pausa')], long, 1420)).slice(0, 1), ['00:10 20 minuti aperti senza un atto della seduta']);
+  // a recording heard from beginning to end: the person alone says where it is open
+  const whole = cut([mark('00:00', 'FERMA', 'altro', { quanto: 'intero' }), mark('00:12', 'IN CORSO', 'ripresa'), mark('01:30', 'FERMA', 'pausa'), mark('02:00', 'IN CORSO', 'ripresa'), mark('10:05', 'FERMA', 'pausa')], parts);
+  check('T-A3-23 heard whole, the acts of the program count no more: the stretches are those of the person', [open(whole), left(whole), whole.atti.every((a) => a.ascolto), open({ aperta: whole.programma })], [[[12, 90], [120, 605]], [], true, [[10, 102], [400, 604]]]);
+  const quiet = [OPENING, [20, 'parole'], [900, 'parole'], [1700, 'parole']];
+  check('T-A3-23 heard whole, a silence ends nothing and a long stretch is not asked', [cut([], quiet, 1705), cut([mark('00:00', 'IN CORSO', 'altro', { quanto: 'intero' }), mark('00:10', 'IN CORSO', 'ripresa')], quiet, 1705)].map((c) => [open(c), left(c)]), [[[[10, 21]], []], [[[10, 1705]], []]]);
+  check('T-A3-23 heard whole, but the marks do not end as the answer says: it stops', [['IN CORSO', []], ['FERMA', [mark('00:12', 'IN CORSO', 'ripresa')]], ['IN CORSO', [mark('00:12', 'IN CORSO', 'ripresa')]]].map(([risposta, more]) => { try { return cut([mark('00:00', risposta, 'altro', { quanto: 'intero' }), ...more]).stato_finale; } catch (e) { return e.message; } }),
+    ['ascolto_incompleto: tutta la registrazione', 'ascolto_incompleto: tutta la registrazione', 'aperta']);
+  // a mark that cannot be used stops it, and says only its place
+  const why = (...x) => { try { cut(x); return null; } catch (e) { return e.message; } };
+  check('T-A3-23 a mark out of form stops it: no minute, another answer, another word, a name in place of a role, no day, a break that goes on', [mark('1', 'FERMA', 'pausa'), mark('01:42', 'sì', 'altro'), mark('01:42', 'FERMA', 'MARCA'), mark('01:42', 'FERMA', 'pausa', { chi: 'MARCA' }), mark('01:42', 'FERMA', 'pausa', { quando: 'ieri' }), mark('01:42', 'IN CORSO', 'pausa'), mark('01:42', 'FERMA', 'ripresa'), mark('01:42', 'FERMA', 'pausa', { quanto: 'MARCA' }), mark('01:42', 'FERMA', 'pausa', { quanto: 'tratto' }), mark('01:42', 'FERMA', 'appello e inizio'), null].map((x) => why(x)), Array(11).fill('ascolto_non_valido: numero 1'));
+  check('T-A3-23 so does one past the end of the recording', [why(TITLE, mark('10:21', 'FERMA', 'pausa')), why(mark('10:20', 'FERMA', 'pausa'))], ['ascolto_non_valido: numero 2', null]);
+  check('T-A3-23 two answers for one minute stop it; the same one twice is one', [why(TITLE, mark('01:42', 'FERMA', 'pausa')), open(cut([TITLE, TITLE])), cut([TITLE, TITLE]).ascolto.length], ['ascolto_doppio: 01:42', [[10, 604]], 1]);
+  check('T-A3-23 when it was heard is a moment in UTC: a name with a number after it is none', ['Nome Cognome 3', 'ieri', '2026-12-24', '2026-12-24T08:15:00', '2026-12-24T08:15:00+01:00', '2026-13-24T08:15:00Z', undefined, '2026-12-24T08:15:00.000Z', '2026-12-24T08:15Z'].map((quando) => why(mark('01:42', 'FERMA', 'pausa', { quando }))), [...Array(7).fill('ascolto_non_valido: numero 1'), null, null]);
+  check('T-A3-23 «5:00» is «05:00»: the same mark, and two answers for it are two', [cut([mark('1:42', 'IN CORSO', 'titolo di un atto')]).ascolto[0].minuto, open(cut([mark('1:42', 'IN CORSO', 'titolo di un atto')])), why(mark('1:42', 'IN CORSO', 'altro'), mark('01:42', 'FERMA', 'altro')), cut([mark('0:10', 'IN CORSO', 'altro', { quanto: 'tratto', fino: '6:40' })]).ascolto[0].fino], ['01:42', [[10, 604]], 'ascolto_doppio: 01:42', '06:40']);
+  const goes = mark('02:00', 'IN CORSO', 'altro', { quanto: 'tratto', fino: '05:00' });
+  check('T-A3-23 a stop inside a stretch that goes on stops it; at its end, before it, or in one that stops, it does not', [[goes, '03:00'], [goes, '02:00'], [goes, '05:00'], [goes, '01:59'], [Object.assign({}, goes, { risposta: 'FERMA' }), '03:00']].map(([x, at_]) => why(x, mark(at_, 'FERMA', 'pausa'))).concat(why(Object.assign({}, goes, { minuto: '00:00' }), mark('00:00', 'FERMA', 'altro', { quanto: 'intero' }))), ['ascolto_contraddetto: 03:00', 'ascolto_contraddetto: 02:00', null, null, null, null]);
+  check('T-A3-23 the roll and the start of the sitting: an opening, also when the part before ended in a break; a resumption stays one', [['appello e inizio', null], ['appello e inizio', 'sospesa'], ['ripresa', 'sospesa']].map(([sentito, start]) => { const c = cut([mark('01:40', 'IN CORSO', sentito)], [[90, 'FUORI'], [100, 'appello nominale'], ...talk(110, 200)], 200, start); return [open(c), c.atti[0].atto, c.atti[0].ascolto, c.stato_iniziale]; }), [[[[100, 200]], 'apertura', true, 'mai_aperta'], [[[100, 200]], 'apertura', true, 'sospesa'], [[[100, 200]], 'ripresa', true, 'sospesa']]);
+  check('T-A3-15 a note goes nowhere', /MARCA/.test(JSON.stringify(cut([Object.assign({ nota: 'MARCA' }, TITLE)]))), false);
+}
+
 console.log('the n8n adapter');
 function runNode(json) {
   return new Function('$input', '$json', 'require', 'URL', 'URLSearchParams', 'process', 'module', src)(
@@ -209,6 +305,8 @@ function runNode(json) {
   const j = runNode({ text: text([[0, 'FUORI'], OPENING, [20, 'parola DENTRO'], [40, 'la seduta è sospesa'], [50, 'FUORI']]), start_state: 'mai_aperta', duration_s: 60 }).json;
   check('T-A3-12 the text of the sitting, its hash and its words; the whole text goes no further',
     [j.testo.includes('DENTRO'), j.transcript_sha256 === crypto.createHash('sha256').update(j.testo).digest('hex'), j.parole_seduta, j.parole_testo, j.text, JSON.stringify(j).includes('FUORI')], [true, true, 6, 12, null, false]);
+  const told = runNode({ text: text([[0, 'FUORI'], OPENING, [20, 'mozione che chiede di sospendere la tariffa inventata'], [40, 'parola DENTRO']]), start_state: 'mai_aperta', duration_s: 60, ascolto: [{ minuto: '00:22', risposta: 'IN CORSO', sentito: 'titolo di un atto', chi: 'owner', quando: '2026-12-24T08:15:00Z' }] }).json;
+  check('T-A3-23 the adapter reads what was heard from `ascolto`', [told.testo.includes('DENTRO'), told.confine.ascolto.length], [true, 1]);
   const none = runNode({ text: text([[0, 'appello nominale'], [30, 'manca il numero legale']]), duration_s: 63 }).json;
   check('T-A3-12 with no formal act there is no text', [none.testo, none.transcript_sha256, none.confine.stato_finale, none.confine.aperta], ['', null, 'mai_aperta', []]);
   check('T-A3-15 the boundary has no word of the recording', /DENTRO|FUORI/.test(JSON.stringify(j.confine)), false);

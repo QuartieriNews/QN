@@ -64,7 +64,7 @@ const NOT_HARM = '(?!(?:(?:e|non|si|ora|gia|ancora|sempre|quindi|formalmente|uff
 const SECRET = 'seduta segreta o diretta fermata';
 /** The forms: [act, how it is said, label, expressions]. How: `dichiarato`, `detto` (the verb of the
  *  sitting in the present), `dubbio`; for `lavori` — an act that only an open sitting has — `vale`,
- *  `primo`, `apre`, `cortesia`: FIRST and SECOND say what each can do. */
+ *  `primo`, `apre`, `punto`, `cortesia`: FIRST and SECOND say what each can do. */
 const FORMS = [
   ['apertura', 'dichiarato', 'dichiarata', said('apert[aoi]', SURELY).concat([`${DECLARE} (?:l )?apertura (?:della|dei|del) ${DET}${BODY}`])],
   ['apertura', 'detto', 'inizio dei lavori', verb('apro|apriamo|iniziamo|cominciamo|si apre|(?:do|diamo) (?:quindi |ora |ufficialmente )?(?:inizio|avvio)|avviamo')],
@@ -92,7 +92,8 @@ const FORMS = [
   ['lavori', 'vale', 'verbale approvato', ['verbal[ei] (?:\\w+ ){0,4}(?:e|sono) (?:\\w+ )?approvat[oi]', 'approvat[oi] (?:il|i) (?:\\w+ )?verbal[ei]']],
   ['lavori', 'primo', 'benvenuto a un ospite', [`(?:do|diamo|porgo|rivolgo) (?:\\w+ ){0,2}benvenut[oa] (?:a|al|alla|all|ai|agli|alle) (?:\\w+ ){0,3}${GUEST}`]],
   ['lavori', 'apre', 'numero legale constatato', ['la seduta e (?:\\w+ )?valida', 'nomino (?:\\w+ ){0,3}scrutator[ei]']],
-  ['lavori', 'apre', 'ordine del giorno', ['(?:passiamo|procediamo|proseguiamo) (?:\\w+ ){0,4}(?:punto|proposta|ordine del giorno|interrogazion[ei]|mozion[ei])']],
+  // «passiamo la proposta agli uffici» hands a thing over
+  ['lavori', 'punto', 'ordine del giorno', ['(?:passiamo|procediamo|proseguiamo) (?!(?:(?:ora|adesso|poi|subito|quindi|allora|dunque|anche|pure|invece|\\w+mente) )*(?:la|il|l|le|i|gli|una?|quest[aeio]|quel\\w*) )(?:\\w+ ){0,4}(?:punto|proposta|ordine del giorno|interrogazion[ei]|mozion[ei])']],
   ['commiato', 'dubbio', 'commiato senza chiusura', ['vi (?:saluto|ringrazio) e vi \\w+', 'buon (?:lavoro|rientro|fine settimana)', '(?:buona|buon) (?:serata|giornata|pomeriggio|proseguimento|notte|domenica|pranzo|natale)', 'buone feste', 'arrivederci', 'alla prossima(?= grazie|$)']],
   ['richiesta', 'dubbio', 'sospensione chiesta', ['(?:chied\\w+(?! scusa)|propon\\w+|propong\\w+|richiest\\w+|domand\\w+) (?:(?!devo |dobbiamo )\\w+ ){0,6}(?:sospension[ei]|sospendere|pausa|interruzione|fermarci)']],
 ].map(([atto, come, forma, res]) => ({ atto, come, forma, res: res.map((r) => new RegExp(`(?<![\\w])(?:${r})(?![\\w])`, 'g')) }));
@@ -104,8 +105,8 @@ const CHAINS = [
 ];
 /** Of the two acts that open or resume a sitting nobody declares open, which can be the first and which
  *  the second, by the state they are heard in; `dichiarato` is a closure. Said here alone. */
-const FIRST = { mai_aperta: ['vale', 'primo', 'apre', 'cortesia'], sospesa: ['vale', 'primo'] };
-const SECOND = { mai_aperta: ['vale', 'apre', 'dichiarato'], sospesa: ['vale', 'dichiarato'] };
+const FIRST = { mai_aperta: ['vale', 'primo', 'apre', 'punto', 'cortesia'], sospesa: ['vale', 'primo', 'punto'] };
+const SECOND = { mai_aperta: ['vale', 'apre', 'punto', 'dichiarato'], sospesa: ['vale', 'punto', 'dichiarato'] };
 /** The floor given with a «prego» and a name: a courtesy. */
 const NAME = '(?: (?!si |qui|qua|venga|vieni|entri|passi|pure|avanti|accomod|sied)\\w{3,}){1,3}';
 const PLEASE = new RegExp(`(?:^| )(?:prego (?:consiglier[ae]|assessor[ea])${NAME}|(?:consiglier[ae]|assessor[ea])${NAME} prego)$`);
@@ -332,22 +333,67 @@ function actsOf(words) {
   return all;
 }
 
+/** What a person can hear at a minute the program doubts of (DEC-052, 3B), and the state it says: a break
+ *  stops the sitting, the roll with the start of it or a resumption starts it; a title read aloud or anything
+ *  else is no act of the sitting, and the answer alone says whether it goes on. Who listened is a role, never a name. */
+const ANSWERS = Object.freeze(['IN CORSO', 'FERMA']);
+const START = 'appello e inizio';
+const HEARD = Object.freeze({ [START]: 'IN CORSO', pausa: 'FERMA', ripresa: 'IN CORSO', 'titolo di un atto': null, altro: null });
+const LISTENERS = Object.freeze(['owner', 'redazione']);
+/** What was heard: a minute, a stretch from a minute up to `fino`, or the whole recording, and then every
+ *  minute where the sitting starts or stops has its own mark. */
+const EXTENTS = Object.freeze(['minuto', 'tratto', 'intero']);
+const secondsOf = (mark) => { const x = /^(\d+):([0-5]\d)$/.exec(mark); return x ? Number(x[1]) * 60 + Number(x[2]) : null; };
+/** A moment in UTC: `Date.parse` alone takes a name with a number after it for a date. */
+const WHEN = /^\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d+)?)?Z$/;
+/** The marks, checked and each once, with the minutes written as everywhere else. The messages say only the
+ *  place of a mark, or its minute: it may have a name in it. */
+function marksOf(heard, endS) {
+  const out = [];
+  for (const [i, m] of (heard || []).entries()) {
+    const quanto = (m && m.quanto) || 'minuto';
+    const good = m && secondsOf(m.minuto) !== null && secondsOf(m.minuto) <= endS && ANSWERS.includes(m.risposta) && [null, m.risposta].includes(HEARD[m.sentito]) &&
+      LISTENERS.includes(m.chi) && WHEN.test(m.quando) && !Number.isNaN(Date.parse(m.quando)) && EXTENTS.includes(quanto) && (quanto !== 'tratto' || secondsOf(m.fino) !== null);
+    if (!good) throw new Error(`ascolto_non_valido: numero ${i + 1}`);
+    const minuto = minute(secondsOf(m.minuto));
+    const twin = out.find((x) => x.minuto === minuto && x.quanto === quanto);
+    if (twin && twin.risposta !== m.risposta) throw new Error(`ascolto_doppio: ${minuto}`);
+    if (!twin) out.push(Object.assign({ minuto, risposta: m.risposta, sentito: m.sentito, quanto }, quanto === 'tratto' ? { fino: minute(secondsOf(m.fino)) } : {}, { chi: m.chi, quando: m.quando }));
+  }
+  const within = (m, x) => secondsOf(m.minuto) >= secondsOf(x.minuto) && secondsOf(m.minuto) < secondsOf(x.fino);
+  const stop = out.find((m) => m.quanto === 'minuto' && m.risposta === 'FERMA' && out.some((x) => x.quanto === 'tratto' && x.risposta === 'IN CORSO' && within(m, x)));
+  if (stop) throw new Error(`ascolto_contraddetto: ${stop.minuto}`); // a stretch that goes on has no stop in it
+  return out;
+}
+
 /** The boundary of one recording. `start` is the state the previous part of a bound sitting ended
  *  in, `mai_aperta` for a recording that stands alone; a part after a closed one is heard as one
- *  that stands alone. */
-function boundary(words, start, durationS) {
+ *  that stands alone. `heard` is what a person heard: at that minute, and at no other, it takes the
+ *  place of what the program heard, as an act declared. */
+function boundary(words, start, durationS, heard) {
   if (start && !STATES.includes(start)) throw new Error(`state_unknown: ${start}`);
   const first = !start || start === 'chiusa' ? 'mai_aperta' : start;
   const endS = words.reduce((t, w) => Math.max(t, w[1]), Number(durationS) || 0);
-  const events = actsOf(words).map((a) => Object.assign({ s: words[a.i][0], end: words[a.j][1] }, a));
+  const marks = marksOf(heard, endS);
+  const whole = marks.some((m) => m.quanto === 'intero');
+  const told = marks.filter((m) => m.quanto === 'minuto');
+  const said = actsOf(words).map((a) => Object.assign({ s: words[a.i][0], end: words[a.j][1] }, a));
+  const events = whole ? [] : said.filter((e) => !told.some((m) => m.minuto === minute(e.s)));
+  for (const m of told) {
+    const there = said.filter((e) => minute(e.s) === m.minuto);
+    const at = there.length ? there[0].s : secondsOf(m.minuto);
+    const shut = there.find((e) => e.atto === 'chiusura');
+    events.push({ atto: 'ascolto', come: 'dichiarato', forma: `ascolto: ${m.sentito}`, s: at, end: shut ? shut.end : at, going: m.risposta === 'IN CORSO', starts: m.sentito === START, shut: !!shut, secret: there.some((e) => e.forma === SECRET) });
+  }
   const asked = events.filter((e) => e.atto === 'richiesta').map((e) => e.end);
   const afterAsking = (t) => asked.some((x) => x <= t && t - x <= ASKED_FOR_S);
   const silent = (from, to) => {
+    if (whole) return;
     if (to - from >= SILENCE_S || (to - from >= SILENCE_ASKED_S && afterAsking(from))) events.push({ atto: 'silenzio', come: 'dubbio', forma: `${Math.round(to - from)} secondi senza parole`, s: from, end: to });
   };
-  let heard = 0; // stretches may overlap (recording-text.js): the silence goes by the time, the text by its order
-  for (const w of [...words].sort((a, b) => a[0] - b[0])) { silent(heard, w[0]); heard = Math.max(heard, w[1]); }
-  silent(heard, endS);
+  let until = 0; // stretches may overlap (recording-text.js): the silence goes by the time, the text by its order
+  for (const w of [...words].sort((a, b) => a[0] - b[0])) { silent(until, w[0]); until = Math.max(until, w[1]); }
+  silent(until, endS);
   events.sort((a, b) => a.s - b.s);
 
   let state = first === 'segreta' ? 'sospesa' : first;
@@ -362,16 +408,18 @@ function boundary(words, start, durationS) {
   const acts = [];
   const listen = [];
   const note = (e, atto, dubbio, motivo) => { const a = { atto, s: round(e.s), minuto: minute(e.s), forma: e.forma, desunto: !!motivo, dubbio, motivo: motivo || null }; acts.push(a); return a; };
-  const hear = (e, motivo) => listen.push({ s: round(e.s), minuto: minute(e.s), motivo });
+  const hear = (e, motivo, fino) => listen.push(Object.assign({ s: round(e.s), minuto: minute(e.s), motivo }, fino === undefined ? {} : { fino: minute(fino) }));
+  /** Somebody heard this stretch up to its end: that it goes on, or, when their mark ends it, that it stops. */
+  const settled = (from, to, stopped) => whole || marks.some((m) => m.minuto === minute(from) && secondsOf(m.fino) >= Math.floor(to) && (m.risposta === 'IN CORSO' || stopped));
   const enter = (s) => { state = 'aperta'; since = s; proof = s; pending = null; secret = false; closure = null; };
   const leave = (e, s, to) => {
-    if (since !== null) mute(s);
+    if (since !== null) mute(s, e.atto === 'ascolto');
     if (since !== null && s > since) open.push([since, s]);
     since = null; state = to; left = { s, dubbio: e.come === 'dubbio' };
     if (!left.dubbio) guessed = null;
   };
   /** An open stretch where nothing formal is heard for so long: it stays, and somebody listens. */
-  const mute = (s) => { if (s - proof > PROOF_S[1]) hear({ s: proof }, `${Math.round((s - proof) / 60)} minuti aperti senza un atto della seduta`); };
+  const mute = (s, stopped) => { if (s - proof > PROOF_S[1] && !settled(proof, s, stopped)) hear({ s: proof }, `${Math.round((s - proof) / 60)} minuti aperti senza un atto della seduta`, s); };
   const drop = () => { if (pending) hear(pending, `ripresa possibile: «${pending.forma}», senza un secondo atto che la provi`); pending = null; };
   /** After a closure or a secret sitting, or so soon after an exit, nothing but a declared act resumes. */
   const mustDeclare = (e) => state === 'chiusa' || secret || (left !== null && e.s - left.s < AGAIN_S);
@@ -381,7 +429,10 @@ function boundary(words, start, durationS) {
       const p = pending;
       const what = state === 'mai_aperta' ? 'apertura' : 'ripresa';
       note(p, what, true, `${what} desunta: nessuno la dichiara, il primo atto della seduta è «${p.forma}» e lo prova «${e.forma}» al minuto ${minute(e.s)}`);
-      hear(p, `${what} desunta`);
+      // DEC-052, 2A: anybody can say it, so until there is a measure somebody listens to that minute too
+      const passage = (x, which) => (state === 'sospesa' && x.come === 'punto' ? `${what} desunta: ${which} è il passaggio a un punto dell'ordine del giorno, e non si sa chi parla` : null);
+      hear(p, passage(p, 'il primo atto') || `${what} desunta`);
+      if (passage(e, '')) hear(e, passage(e, 'l\'atto che la prova'));
       if (guessed === null) guessed = open.length;
       enter(p.s);
       proof = e.end;
@@ -394,6 +445,22 @@ function boundary(words, start, durationS) {
 
   if (first === 'aperta') { note({ s: 0, forma: 'parte legata' }, 'continua', false, 'la parte precedente finisce a seduta aperta'); enter(0); }
   for (const e of events) {
+    if (e.atto === 'ascolto') {
+      if (e.going && state === 'aperta') { mute(e.s); proof = e.s; continue; }
+      drop();
+      if (e.going) {
+        note(e, state === 'mai_aperta' || e.starts ? 'apertura' : 'ripresa', false).ascolto = true;
+        guessed = null;
+        enter(e.s);
+      } else if (state === 'aperta' || (e.shut && state !== 'chiusa')) {
+        // a closure or a secret sitting stays one: only a declared act, or a person, resumes after it
+        const act = Object.assign(note(e, e.shut ? 'chiusura' : 'sospensione', false), { ascolto: true });
+        leave(e, e.end, e.shut ? 'chiusa' : 'sospesa');
+        closure = { act, after: 0 };
+      }
+      secret = !e.going && (secret || e.secret);
+      continue;
+    }
     if (e.atto === 'commiato' || (e.atto === 'consenso' && !afterAsking(e.s))) continue;
     if (e.atto === 'apertura' || e.atto === 'ripresa' || (e.atto === 'accenno' && state === 'aperta')) {
       if (e.come === 'detto' && state !== 'aperta' && mustDeclare(e)) {
@@ -420,7 +487,7 @@ function boundary(words, start, durationS) {
       else if (e.come !== 'cortesia') {
         note(e, 'atto dopo la chiusura', true, 'resta fuori: dopo una chiusura riapre solo un atto dichiarato');
         closure.after += 1;
-        if (!closure.act.dubbio && (closure.after >= 2 || e.s - closure.act.s >= LATE_S)) {
+        if (!closure.act.dubbio && !closure.act.ascolto && (closure.after >= 2 || e.s - closure.act.s >= LATE_S)) {
           Object.assign(closure.act, { dubbio: true, motivo: `dopo si sentono atti della seduta, il primo dubbio al minuto ${minute(e.s)}` });
           hear(closure.act, 'chiusura contraddetta da atti della seduta sentiti dopo');
         }
@@ -454,9 +521,23 @@ function boundary(words, start, durationS) {
   drop();
   const last = state;
   if (since !== null) leave({}, endS, state);
-  if (last === 'aperta') hear({ s: endS }, 'la registrazione finisce a seduta aperta');
-  return { stato_iniziale: first, stato_finale: secret && last !== 'chiusa' ? 'segreta' : last, atti: acts.sort((a, b) => a.s - b.s), aperta: open.map(([a, b]) => ({ da_s: round(a), a_s: round(b) })),
+  if (marks.some((m) => m.quanto === 'intero' && (m.risposta === 'IN CORSO') !== (last === 'aperta'))) throw new Error('ascolto_incompleto: tutta la registrazione');
+  if (last === 'aperta' && !settled(endS, endS)) hear({ s: endS }, 'la registrazione finisce a seduta aperta', endS);
+  const out = { stato_iniziale: first, stato_finale: secret && last !== 'chiusa' ? 'segreta' : last, atti: acts.sort((a, b) => a.s - b.s), aperta: open.map(([a, b]) => ({ da_s: round(a), a_s: round(b) })),
     fuori: outside(open, acts, first, endS), da_ascoltare: listen };
+  return marks.length ? Object.assign(out, compared(marks, events, boundary(words, start, durationS))) : out;
+}
+
+/** The marks as they stay in the file, each with what the program alone had asked there and whether it had
+ *  said the same; `programma`, the open stretches without them. It is the measure of DEC-052. */
+function compared(marks, events, alone) {
+  const inside = (s) => alone.aperta.some((x) => s >= x.da_s && s < x.a_s);
+  return { ascolto: marks.map((m) => {
+    const asked = alone.da_ascoltare.find((x) => x.minuto === m.minuto && !x.fino === (m.quanto === 'minuto'));
+    const e = events.find((x) => x.atto === 'ascolto' && minute(x.s) === m.minuto);
+    const same = m.quanto === 'intero' ? null : (m.quanto === 'tratto' || inside(round(e.end))) === (m.risposta === 'IN CORSO');
+    return Object.assign({}, m, { motivo: asked ? asked.motivo : null, come_il_programma: same });
+  }), programma: alone.aperta };
 }
 
 /** What stays out: that it exists, when and how long, never a word (the same section 2). */
@@ -491,15 +572,15 @@ function openText(words, open) {
 /* ----- context switch: module under plain Node, adapter inside n8n ------- */
 
 if (typeof $input === 'undefined') {
-  module.exports = { STATES, SILENCE_S, SILENCE_ASKED_S, ASKED_FOR_S, AGAIN_S, PROOF_S, LATE_S, BREATH_S, minute, actsOf, boundary, openText };
+  module.exports = { STATES, ANSWERS, HEARD, LISTENERS, EXTENTS, SILENCE_S, SILENCE_ASKED_S, ASKED_FOR_S, AGAIN_S, PROOF_S, LATE_S, BREATH_S, minute, actsOf, boundary, openText };
   return;
 }
 
 /* n8n Code node, "Run Once for Each Item" — the adapter. It reads `text` (recording-text.js),
- * `start_state` and `duration_s`; it writes `confine`, `testo` (empty when no formal act opens the
+ * `start_state`, `duration_s` and `ascolto`, what a person heard, if anybody did; it writes `confine`, `testo` (empty when no formal act opens the
  * sitting), its words and its SHA-256, and drops `text`: the whole text goes no further. */
 const words = $json.text.words;
-const b = boundary(words, $json.start_state, $json.duration_s);
+const b = boundary(words, $json.start_state, $json.duration_s, $json.ascolto);
 const testo = openText(words, b.aperta);
 Object.assign($json, { confine: b, testo, transcript_source: $json.text.transcript_source, parole_testo: words.length,
   parole_seduta: testo ? testo.replace(/^\[\d+:\d\d\] /gm, '').split(/\s+/).filter(Boolean).length : 0,
