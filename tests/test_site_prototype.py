@@ -140,6 +140,12 @@ def test_venue_collapses_above_three():
     assert [(r["venue"], len(r["events"])) for r in rows] == [("Teatro", 4), (None, 1), (None, 1), (None, 1)], rows
 
 
+def test_dec_054_the_dates_of_a_venue_stay_together_when_only_some_have_a_municipality():
+    # T-GEO-20
+    evs = [ev(f"v{i}", "za", ("V", None)[i % 2], venue="Teatro", start=f"2026-12-{25 + i}") for i in range(4)]
+    assert [(r["venue"], len(r["events"])) for r in section(evs)["rows"]] == [("Teatro", 4)]
+
+
 def test_two_venues_with_one_name_in_two_zones_stay_two():
     evs = [ev(f"{z}{i}", z, "V", venue="Parrocchia", start=f"2026-12-{25 + i}") for z in ("zb", None) for i in range(4)]
     assert [len(r["events"]) for r in section(evs, "municipality")["rows"]] == [4, 4]
@@ -365,6 +371,14 @@ def test_dec_108_every_source_is_named_linked_if_it_can_be_and_the_minute_is_of_
     assert 'href="https://example.org/a"' in html and 'href="https://example.org/b"' in html
     assert "Fonti: Testata A, minuto 42 , Testata B , Testata C " in text(html), text(html)
     assert "Commissione di prova · seduta dell’8 dicembre 2026" in text(html) and "Fonte: Testata inventata " in text(page([], news=[told("n", "za", "V")]))
+
+
+def test_dec_054_a_text_without_a_municipality_is_on_its_page_and_on_no_other():
+    # T-GEO-20
+    items = [told("a cavallo", "zb", None)]
+    assert sections_of(items, zone="zb") == [("zone", ["a cavallo"])] and sections_of(items, zone="za") == [] == sections_of(items, whole=True)
+    for zone in ZONES:
+        assert not re.search(r"\b(None|null)\b", text(page([], zone, items, items))), zone
 
 
 def test_a_malformed_item_is_left_out_and_counted_and_the_rest_is_built():
