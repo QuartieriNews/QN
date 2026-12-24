@@ -309,9 +309,9 @@ schede: certa. Il fatto resta `qn:roma:nws:<chiave del comunicato>-f1`, con due 
   non si rinnova (proposta del builder): una corsa fermata finisce di scrivere il nodo in corso, e
   nella prova del 24 dicembre 2026 lo ha fatto per 12 secondi dopo lo stop. Il flusso è
   suo, mai dentro l'esecuzione della raccolta: se è la raccolta a chiamarlo, lo chiama senza
-  aspettarlo, e un suo errore non la ferma. Imposta i 300 secondi e smette di prendere lavoro a 4
-  minuti dall'inizio dell'esecuzione, come i flussi di A («I limiti misurati»); quello che non ci sta
-  va alla corsa dopo.
+  aspettarlo, e un suo errore non la ferma. Si ferma a 290 secondi e non comincia un altro giro di
+  giudizi dopo 200 dall'inizio dell'esecuzione («I limiti misurati» di A); quello che non ci sta va
+  alla corsa dopo.
 - Un testo cambiato alla fonte oggi non si vede: `news-parse.js` non rilegge un URL già visto. Il
   raggruppamento lavora sul record come è stato letto la prima volta; accorgersi delle modifiche
   tocca a un passo successivo (CONTRATTI, sezione 2, dice che cosa cambia allora).
@@ -320,7 +320,13 @@ schede: certa. Il fatto resta `qn:roma:nws:<chiave del comunicato>-f1`, con due 
   riprende. Riaccesi, lo restano anche se quella corsa si interrompe: le corse aperte prima si pagano
   ancora e non contano più (`perdonate`). Li fermano allo stesso modo tre corse
   tagliate di fila, perché quello che hanno pagato può mancare dalle righe, e la spesa massima non lo
-  vede. Per quella spesa una chiamata che non dice quanto ha usato pesa come la media delle altre.
+  vede. Per quella spesa una chiamata che non dice quanto ha usato pesa come la media delle altre, o,
+  se non lo dice nessuna, 0,001 $: più del doppio di una chiamata media della prova.
+- Una chiamata che il servizio non prende (429) non è una risposta mancata, e la corsa dopo la rifà.
+  Se il motivo è il credito finito, la corsa non comincia altri gruppi di chiamate e avvisa anche per
+  una sola. Un limite di frequenza avvisa solo quando le ha fermate tutte.
+- Una corsa scrive al massimo 500 fatti, e la corsa dopo continua: circa 200 secondi, così la
+  scrittura finisce prima della presa.
 - **Esecuzioni di n8n.** Il piano Starter ne ha 2.500 al mese, già strette (`WORKSTREAM_A.md`,
   sezione 4). La prova mette più file in un'esecuzione, circa una per giorno di dati: una trentina
   in tutto. In esercizio ogni avvio è una corsa: chiamato dalla raccolta ogni ora, circa 720 al

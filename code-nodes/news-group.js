@@ -1018,6 +1018,11 @@ function counts(facts) {
  * `uso` is the list of the calls of the row, each with its run, its place among the calls of the
  * run (`ordine`) and what was wrong with its answer (`motivo`). */
 const PRESA_MS = 10 * 60 * 1000;
+/** The rows of facts a run writes at most, the next one goes on: a row takes about 0.4 seconds, so
+ *  they end before the lease does. */
+const MAX_FATTI = 500;
+/** Dollars of a call when no call has said its use: more than twice an average call of the trial. */
+const USD_IGNOTO = 0.001;
 const object = (v) => (typeof v === 'string' && v !== '' ? JSON.parse(v) : {});
 const callsOf = (r) => [].concat(object(r.uso)).filter((c) => c.execution_id);
 const answersOf = (rows, tipo) => rows.filter((r) => r && r.tipo === tipo);
@@ -1061,6 +1066,11 @@ function pendingFiles({ elenco, rows, stato, da, a, max }) {
   return { files: sorted.slice(0, max), restano: sorted.slice(max).map((f) => f.inizio), persi: [...pending].filter((i) => !files.has(i)) };
 }
 
+/** A call the service did not take, and one it did not take because the account has no credit: the
+ *  motives of `readAnswer` in news-model.js. */
+const refused = (r) => /^http_429(?: |$)/.test(r.motivo || '');
+const noCredit = (r) => /^http_429 .*\b(?:insufficient_quota|credit_balance_exhausted)\b/.test(r.motivo || '');
+
 /** The answers missed in a row up to the end of this run, those of the runs left open included, in
  *  the order of the calls: a row asked again keeps its place in the table. Once they stop the steps
  *  they stay. A call saved without its `motivo` has the outcome of its row. */
@@ -1079,17 +1089,20 @@ function missedInARow({ rows, stato, execution_id }) {
 /** Whether runs cut one after the other stop the steps (section 6): until `riaccendi`. */
 const cutRuns = (stato) => Boolean(stato && (stato.tagliate || openRuns(stato).length >= TENTATIVI));
 
-/** What a run may spend: nothing once answers missed in a row stopped the steps, or runs cut one
- *  after the other, which may have paid for answers that no row holds (`tagliate`: it lasts until
+/** What a run may spend: nothing more once one of its calls found the account without credit (the
+ *  next run asks again), once answers missed in a row stopped the steps, or runs cut one after the
+ *  other, which may have paid for answers that no row holds (`tagliate`: it lasts until
  *  `riaccendi`), or the spend reached its bound (sections 6 and 8). A call that does not say its use
- *  counts as much as the others do on average. */
+ *  counts as much as the others do on average, or `USD_IGNOTO`. */
 function mayAsk({ rows, stato, tetto_usd, execution_id }) {
+  if (rows.some((r) => String(r.execution_id) === String(execution_id) && noCredit(r))) return { ok: false, motivo: 'credito_finito' };
   if (stepsHalted(missedInARow({ rows, stato: stato || {}, execution_id: execution_id || '' }))) return { ok: false, motivo: 'mancate_di_fila' };
   if (!(tetto_usd >= 0)) throw new Error('tetto_missing');
   if (cutRuns(stato)) return { ok: false, motivo: 'corse_tagliate' };
   const calls = rows.flatMap(callsOf);
+  const said = calls.filter((c) => c.uso).length;
   const known = rows.reduce((t, r) => t + (Number(r.usd) || 0), 0);
-  if (known * (calls.length / (calls.filter((c) => c.uso).length || calls.length || 1)) >= tetto_usd) return { ok: false, motivo: 'tetto_di_spesa' };
+  if (known + (calls.length - said) * (known / said || USD_IGNOTO) >= tetto_usd) return { ok: false, motivo: 'tetto_di_spesa' };
   return { ok: true, motivo: null };
 }
 
@@ -1229,7 +1242,7 @@ function lostRows({ rows, files, persi, records }) {
 /** Step 5 of a run, for the two rules: the facts to write and what closes the run: the files read,
  *  the state, the calls to pay (those of the runs left open too), the numbers of the report. A fact
  *  is written when it is new, changed, or decided by another version of the rules of its sources
- *  (`versione`). `righe`: the rows of `staging_B_schede` to write. */
+ *  (`versione`), at most `MAX_FATTI` of them. `righe`: the rows of `staging_B_schede` to write. */
 function closeRun({ rows: read, tabelle, stato, files, persi, records, fermi, senza_pagina, restano, rimandati, execution_id, now, tetto_usd, versione }) {
   const me = String(execution_id);
   const perdute = lostRows({ rows: read, files, persi, records });
@@ -1252,6 +1265,7 @@ function closeRun({ rows: read, tabelle, stato, files, persi, records, fermi, se
     regole[regola] = Object.assign(counts(run.facts), { posti: run.posti.length, in_attesa: run.richieste_schede.length - left.length + Number(run.richiesta_giudizio !== null),
       trattiene: run.trattiene, righe_doppie: answersOf(tabelle[regola], 'fatto').length - written.size, categorie_prima_della_corsa: categorie });
   }
+  const later = scrivi.splice(MAX_FATTI).length;
   const open = new Set(attesa.map((r) => r.inizio));
   const before = reading(rows);
   const done = (files || []).map((f) => f.inizio).filter((i) => !open.has(i));
@@ -1270,7 +1284,7 @@ function closeRun({ rows: read, tabelle, stato, files, persi, records, fermi, se
   const mine = answers.filter((r) => String(r.execution_id) === me);
   const motivi = {};
   for (const r of mine) if (r.motivo) add(motivi, r.motivo);
-  const limited = mine.length > 0 && mine.every((r) => r.motivo === 'http_429');
+  const limited = mine.length > 0 && mine.every(refused);
   const avviso = mayAsk({ rows, stato, tetto_usd, execution_id }).motivo || (limited ? 'http_429' : null);
   return { scrivi, calls, fermata: stepsHalted(mancate), avviso,
     righe: [{ chiave: 'lettura', tipo: 'lettura', risposta: JSON.stringify(lettura), execution_id: me, scritto_il: now }]
@@ -1279,7 +1293,7 @@ function closeRun({ rows: read, tabelle, stato, files, persi, records, fermi, se
     rapporto: Object.assign({ execution_id: me, now, avviso, corse_tagliate: stato.aperte || [], file_letti: done.length, file_che_restano: (restano || []).length,
       file_in_tutto: lettura.letti.length, record: saved.records.length, record_rimandati: rimandati || 0, record_senza_pagina: Object.values(pagine).filter((n) => n < TENTATIVI).length,
       record_fermi: stopped.length, fermi: stopped, chiamate: { schede: sent.filter((c) => c.passo === 'schede').length, giudizi: sent.filter((c) => c.passo === 'giudizio').length,
-        senza_uso: sent.filter((c) => !c.uso).length, senza_uso_in_tutto: all.filter((c) => !c.uso).length }, motivi, segnalibro, fatti_scritti: scrivi.length, regole,
+        senza_uso: sent.filter((c) => !c.uso).length, senza_uso_in_tutto: all.filter((c) => !c.uso).length }, motivi, segnalibro, fatti_scritti: scrivi.length, fatti_da_scrivere: later, regole,
       righe_lette: rows.length, usd_in_tutto: Math.round(rows.reduce((t, r) => t + (Number(r.usd) || 0), 0) * 1e6) / 1e6 }, answerCounts(rows)) };
 }
 
