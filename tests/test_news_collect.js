@@ -2,8 +2,9 @@
 /**
  * Executable acceptance for code-nodes/news-collect.js: the hourly collection of channel B
  * (docs/pilota/CONTRATTI.md, section 7, «B · Notizie»: «Fonti», «Raccolta», «Originali»):
- * robots.txt once a day per host and its matching, the answers that stop a host, the
- * files and register of a run, Rome days (Spec v2.5 T17), and the n8n adapter evaluated
+ * robots.txt once a day per host and its matching, the answers that stop a host, the daily
+ * retry of a host stopped by server errors (T-B-RC), the files and register of a run, Rome
+ * days (Spec v2.5 T17), and the n8n adapter evaluated
  * from the exact committed file with stubbed $input/$json/$getWorkflowStaticData. Every
  * robots file and page is invented (DEC-109, DEC-031 point 4).
  *
@@ -186,6 +187,160 @@ check('origin and path without the URL global', m.urlParts('https://WWW.Esempio-
 check('an origin without a path has the root path', m.urlParts('https://esempio-inventato.it').pathname, '/');
 check('the node does not use the URL global, which n8n does not have', /new URL\(/.test(fs.readFileSync(FILE, 'utf8')), false);
 
+console.log('T-B-RC the daily retry of a host stopped by server errors (CONTRATTI section 7, B, «Raccolta»)');
+{
+  const CC = 'carabinieri.it';
+  const one = (state, now, answer) => m.afterPages({ state, now, started_at: now, answers: [Object.assign({ source_id: CC }, answer)] });
+  const robotsOf = (state, now, answer) => m.afterRobots({ state, now, answers: [Object.assign({ source_id: CC }, answer)] });
+  const asked = (state, now) => m.planRun({ state, now }).robots.map((r) => r.source_id);
+  const rules = { statusCode: 200, headers: { 'content-type': 'text/plain' }, body: ROBOTS_FEEDS };
+  const listing = ok('<html><body>elenco inventato</body></html>', 'text/html');
+  // 22:08 UTC on 10 November is 23:08 in Rome; 23:07 UTC is already 11 November there (Spec v2.5 T17).
+  const STOP_AT = '2026-11-10T22:08:30Z';
+  const SAME_DAY = '2026-11-10T22:50:00Z';
+  const NEXT_DAY = '2026-11-10T23:07:00Z';
+  const NEXT_DAY_LATER = '2026-11-11T08:07:00Z';
+  const DAY_AFTER = '2026-11-11T23:07:00Z';
+  let down = r1.state;
+  for (let i = 0; i < m.ERRORS_TO_STOP; i += 1) down = one(down, STOP_AT, { statusCode: 503, body: '' }).state;
+  const stopOf = (state) => state.hosts[CC].stopped;
+
+  check('T-B-RC-01 a streak of server errors stops the host until the daily retry', [stopOf(down).resume, m.resumeOf(down.hosts[CC])], ['daily', 'daily']);
+  check('T-B-RC-01 a signal that stops waits for the owner',
+    ['HTTP 403', 'HTTP 429', 'HTTP 401'].map((x) => stopOf(one(r1.state, LATER, { statusCode: Number(x.slice(5)), body: '' }).state).resume), ['owner', 'owner', 'owner']);
+  check('T-B-RC-01 so does a stop decided on robots.txt', [disallow.state.hosts['abitarearoma.it'].stopped.resume,
+    stopOf(missing.state).resume, stopOf(redirect.state).resume], ['owner', 'owner', 'owner']);
+  let robotsDown = plan.state;
+  for (let i = 0; i < m.ERRORS_TO_STOP; i += 1) robotsDown = robotsOf(robotsDown, STOP_AT, { statusCode: null, headers: {}, body: '', error: 'timeout of 60000ms exceeded' }).state;
+  check('T-B-RC-01 a streak on robots.txt is a stop of the same kind', [stopOf(robotsDown).reason, stopOf(robotsDown).resume], ['robots.txt: 5 server errors in a row', 'daily']);
+  check('T-B-RC-01 the register says how each stopped host resumes',
+    one(one(down, STOP_AT, { statusCode: 503, body: '' }).state, STOP_AT, { statusCode: 503, body: '' }).log.stopped,
+    [{ source_id: CC, since: STOP_AT, reason: '5 server errors in a row', resume: 'daily' }]);
+
+  check('T-B-RC-01 and which wait for the owner, on a page and on robots.txt',
+    [one(r1.state, LATER, { statusCode: 403, body: '' }).log.stopped,
+      m.afterPages({ state: missing.state, now: LATER, started_at: NOW, answers: [] }).log.stopped],
+    [[{ source_id: CC, since: LATER, reason: 'HTTP 403', resume: 'owner' }], [{ source_id: CC, since: NOW, reason: 'robots.txt: HTTP 404', resume: 'owner' }]]);
+  check('T-B-RC-02 the day of the stop the host is not tried again', [asked(down, SAME_DAY).includes(CC), m.planRun({ state: down, now: SAME_DAY }).state.hosts[CC].retrying], [false, false]);
+  const retryPlan = m.planRun({ state: down, now: NEXT_DAY });
+  check('T-B-RC-02 the first run of the next Rome day asks its robots.txt (T17)', [retryPlan.robots.map((r) => r.source_id).includes(CC), retryPlan.state.hosts[CC].retrying], [true, true]);
+  check('T-B-RC-02 a retry planned is the retry of its day, even when its run goes no further', asked(retryPlan.state, NEXT_DAY_LATER).includes(CC), false);
+  // Hourly runs at :07 whose retry always fails on robots.txt: the instants at which the stopped host is asked.
+  const retriesOver = (stopAt, first, runs) => {
+    let st0 = r1.state;
+    for (let i = 0; i < m.ERRORS_TO_STOP; i += 1) st0 = one(st0, stopAt, { statusCode: 503, body: '' }).state;
+    const hits = [];
+    for (let i = 0; i < runs; i += 1) {
+      const now = new Date(Date.parse(first) + i * 3600000).toISOString().replace('.000Z', 'Z');
+      const p = m.planRun({ state: st0, now });
+      if (p.robots.some((r) => r.source_id === CC)) hits.push(now);
+      st0 = m.afterRobots({ state: p.state, now, answers: p.robots.filter((r) => r.source_id === CC).map(() => ({ source_id: CC, statusCode: 503, headers: {}, body: '' })) }).state;
+      st0 = m.afterPages({ state: st0, now, started_at: now, answers: [] }).state;
+    }
+    return hits;
+  };
+  check('T-B-RC-02 the day of 25 hours has one retry, at its first run, and the next day has its own (T17)',
+    retriesOver('2026-10-24T20:00:00Z', '2026-10-24T20:07:00Z', 28), ['2026-10-24T22:07:00Z', '2026-10-25T23:07:00Z']);
+  check('T-B-RC-02 so has the day of 23 hours (T17)',
+    retriesOver('2026-03-28T20:00:00Z', '2026-03-28T20:07:00Z', 28), ['2026-03-28T23:07:00Z', '2026-03-29T22:07:00Z']);
+
+  const allowed = robotsOf(retryPlan.state, NEXT_DAY, rules);
+  check('T-B-RC-03 rules that allow the page let the retry go on to it, the host still stopped',
+    [allowed.pages.map((x) => x.source_id), Boolean(stopOf(allowed.state)), allowed.events[0].outcome, allowed.events[0].retry, allowed.stopped_now],
+    [[CC], true, 'allowed', true, []]);
+  const back = one(allowed.state, NEXT_DAY, listing);
+  check('T-B-RC-03 a page that answers lifts the stop and is saved',
+    [stopOf(back.state), back.state.hosts[CC].errors_in_row, back.state.hosts[CC].retrying, back.files.length, back.log.hosts[0].retry, back.log.hosts[0].resumed, back.log.stopped, back.alert_file_name],
+    [null, 0, false, 1, true, true, [], null]);
+  check('T-B-RC-03 from then on the host is read as any other', [asked(back.state, NEXT_DAY_LATER).includes(CC),
+    m.afterRobots({ state: back.state, now: NEXT_DAY_LATER, answers: [] }).pages.map((x) => x.source_id).includes(CC)], [false, true]);
+  const answered = one(allowed.state, NEXT_DAY, { statusCode: 404, body: '' });
+  check('T-B-RC-03 an answer that is not a server error lifts the stop too', [stopOf(answered.state), answered.log.hosts[0].outcome, answered.log.hosts[0].resumed], [null, 'error', true]);
+
+  const robotsFail = robotsOf(retryPlan.state, NEXT_DAY, { statusCode: 503, headers: {}, body: '' });
+  check('T-B-RC-04 a retry whose robots.txt fails asks no page and leaves the stop as it was, with no alert',
+    [robotsFail.pages, stopOf(robotsFail.state), robotsFail.state.hosts[CC].errors_in_row, robotsFail.stopped_now, robotsFail.events[0].outcome, robotsFail.events[0].reason, robotsFail.events[0].retry],
+    [[], { at: STOP_AT, reason: '5 server errors in a row', resume: 'daily' }, 5, [], 'stopped', 'robots.txt: HTTP 503', true]);
+  check('T-B-RC-04 it is not tried again that day, and it is the day after',
+    [asked(robotsFail.state, NEXT_DAY_LATER).includes(CC), asked(robotsFail.state, DAY_AFTER).includes(CC)], [false, true]);
+  const robotsMoved = robotsOf(retryPlan.state, NEXT_DAY, { statusCode: 301, headers: { location: '/robots.txt/' }, body: '' });
+  check('T-B-RC-04 a robots.txt moved within its host ends the retry of the day', [robotsMoved.pages, robotsMoved.state.hosts[CC].retrying, stopOf(robotsMoved.state).resume], [[], false, 'daily']);
+  check('T-B-RC-04 so does a run that brings no answer for it', m.afterRobots({ state: retryPlan.state, now: NEXT_DAY, answers: [] }).state.hosts[CC].retrying, false);
+
+  const pageFail = one(allowed.state, NEXT_DAY, { statusCode: null, headers: {}, body: '', error: 'timeout of 60000ms exceeded' });
+  check('T-B-RC-05 a retry whose page fails leaves the stop as it was, with no alert',
+    [stopOf(pageFail.state), pageFail.state.hosts[CC].errors_in_row, pageFail.log.stopped_now, pageFail.alert_file_name, pageFail.log.hosts[0].outcome, pageFail.log.hosts[0].reason, pageFail.log.hosts[0].resumed],
+    [{ at: STOP_AT, reason: '5 server errors in a row', resume: 'daily' }, 5, [], null, 'stopped', 'timeout of 60000ms exceeded', false]);
+  check('T-B-RC-05 the next runs of that day ask it nothing', [asked(pageFail.state, NEXT_DAY_LATER).includes(CC),
+    m.afterRobots({ state: m.planRun({ state: pageFail.state, now: NEXT_DAY_LATER }).state, now: NEXT_DAY_LATER, answers: [] }).pages.map((x) => x.source_id).includes(CC)], [false, false]);
+  check('T-B-RC-05 a retry without an answer for its page ends with the run',
+    m.afterPages({ state: allowed.state, now: NEXT_DAY, started_at: NEXT_DAY, answers: [] }).state.hosts[CC].retrying, false);
+
+  const refused = robotsOf(retryPlan.state, NEXT_DAY, { statusCode: 403, headers: {}, body: '' });
+  check('T-B-RC-06 a signal that stops on the retry hands the host to the owner, with an alert',
+    [stopOf(refused.state), refused.stopped_now, refused.pages, asked(refused.state, DAY_AFTER).includes(CC)],
+    [{ at: NEXT_DAY, reason: 'robots.txt: HTTP 403', resume: 'owner' }, [{ source_id: CC, reason: 'robots.txt: HTTP 403' }], [], false]);
+  const throttled = one(allowed.state, NEXT_DAY, { statusCode: 429, headers: {}, body: '' });
+  check('T-B-RC-06 on the page as well', [stopOf(throttled.state).resume, throttled.log.stopped_now.length, throttled.alert_file_name !== null, throttled.log.hosts[0].resumed, asked(throttled.state, DAY_AFTER).includes(CC),
+    throttled.log.stopped.map((x) => x.resume)], ['owner', 1, true, false, false, ['owner']]);
+  const page = robotsOf(retryPlan.state, NEXT_DAY, { statusCode: 200, headers: { 'content-type': 'text/html' }, body: '<head><title>Pagina inventata</title></head>' });
+  check('T-B-RC-06 a page where the rules should be, on the retry, stops it for the owner too',
+    [stopOf(page.state).resume, page.pages, page.stopped_now.length, asked(page.state, DAY_AFTER).includes(CC)], ['owner', [], 1, false]);
+  const closed = robotsOf(retryPlan.state, NEXT_DAY, { statusCode: 200, headers: { 'content-type': 'text/plain' }, body: 'User-agent: *\nDisallow: /in-vostro-aiuto/\n' });
+  check('T-B-RC-06 rules that now disallow the page stop it for the owner', [stopOf(closed.state).reason, stopOf(closed.state).resume, closed.pages], ['robots.txt disallows the page', 'owner', []]);
+
+  const blocked = ['HTTP 403', 'HTTP 429', 'captcha', 'block page', 'login page', 'redirect to https://x.invalid/', 'robots.txt disallows the page',
+    'robots.txt unreadable: an HTML page instead of the rules', 'robots.txt: HTTP 404'];
+  const stateWith = (stopped, extra) => { const st0 = JSON.parse(JSON.stringify(r1.state)); Object.assign(st0.hosts[CC], { stopped }, extra); return st0; };
+  check('T-B-RC-07 a host stopped by anything else is never tried again, whatever the day',
+    blocked.map((reason) => asked(stateWith({ at: STOP_AT, reason, resume: 'owner' }), '2026-12-01T08:07:00Z').includes(CC)), blocked.map(() => false));
+  check('T-B-RC-08 a stop written before stops said how they resume is read by its reason',
+    [['5 server errors in a row', true], ['robots.txt: 5 server errors in a row', true], ['HTTP 403', false], ['block page', false], [undefined, false]]
+      .map(([reason]) => asked(stateWith({ at: STOP_AT, reason }), NEXT_DAY).includes(CC)), [true, true, false, false, false]);
+  check('T-B-RC-08 and is not tried on its own day', asked(stateWith({ at: STOP_AT, reason: '5 server errors in a row' }), SAME_DAY).includes(CC), false);
+  check('T-B-RC-08 a state edited by hand never makes another stop a daily one, and a streak marked for the owner stays his',
+    [{ at: STOP_AT, reason: 'HTTP 403', resume: 'daily' }, { at: STOP_AT, reason: '5 server errors in a row', resume: 'owner' }]
+      .map((stopped) => [m.resumeOf({ stopped }), asked(stateWith(stopped), NEXT_DAY).includes(CC)]), [['owner', false], ['owner', false]]);
+  check('T-B-RC-08 a streak whose time does not read waits for the owner, and the run goes on',
+    [undefined, 'ieri', 5, '2026-11-10T10:07:00+01:00'].map((at) => { const st0 = stateWith({ at, reason: '5 server errors in a row', resume: 'daily' });
+      const a = asked(st0, NEXT_DAY); return [a.includes(CC), a.length, m.afterPages({ state: st0, now: NEXT_DAY, started_at: NEXT_DAY, answers: [] }).log.stopped[0].resume]; }),
+    [1, 2, 3, 4].map(() => [false, 3, 'owner']));
+  check('T-B-RC-08 a stop after an older one that was cleared by hand waits for its own next day',
+    (() => { let st0 = stateWith(null, { retry_day: '2026-11-01' });
+      for (let i = 0; i < m.ERRORS_TO_STOP; i += 1) st0 = one(st0, STOP_AT, { statusCode: 500, body: '' }).state;
+      return [asked(st0, SAME_DAY).includes(CC), asked(st0, NEXT_DAY).includes(CC)]; })(), [false, true]);
+
+  const fragment = htmlRobots('<head><title>Pagina inventata</title></head>', 'text/html; charset=utf-8');
+  check('T-B-RC-09 a page served as HTML without a document tag is not an empty set of rules',
+    [fragment.state.hosts[CC].stopped.reason, fragment.state.hosts[CC].stopped.resume, fragment.pages.length],
+    ['robots.txt unreadable: an HTML page instead of the rules', 'owner', 0]);
+  check('T-B-RC-09 nor is an empty answer served as HTML', htmlRobots('', 'text/html').pages.length, 0);
+  check('T-B-RC-09 an empty robots.txt served as text is still no rule at all', htmlRobots('', 'text/plain').pages.map((x) => x.source_id), [CC]);
+  check('T-B-RC-09 an answer that opens with a tag and holds no rule is a page, whatever type it is served with',
+    ['text/plain', 'application/octet-stream', undefined].map((type) => htmlRobots('  <head><title>Pagina inventata</title></head>', type).pages.length), [0, 0, 0]);
+  check('T-B-RC-09 comments alone, served as text, are still no rule at all', htmlRobots('# <nessuna regola>\n', 'text/plain').pages.map((x) => x.source_id), [CC]);
+
+  const LATE = '2026-11-10T22:40:00Z';
+  const again = one(down, LATE, { statusCode: 503, body: '' });
+  check('T-B-RC-11 an answer for a stopped host outside its retry changes nothing: no count, no new stop, no alert',
+    [stopOf(again.state), again.state.hosts[CC].errors_in_row, again.log.stopped_now, again.alert_file_name, again.log.hosts[0].outcome],
+    [{ at: STOP_AT, reason: '5 server errors in a row', resume: 'daily' }, 5, [], null, 'stopped']);
+  check('T-B-RC-11 and a page of a stopped host is not saved', [one(down, LATE, listing).files, Boolean(stopOf(one(down, LATE, listing).state))], [[], true]);
+  const twice = m.afterPages({ state: allowed.state, now: NEXT_DAY, started_at: NEXT_DAY, answers: [
+    { source_id: CC, statusCode: 503, body: '' }, Object.assign({ source_id: CC }, listing)] });
+  check('T-B-RC-11 the retry is one answer: a second one in the run neither resumes the host nor alerts',
+    [stopOf(twice.state), twice.files, twice.log.stopped_now, twice.log.hosts.map((h) => [h.outcome, h.retry || false])],
+    [{ at: STOP_AT, reason: '5 server errors in a row', resume: 'daily' }, [], [], [['stopped', true], ['stopped', false]]]);
+  const robotsTwice = m.afterRobots({ state: retryPlan.state, now: NEXT_DAY, answers: [
+    { source_id: CC, statusCode: 503, headers: {}, body: '' }, { source_id: CC, statusCode: 503, headers: {}, body: '' }] });
+  check('T-B-RC-11 on robots.txt as well', [stopOf(robotsTwice.state).at, robotsTwice.state.hosts[CC].errors_in_row, robotsTwice.stopped_now, robotsTwice.events.map((e) => e.outcome)],
+    [STOP_AT, 5, [], ['stopped', 'stopped']]);
+  const blockedTwice = m.afterPages({ state: r1.state, now: LATER, started_at: NOW, answers: [
+    { source_id: CC, statusCode: 403, body: '' }, Object.assign({ source_id: CC }, listing)] });
+  check('T-B-RC-11 after a signal that stops, a later answer of the same host in the run is not read',
+    [blockedTwice.files, blockedTwice.log.stopped_now.length, blockedTwice.log.hosts.map((h) => h.outcome)], [[], 1, ['stopped', 'stopped']]);
+}
+
 console.log('n8n adapter — exact committed file, stubbed $input/$json/$getWorkflowStaticData');
 const src = fs.readFileSync(FILE, 'utf8');
 const store = {};
@@ -204,6 +359,18 @@ function runNode(json) {
   check('pages: the files and the register', [g.json.files.length, g.json.log_file_name], [1, 'notizie_20261110T220700Z.json']);
   check('the state persists between nodes', store.news_collect.hosts['abitarearoma.it'].robots_day, '2026-11-10');
   check('an unknown stage is a workflow error', /unknown stage/.test(thrown(() => runNode({ stage: 'altro' })) || ''), true);
+  // T-B-RC-10: the retry through the three nodes, on the state they share.
+  const CC = 'carabinieri.it';
+  for (let i = 0; i < m.ERRORS_TO_STOP; i += 1) runNode({ stage: 'pages', now: LATER, started_at: NOW, answers: [{ source_id: CC, statusCode: 503, body: '' }], robots_events: [] });
+  check('T-B-RC-10 the stop is in the state the nodes share', store.news_collect.hosts[CC].stopped.resume, 'daily');
+  const NEXT = '2026-11-10T23:07:00Z';
+  const p2 = runNode({ stage: 'plan', now: NEXT });
+  check('T-B-RC-10 plan: the next Rome day asks the robots.txt of the stopped host too', p2.json.robots.map((x) => x.source_id).includes(CC), true);
+  const r2 = runNode({ stage: 'robots', now: NEXT, answers: answers.filter((x) => p2.json.robots.some((y) => y.source_id === x.source_id)) });
+  check('T-B-RC-10 robots: its page is among the pages of the run', r2.json.pages.map((x) => x.source_id).includes(CC), true);
+  const g2 = runNode({ stage: 'pages', now: NEXT, started_at: NEXT, answers: [Object.assign({ source_id: CC }, ok('<html><body>elenco inventato</body></html>', 'text/html'))],
+    robots_events: r2.json.robots_events, robots_stopped: r2.json.robots_stopped });
+  check('T-B-RC-10 pages: the stop is lifted and the register says so', [store.news_collect.hosts[CC].stopped, g2.json.log.hosts[0].resumed, g2.json.log.stopped, g2.json.alert_file_name], [null, true, [], null]);
 }
 
 console.log('');

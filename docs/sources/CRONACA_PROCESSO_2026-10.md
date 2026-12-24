@@ -76,7 +76,8 @@ come R-C05 si applica dentro DEC-108.
   stampa) oppure, se DEC-108 lo ammette, una testata citata come tale. Un fatto scoperto
   solo dalla stampa si pubblica (a) dopo conferma ufficiale, oppure (b) se è riportato da
   almeno due testate indipendenti e attribuito («secondo Abitare a Roma e Roma Daily News…»). Due
-  articoli della stessa agenzia ripresa da più siti contano come una sola fonte.
+  articoli della stessa agenzia ripresa da più siti contano come una sola fonte. ⟶ Nel pilota la
+  soglia di (b) è quella di DEC-046, punto 1.
 - **R-C03 · Parole proprie, nessuna ripresa.** QN scrive dai fatti, non riassume
   l'articolo di un altro. Niente frasi, titoli o foto delle testate. Il link
   all'articolo è ammesso come riferimento; un estratto non lo è finché il legale non si
@@ -295,6 +296,10 @@ Che cosa dicono questi numeri:
   rapporto commerciale con un concorrente (P-19).
 
 ### 4.6 Giugno con la regola delle due fonti (11 ottobre)
+
+> La regola di questa prova è quella dell'11 ottobre. La soglia in vigore è in DEC-046, punto 1; come
+> si contano oggi gli editori lo dicono quel punto e la riga «Pubblicabile» di
+> `docs/pilota/CONTRATTI.md`, sezione 7 B.
 
 Dopo la decisione di DEC-108 per l'MVP, l'owner ha chiesto di rifare il mese con il flusso
 deciso, controllando che la raccolta prenda tutto e non si blocchi:
@@ -597,7 +602,8 @@ parere (D12).
 1. **Ruolo della stampa nella Cronaca:** DEC-108, quattro opzioni. Raccomandazione del
    builder: A subito; B quando ci sono la testata registrata e il permesso scritto delle
    testate aperte; C e D solo dopo il parere legale. **Deciso dall'owner l'11 ottobre per
-   l'MVP:** opzione C (fatto su due testate, articolo con parole proprie e testate citate)
+   l'MVP:** opzione C (fatto su due testate, soglia poi cambiata da DEC-046, punto 1;
+   articolo con parole proprie e testate citate)
    e nomi presi dai giornali con l'opzione B; la posizione per il lancio pubblico resta da
    decidere (DEC-108).
 2. **Registrazione della testata, da anticipare?** Serve per le liste stampa degli enti
