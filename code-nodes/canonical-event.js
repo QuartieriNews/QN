@@ -61,6 +61,11 @@ const SIGN_UP = /(?:iscri|prevend|prenot|bigliett|scont|promozion|offert|candida
 const MONTHS = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'];
 const DAY_WORDS = ['(?:primo|uno)', 'due', 'tre', 'quattro', 'cinque', 'sei', 'sette', 'otto', 'nove', 'dieci', 'undici', 'dodici', 'tredici', 'quattordici', 'quindici', 'sedici', 'diciassette', 'diciotto', 'diciannove',
   'venti', 'ventuno', 'ventidue', 'ventitr[eé]', 'ventiquattro', 'venticinque', 'ventisei', 'ventisette', 'ventotto', 'ventinove', 'trenta', 'trentuno'];
+/** Midnight written as an hour, not as the end of one: «a mezzanotte», «ore 24», «00:00», but not «dalle 21 alle 24» nor
+ *  «fino a mezzanotte». Facebook gives an event without an hour the one of midnight (PROVISIONAL, CONTRATTI.md section 7 C). */
+const RANGE = '(?:(?:dalle|ore) \\d{1,2}(?:[:.,]\\d\\d)?|\\d[:.]\\d\\d) ?(?:[-–—]|a(?:lle)?(?: ore)?) ?';
+const MIDNIGHT = new RegExp(`(?<!${RANGE}|\\b(?:fino|sino|entro) (?:(?:a|alle|alla|le|la) )?(?:ore )?)(?:mezzanotte|\\bmidnight\\b|(?<![\\d:.,])(?:24|00?):00(?!\\d)|(?<=\\b(?:d?alle|ore) )(?:24|00?)(?:[.,]00)?(?![:.,]?\\d))`, 'i');
+const writesMidnight = (source) => MIDNIGHT.test(written(source).replace(/\s+/g, ' ')); // one space: no text makes the search slow
 /** `gazetteer.json → reject_reasons`, `no_description`. */
 const MIN_DESCRIPTION = 40;
 /** `gazetteer.json → reject_reasons`: the codes that stop a publication and the ones that only flag
@@ -553,7 +558,8 @@ function canonicalEvent(given, runValue, now, previous, zoneNames = []) {
   const warnings = [...(item.cost_raw ? [] : ['unknown_cost']), ...(Array.isArray(geo.warnings) ? geo.warnings : []),
     ...(Date.parse(startsAt) > Date.parse(now) + FAR_FUTURE_DAYS * DAY_MS ? ['implausible_far_future_date'] : [])];
   const flags = [...new Set([...(verification.checks ? [] : ['second_verification_missing']),
-    ...(Array.isArray(verification.flags) ? verification.flags : []), ...(title ? [] : ['title_missing']), ...(reading === 'unclear' ? ['period_or_repeats_unclear'] : []), ...(toApprove ? ['owner_url_required'] : []),
+    ...(Array.isArray(verification.flags) ? verification.flags : []), ...(title ? [] : ['title_missing']), ...(reading === 'unclear' ? ['period_or_repeats_unclear'] : []),
+    ...(rome(next ? next.start_at_utc : startsAt).time === '00:00' && !writesMidnight(item) ? ['start_time_unknown'] : []), ...(toApprove ? ['owner_url_required'] : []),
     ...(REVERSIBLE.includes(object(old.lifecycle).status) ? ['reactivated'] : []),
     ...(item.is_cancelled_source_flag ? ['occurrence_cancelled'] : []), ...(geography.geo_conflict === true ? ['geo_conflict'] : [])])];
   const missing = [['article.title', title], ['article.excerpt', article.excerpt], ['article.content_html', article.content_html],

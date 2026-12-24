@@ -129,6 +129,14 @@ console.log('Phase 3.3 — dates in UTC, days in Rome');
   const n = doc({ duration: null });
   check('T39: no duration is start_only, no end shown and no reject', [n.event.date_precision, n.event.local_end_time, n.quality.reject_reason], ['start_only', null, null]);
   check('T39: a duration that does not parse is counted and stops the event', doc({ duration: 'tutta la notte' }).quality.reject_reason, 'date_unparseable');
+  const midnight = (t, over) => doc({ utcStartDate: '2026-09-25T22:00:00Z', description: `${t} Un incontro inventato, aperto a chiunque.`, ...over });
+  const unknown = (t, over) => midnight(t, over).quality.review_flags.includes('start_time_unknown');
+  const which = (list, want) => list.filter((t) => unknown(t) !== want);
+  check('CONTRATTI 7 C (PROVISIONAL): midnight, when the text does not write it, is no hour: a person looks, and the site shows none', which(['', 'Dalle 21.00 alle 23.', 'Dalle 21 a mezzanotte.', 'Dalle ore 21 alle 24.', '21:00 - 00:00', 'Fino a mezzanotte.', 'Fino  alle\nore 24.', 'Entro 24 ore prima.', 'Offerta: € 0.00', 'Biglietto 24,00 euro.', 'Aperto H24', 'Alle 10:00', 'Ore 0.30'], true), []);
+  check('midnight written is an hour', which(['A mezzanotte.', 'Il 26 settembre 2026 a mezzanotte.', 'Ore 24', 'dalle ore 24.00', 'alle 24', 'Inizio 00:00', 'ore 0:00', 'Alle 00.00', '00:00 - 05:00', 'Midnight party.'], false), []);
+  check('nor is another hour, or a series whose next date has one, touched', [unknown('', { utcStartDate: '2026-09-25T22:30:00Z' }), unknown('', { utcStartDate: '2026-08-31T22:00:00Z', hasChildEvents: true, childEvents: [child('2026-09-25')] }), unknown('', { hasChildEvents: true, childEvents: [{ id: '5', utcStartDate: '2026-09-25T22:00:00Z', utcEndDate: null }] })], [false, false, true]);
+  const shown = JSON.parse(execFileSync('python3', ['-c', 'import json,sys; sys.path.insert(0,"tools/site"); import project_events as p; print(json.dumps([p.project(d)["start_time"] for d in json.load(sys.stdin)]))'], { cwd: path.join(__dirname, '..'), input: JSON.stringify([midnight(''), midnight('Ore 24.')]), encoding: 'utf8' }));
+  check('and what the site shows', [shown, midnight('').quality.requires_review], [[null, '00:00'], true]);
   const far = (d) => doc({ utcStartDate: d }).quality.warnings.includes('implausible_far_future_date');
   check('Phase 1.4: a start more than 400 days away is a warning', [far('2027-10-06T07:00:00Z'), far('2027-10-06T09:00:00Z')], [false, true]);
 }
