@@ -45,8 +45,13 @@ const DAY_MS = 86400000;
  *  one). Few dates, the first two far apart and as long as opening hours, are what such a period looks
  *  like. */
 const PERIOD = { max_dates: 3, min_days_apart: 28, min_hours: 6 };
-/** The words of an event that comes back, and of a date by which one signs up or buys, not of a closing. */
-const COMES_BACK = /\bogni\s+(?:prim|second|terz|quart|ultim|mese|luned|marted|mercoled|gioved|venerd|sabat|domenic)|\b(?:prim|second|terz|quart|ultim)[oa]\s+(?:luned|marted|mercoled|gioved|venerd|sabat|domenic)|\bvolt[ae] al mese|\bmensil|\brepliche\b|\b(?:due|tre|2|3)\s+(?:date|appuntament|incontr|domenic|sabat|giornat|serat|spettacol|edizion)/i;
+/** The words of an event that comes back, and of a date by which one signs up or buys, not of a closing. A
+ *  word too many costs a look at the queue; one too few makes of two dates one period. */
+const DAY_NAME = '(?:luned|marted|mercoled|gioved|venerd|sabat|domenic)';
+const COMES_BACK = new RegExp([`\\b(?:ogni|tutt[ei]\\s+(?:le|i))\\s+(?:\\d|i{1,3}\\b|iv\\b|prim|second|terz|quart|ultim|mese|week-?end|fine\\s+settimana|${DAY_NAME})`,
+  `\\b(?:(?:prim|second|terz|quart|ultim)[oaie]|i{2,3}|iv|[1-4]\\s?[ªº°])\\s+${DAY_NAME}`, '\\b(?:al|del)\\s+mese\\b', '\\b(?:mensil|settimanal|cadenza\\b|repliche\\b|appuntament|mercatin)',
+  '\\b(?:le|seguenti|prossime|nuove|altre)\\s+date\\b', `\\bedizioni\\s+di\\s+(?:gennaio|febbraio|marzo|aprile|maggio|giugno|luglio|agosto|settembre|ottobre|novembre|dicembre)`,
+  `\\b(?:due|tre|2|3)\\s+(?:date\\b|incontr|giornat|serat|spettacol|edizion|${DAY_NAME})`].join('|'), 'i');
 const SIGN_UP = /(?:iscri|prevend|prenot|bigliett|scont|promozion|offert|candidat|domand|adesion)[^.!?\n]{0,40}$/i;
 const MONTHS = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'];
 /** `gazetteer.json → reject_reasons`, `no_description`. */
