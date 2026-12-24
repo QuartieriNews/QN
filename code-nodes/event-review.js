@@ -278,7 +278,9 @@ function withoutNames(request, item) {
     const whole = [w.join(`${S}{0,4}`), `(?<=#)[\\p{L}\\p{N}]*${w.join('')}[\\p{L}\\p{N}]*`];
     const [first, last] = [own[0], own[own.length - 1]];
     const person = PERSON.test(name.trim().split(/\s+/).filter((x) => !PARTICLE.test(x.toLowerCase()) || !/\p{L}/u.test(x)).join(' '));
-    const next = `(?:(?:${w.filter((x) => PARTICLE.test(x)).join('|') || '(?!)'})${S}{0,4})*(?:${own.join('|')})`;
+    const one = (list) => [...new Set(list)].join('|') || '(?!)';
+    // Each word once, and three particles in a row at most: with two ways to read each «de» of a long text the search does not end.
+    const next = `(?:(?:${one(w.filter((x) => PARTICLE.test(x)))})${S}{0,4}){0,3}(?:${one(own)})`;
     return whole.concat(person ? `(${next}(?:${S}{1,4}${next})+)` : [], `${last}${S}{0,4}${first}`, `${first}(?:${S}{1,4}[\\p{L}\\p{N}]{1,20})?${S}{1,4}${last}`);
   });
   if (!any.length) return request;
@@ -298,16 +300,20 @@ function romeText(iso) {
   return iso ? new Intl.DateTimeFormat('it-IT', { timeZone: 'Europe/Rome', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(iso)) : '';
 }
 
-/** The dates a request shows: the next three of a series, without those its source cancels, or the two ends
- *  of a period. */
+/** The dates a request shows: the next three of a series, or the two ends of a period. Of the cancelled ones
+ *  none, also when only the file knows it (T38), read as in `calendar` of canonical-event.js. */
 function shownDates(item, now) {
   const x = object(item.extra);
   const read = object(x.dates);
-  if (read.reading === 'period') return { dates: [read.start_at_utc], end: read.end_at_utc };
-  if (!x.has_child_events) return { dates: [item.start_at_utc], end: null };
   const all = [{ start_at_utc: item.start_at_utc, is_cancelled: item.is_cancelled_source_flag }, ...(x.child_events || [])];
-  const off = all.filter((d) => d.is_cancelled).map((d) => d.start_at_utc);
-  return { dates: [...new Set(all.map((d) => d.start_at_utc))].filter((d) => d && !off.includes(d) && Date.parse(d) >= Date.parse(now)).sort().slice(0, 3), end: null };
+  const times = (list) => list.map((d) => Date.parse(d.start_at_utc));
+  const on = times(all.filter((d) => d.is_cancelled === false));
+  const known = times((object(item.previous).occurrences || []).filter((o) => o.status === 'cancelled')).filter((t) => !on.includes(t));
+  const off = [...times(all.filter((d) => d.is_cancelled)), ...known];
+  const left = all.filter((d) => !off.includes(Date.parse(d.start_at_utc)));
+  if (read.reading === 'period' && left.length === all.length) return { dates: [read.start_at_utc], end: read.end_at_utc };
+  if (!x.has_child_events) return { dates: [item.start_at_utc], end: null };
+  return { dates: [...new Set(left.map((d) => d.start_at_utc))].filter((d) => d && Date.parse(d) >= Date.parse(now)).sort().slice(0, 3), end: null };
 }
 function dates(item, now) {
   const { dates: starts, end } = shownDates(item, now);
@@ -317,7 +323,7 @@ function dates(item, now) {
 function sourceText(item, now) {
   const loc = object(item.location);
   const x = object(item.extra);
-  const again = x.has_child_events && object(x.dates).reading !== 'period';
+  const again = x.has_child_events && !shownDates(item, now).end;
   return ['<source>', `Title: ${clean(item.event_name, 300)}`, `Organiser: ${organiserText(item)}`,
     `Venue: ${clean(loc.name, 300)}`, `Address: ${clean([loc.address, loc.city].filter(Boolean).join(', '), 300)}`,
     `Recurring: ${again ? `yes (${clean(x.event_frequency, 20)})` : 'no'}`,
