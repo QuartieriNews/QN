@@ -18,4 +18,5 @@ Two rules:
    Pattern established in cycle 1 (`parse-duration.js`); every future node follows it.
 
 A node that calls a model has its text in `prompts/` and gets it as an input: `news-item.js` (from a
-fact of channel B to its item) with `NOTIZIE_VOCE.md` and `NOTIZIE_VERIFICA.md`.
+fact of channel B to its item) with `NOTIZIE_VOCE.md` and `NOTIZIE_VERIFICA.md`. What a run of it takes,
+spends and writes is in `news-item-run.js`, which names no model: its prices come from `MODELS`.
