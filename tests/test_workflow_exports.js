@@ -650,6 +650,56 @@ check('the download keeps the run_limit the reading passes', runLimit({ run_limi
     CW.nodes.filter((n) => n.type === 'n8n-nodes-base.webhook').length === 1 && CW.nodes.filter((n) => n.type === 'n8n-nodes-base.respondToWebhook').length === 1);
 }
 
+// T-B-R2-30: staging_B_raggruppamento (docs/pilota/B_RAGGRUPPAMENTO.md, section 6; workflows/README.md).
+{
+  const G = JSON.parse(fs.readFileSync(path.join(DIR, 'staging_B_raggruppamento.json'), 'utf8'));
+  const node = (name) => G.nodes.find((n) => n.name === name) || { parameters: {} };
+  const to = (name, out) => (((G.connections[name] || {}).main || [])[out || 0] || []).map((x) => x.node).join();
+  const reach = (from, avoid) => {
+    const seen = new Set();
+    const queue = [from];
+    while (queue.length) {
+      const n = queue.shift();
+      if (seen.has(n) || n === avoid) continue;
+      seen.add(n);
+      for (const br of (G.connections[n] || {}).main || []) for (const x of br || []) queue.push(x.node);
+    }
+    return seen;
+  };
+  const start = 'Avvio';
+  const calls = G.nodes.filter((n) => /api\.openai\.com/.test(n.parameters.url || '')).map((n) => n.name);
+  check('T-B-R2-30 every Code node is one of the three files of the grouping',
+    G.nodes.filter((n) => n.type === 'n8n-nodes-base.code').every((n) => /^\/\*\*\s*\n \* news-(group|model|fact)\.js —/.test(n.parameters.jsCode)));
+  check('T-B-R2-30 the run ends before its lease does, and its errors reach the alert flow',
+    G.settings.executionTimeout < 300 && G.settings.errorWorkflow === JSON.parse(fs.readFileSync(path.join(DIR, 'staging_B_avviso.json'), 'utf8')).id);
+  check('T-B-R2-30 no execution that succeeds is saved: it carries the texts of the articles', G.settings.saveDataSuccessExecution === 'none');
+  check('T-B-R2-30 the lease is an update of its row, never a new row', ['Prendi', 'Chiudi la corsa'].every((n) => node(n).parameters.operation === 'update'));
+  check('T-B-R2-30 nothing is read, asked or written before the lease is taken and read again',
+    to('Prendi') === 'Rileggi la corsa' && to('Rileggi la corsa') === 'È mia?' && !to('È mia?', 1) && !to('Libera?', 1) &&
+    [...calls, 'Righe', 'Salva le schede', 'Salva i fatti'].every((n) => reach(start).has(n) && !reach(start, 'È mia?').has(n)));
+  check('T-B-R2-30 an answer is saved before a scheda takes its place, on the way of each of the two calls',
+    calls.length === 2 && !reach('Modello: schede', 'Salva le schede').has('Metti al posto') && !reach('Modello: giudizi', 'Salva i giudizi').has('Metti al posto'));
+  const filters = (name) => [node(name).parameters.matchType, ...node(name).parameters.filters.conditions.map((c) => `${c.keyName} ${c.condition} ${c.keyValue}`)].join(' | ');
+  check('T-B-R2-30 a run takes the lease it read, and frees its own alone',
+    filters('Prendi') === "allConditions | chiave eq corsa | presa_scade eq ={{ $('Presa').first().json.presa.prima }}" &&
+    filters('Chiudi la corsa') === "allConditions | chiave eq corsa | presa_di eq ={{ String($('Parametri').first().json.execution_id) }}");
+  check('T-B-R2-30 it is off, and its schedule is the one of the design, every three hours', G.active === false &&
+    JSON.stringify(node('Avvio').parameters.rule.interval) === '[{"field":"cronExpression","expression":"22 */3 * * *"}]');
+  check('T-B-R2-30 the bound of the spend is one dollar, and no restart is left on', / tetto_usd: 1, /.test(node('Parametri').parameters.jsonOutput) && / riaccendi: false, /.test(node('Parametri').parameters.jsonOutput));
+  check('T-B-R2-30 a call to the model is never sent again by itself: it would be paid twice', calls.every((n) => !node(n).retryOnFail));
+  check('T-B-R2-30 no round of judgments starts after 200 seconds, and a call waits one minute at the most',
+    / < 200000 \}\}$/.test(node('Giudizi da chiedere?').parameters.conditions.conditions[0].leftValue) && calls.every((n) => node(n).parameters.options.timeout === 60000));
+  // The folders of `B Notizie` in staging: read from `letture` and `originali`, written in `prove` and `costi`.
+  const FOLDER = { letture: '1CPtWeMWYd3LthCyocObAAIegVyW5iiJ0', originali: '161R2jguiqHLg9JMvsUpMwj6YP4Vdk97H', prove: '18fpYsHWhxZA_P3G2K1vv-EMB_ioH-DQ7', costi: '1nA9_-WOaPrjP8gU37pKIcuB3FGzSbyeG' };
+  const has = (name, text) => JSON.stringify(node(name).parameters).includes(text);
+  check('T-B-R2-30 the files come from letture and the pages from originali; the report goes in prove and the costs in costi',
+    has('Elenco dei file', `'${FOLDER.letture}' in parents`) && has('Record: dati', `cartella: '${FOLDER.originali}'`) &&
+    has('Documenti', `[{ cartella: '${FOLDER.prove}', name: 'raggruppamento_`) && has('Documenti', `({ cartella: '${FOLDER.costi}', name: 'costo_openai_`));
+  const tables = G.nodes.filter((n) => n.type === 'n8n-nodes-base.dataTable').flatMap((n) => n.parameters.dataTableId.value.match(/\b[A-Za-z0-9]{16}\b/g));
+  check('T-B-R2-30 it touches three Data tables, and one node writes on Drive',
+    new Set(tables).size === 3 && G.nodes.filter((n) => n.type === 'n8n-nodes-base.googleDrive').map((n) => n.name).join() === 'Salva su Drive');
+}
+
 console.log('');
 if (failures === 0) {
   console.log(`ALL PASS (${checks} checks)`);

@@ -589,5 +589,199 @@ console.log('T-B-R2-37 the rows');
   check('T-B-R2-37 a judgment has its list in its key', judged.every((r) => r.chiave === `giudizio:${r.record_id}|${g.sha256(r.lista).slice(0, 16)}`), true);
 }
 
+/* ----- T-B-R2-41 the committed export, walked without n8n -------------------------- */
+
+const FLOW = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'workflows', 'staging_B_raggruppamento.json'), 'utf8'));
+const COLUMNS = {
+  schede: ['chiave', 'tipo', 'record_id', 'inizio', 'stato', 'tentativi', 'motivo', 'record', 'lista', 'risposta', 'uso', 'usd', 'modello', 'prompt', 'execution_id', 'scritto_il'],
+  fatti: ['chiave', 'tipo', 'stato', 'regola', 'aperto_il', 'giorno', 'categoria', 'pubblicabile', 'motivo', 'schede', 'fatto', 'versione', 'presa_di', 'presa_scade', 'execution_id', 'scritto_il'],
+};
+
+/** One run of the export on a world of `run`: every node does what n8n does with it, Drive gives
+ *  its list two files at a time, and the model is the stand-in. An expression that names a node
+ *  that did not run fails, as in n8n. The options are those of `run`: they change «Parametri»;
+ *  `fault` is a node that fails before it does anything. */
+const CUTS = { presa: 'Prendi', schede: 'Salva le schede', fatti: 'Salva i fatti' };
+function walk(w, opts) {
+  const o = Object.assign({ da: F[0], a: F[2], max: 9, tetto_usd: 1, riaccendi: false, drive: DRIVE, fail: () => null }, opts);
+  const set = { da: `"${o.da}"`, a: `"${o.a}"`, max_file: o.max, tetto_usd: o.tetto_usd, riaccendi: o.riaccendi };
+  if (o.max_record) set.max_record = o.max_record;
+  if (o.giri !== undefined) set.max_giri = o.giri;
+  const pages = o.pages || pagesOf(o.drive);
+  const byName = new Map(FLOW.nodes.map((n) => [n.name, n]));
+  const names = new Map(FLOW.nodes.filter((n) => n.type.endsWith('.dataTable')).map((n) => [n.name, n.parameters.dataTableId.value]));
+  const tables = { [names.get('Righe')]: ['schede', w.schede], [names.get('Fatti')]: ['fatti', w.esercizio], [names.get('Fatti del confronto')]: ['fatti', w.confronto] };
+  const ran = new Map();
+  const turns = {};
+  const drive = [];
+  clock += 10 * 60 * 1000;
+  execution += 1;
+  const time = (ms) => ({ toUTC: () => time(ms), toISO: () => new Date(ms).toISOString(), toMillis: () => ms });
+  const evaluate = (text, item, name) => {
+    if (typeof text !== 'string' || text[0] !== '=') return text;
+    const $ = (from) => {
+      const items = () => { if (!ran.has(from)) throw new Error(`not_executed: ${from} in ${name}`); return ran.get(from); };
+      return { isExecuted: ran.has(from), all: items, first: () => items()[0], last: () => items()[items().length - 1], get item() { return items()[item.from[from]]; } };
+    };
+    const js = (code) => new Function('$json', '$binary', '$', '$execution', '$now', '$runIndex', 'DateTime', `return (${code});`)(
+      item.json, item.binary, $, { id: String(execution) }, time(clock), turns[name] || 0, { fromISO: (s) => time(Date.parse(s)) });
+    const whole = /^=\{\{((?:(?!\}\})[\s\S])*)\}\}$/.exec(text);
+    return whole ? js(whole[1]) : text.slice(1).replace(/\{\{([\s\S]*?)\}\}/g, (m, code) => String(js(code)));
+  };
+  const answer = (p, item, name) => {
+    const url = evaluate(p.url, item, name);
+    if (/api\.openai\.com/.test(url)) { w.calls += 1; const body = JSON.parse(evaluate(p.jsonBody, item, name)); return [Object.assign({}, o.fail(body, w.calls) || answerTo(body))]; }
+    const id = /files\/([^/?]+)\?alt=media$/.exec(url);
+    if (id) {
+      const page = pages.find((x) => `pagina-${x.name}` === id[1]);
+      const file = Object.keys(o.drive).find((i) => `id-${i}` === id[1]);
+      if (file) return [{ body: typeof o.drive[file] === 'string' ? o.drive[file] : JSON.stringify({ records: o.drive[file] }) }];
+      if (page && page.body !== null) return [{ body: page.body }];
+      if (byName.get(name).onError !== 'continueRegularOutput') throw new Error(`404: ${id[1]}`);
+      return [{ error: { message: '404' } }];
+    }
+    const q = Object.fromEntries(p.queryParameters.parameters.map((x) => [x.name, evaluate(x.value, item, name)]));
+    const found = /name contains 'notizie_righe_'/.test(q.q) ? Object.keys(o.drive).map((i) => ({ id: `id-${i}`, name: `notizie_righe_${i}.json` }))
+      : pages.filter((x) => q.q.includes(`name = '${x.name}'`)).map((x) => ({ id: `pagina-${x.name}`, name: x.name }));
+    const listed = [];
+    for (let at = 0; at === 0 || at < found.length; at += 2) listed.push(Object.assign({ files: found.slice(at, at + 2) }, at + 2 < found.length && /nextPageToken/.test(q.fields) ? { nextPageToken: String(at + 2) } : {}));
+    return listed.slice(0, p.options.pagination ? p.options.pagination.pagination.maxRequests : 1);
+  };
+  const act = {
+    scheduleTrigger: () => [[{ json: {}, from: {} }]],
+    set: (p, items, name) => [items.map((i) => ({ from: i.from, json: p.mode === 'raw' ? JSON.parse(JSON.stringify(evaluate(p.jsonOutput, i, name)))
+      : Object.fromEntries(p.assignments.assignments.map((a) => [a.name, a.value])) }))],
+    code: (p, items) => [items.map((i) => ({ from: i.from, json: JSON.parse(JSON.stringify(new Function('$input', '$json', 'require', 'module', p.jsCode)({ item: i }, i.json, require, { exports: {} }).json)) }))],
+    if: (p, items, name) => { const yes = items.filter((i) => evaluate(p.conditions.conditions[0].leftValue, i, name)); return [yes, items.filter((i) => !yes.includes(i))]; },
+    splitOut: (p, items) => [items.flatMap((i) => i.json[p.fieldToSplitOut].map((json) => ({ json, from: i.from })))],
+    httpRequest: (p, items, name) => [items.flatMap((i) => answer(p, i, name).map((json) => ({ json, from: i.from })))],
+    dataTable: (p, items, name) => [items.flatMap((i) => {
+      const [kind, rows] = tables[evaluate(p.dataTableId.value, i, name)];
+      const wanted = p.filters ? p.filters.conditions.map((c) => [c.keyName, evaluate(c.keyValue, i, name)]) : [];
+      const mine = rows.filter((r) => wanted.every(([k, v]) => r[k] === v));
+      if (p.operation === 'get') return mine.map((json) => ({ json: Object.assign({}, json), from: i.from }));
+      const unknown = Object.keys(i.json).filter((k) => !COLUMNS[kind].includes(k));
+      if (unknown.length) throw new Error(`no_column: ${unknown} in ${name}`);
+      if (!mine.length && p.operation === 'upsert') rows.push(Object.assign({}, i.json));
+      for (const r of mine) Object.assign(r, i.json);
+      return (mine.length ? mine : p.operation === 'upsert' ? [i.json] : []).map((json) => ({ json: Object.assign({}, json), from: i.from }));
+    })],
+    convertToFile: (p, items, name) => [items.map((i) => ({ json: {}, binary: { data: { fileName: evaluate(p.options.fileName, i, name), text: i.json[p.sourceProperty] } }, from: i.from }))],
+    googleDrive: (p, items, name) => [items.map((i) => { drive.push([evaluate(p.name, i, name), JSON.parse(i.binary.data.text)]); return { json: {}, from: i.from }; })],
+    stopAndError: (p, items, name) => { throw Object.assign(new Error(evaluate(p.errorMessage, items[0], name)), { stopped: true }); },
+  };
+  const calls0 = w.calls;
+  let error = null;
+  let last = null;
+  const queue = [['Avvio', []]];
+  while (queue.length && !error && last !== CUTS[o.cut]) {
+    const [name, given] = queue.shift();
+    const n = byName.get(name);
+    const p = name !== 'Parametri' ? n.parameters : Object.assign({}, n.parameters, { jsonOutput: Object.entries(set).reduce((t, [k, v]) => t.replace(new RegExp(`\\b${k}: [^,]+`), `${k}: ${v}`), n.parameters.jsonOutput) });
+    try {
+      if (o.fault === name) throw Object.assign(new Error(name), { stopped: true });
+      const outs = act[n.type.split('.').pop()](p, n.executeOnce ? given.slice(0, 1) : given, name);
+      if (n.alwaysOutputData && outs.every((x) => !x.length)) outs[0] = [{ json: {}, from: {} }];
+      turns[name] = (turns[name] || 0) + 1;
+      last = name;
+      outs.forEach((items, at) => {
+        if (!items.length) return;
+        const numbered = items.map((i, k) => Object.assign({}, i, { from: Object.assign({}, i.from, { [name]: k }) }));
+        ran.set(name, numbered);
+        for (const to of ((FLOW.connections[name] || { main: [] }).main[at] || [])) queue.push([to.node, numbered]);
+      });
+    } catch (e) { if (!e.stopped) throw new Error(`${name}: ${e.message}`); error = e.message; }
+  }
+  return { ran, drive, last, error, calls: w.calls - calls0, report: (drive.find(([k]) => k.startsWith('raggruppamento_')) || [])[1] };
+}
+
+console.log('T-B-R2-41 the export of staging_B_raggruppamento, node by node');
+{
+  const w = world();
+  const first = walk(w);
+  check('T-B-R2-41 it leaves the facts of the same run without n8n, with a list of files in more than one page', [both(w), first.calls], [CLEAN, clean.calls]);
+  check('T-B-R2-41 …the answers with their prompt, the facts with the version of the rules that decided them', [w.schede.filter((r) => r.tipo !== 'lettura').every((r) => /^[0-9a-f]{16}$/.test(r.prompt)), [...new Set([...rowsOf(w, 'esercizio'), ...rowsOf(w, 'confronto')].map((r) => r.versione))]],
+    [true, [g.sha256(fs.readFileSync(path.join(CODE, 'news-fact.js'), 'utf8') + fs.readFileSync(path.join(CODE, 'news-group.js'), 'utf8')).slice(0, 16)]]);
+  check('T-B-R2-41 …a report and the costs on Drive, and the lease free', [first.drive.length > 1, first.report.file_letti, first.error, w.esercizio[0].presa_di, JSON.parse(w.esercizio[0].fatto).aperte], [true, 3, null, '', []]);
+  const again = walk(w);
+  check('T-B-R2-41 a run with nothing to do pays nothing, writes no fact and closes', [again.calls, again.report.fatti_scritti, again.last, w.esercizio[0].presa_di], [0, 0, 'Avviso?', '']);
+  w.esercizio[0].presa_di = 'altra';
+  w.esercizio[0].presa_scade = '2099-01-01T00:00:00.000Z';
+  check('T-B-R2-41 a run that finds the lease taken reads and writes nothing', [walk(w).last, w.esercizio[0].presa_di], ['Libera?', 'altra']);
+}
+{
+  const w = world();
+  const lost = walk(w, { pages: [] });
+  check('T-B-R2-41 no page on Drive: nothing is asked, and the run still closes', [lost.calls, lost.report.record_senza_pagina, w.esercizio[0].presa_di, lost.error], [0, 6, '', null]);
+  const half = world();
+  const broken = pagesOf(DRIVE).map((p, i) => (i ? p : Object.assign({}, p, { body: null })));
+  const out = walk(half, { pages: broken });
+  check('T-B-R2-41 a page that does not download holds its records, not the run', [out.report.record_senza_pagina > 0, out.calls > 0, out.error], [true, true, null]);
+  walk(half);
+  check('T-B-R2-41 …and the next run asks them, with the facts of a clean run', both(half), CLEAN);
+}
+{
+  const w = world();
+  const bad = walk(w, { fail: () => ERROR });
+  check('T-B-R2-41 five answers missed in a row: the run closes, then ends with an error that says so', [/cinque risposte/.test(bad.error), w.esercizio[0].presa_di], [true, '']);
+  check('T-B-R2-41 …the next one asks nothing', walk(w).calls, 0);
+  check('T-B-R2-41 …until riaccendi', [walk(w, { riaccendi: true }).calls > 0, both(w)], [true, CLEAN]);
+  const cuts = world();
+  for (let i = 0; i < 3; i += 1) walk(cuts, { cut: 'presa' });
+  const alarm = walk(cuts);
+  check('T-B-R2-41 three runs cut one after the other are an error too, of a run that closed and asked nothing', [/tre corse di fila/.test(alarm.error), alarm.calls, cuts.esercizio[0].presa_di], [true, 0, '']);
+  const full = world();
+  const sent = Array.from({ length: 6 }, () => walk(full, { fault: 'Salva le schede' }).calls);
+  check('T-B-R2-41 answers paid and never saved, run after run: three runs ask, then none until riaccendi', [sent, full.schede.filter((r) => r.tipo === 'schede').length, walk(full).calls, walk(full, { riaccendi: true }).error, both(full)],
+    [[6, 6, 6, 0, 0, 0], 0, 0, null, CLEAN]);
+  check('T-B-R2-41 the bound of the spend is an error too, and says which', /la spesa/.test(walk(world(), { tetto_usd: 0 }).error), true);
+  const many = Object.fromEntries(Array.from({ length: 101 }, (_, i) => [`2026${String(1001 + i)}T080000Z`, []]));
+  check('T-B-R2-41 a list of files that never ends stops the run: it is never read in part', thrown(() => walk(world(), { drive: many })), 'File da leggere: elenco_incompleto');
+}
+
+console.log('T-B-R2-42 the export and the stages leave the same rows, reports and costs');
+{
+  const VERSIONE = /versione: '(\w+)'/.exec(FLOW.nodes.find((n) => n.name === 'Parametri').parameters.jsonOutput)[1];
+  /** Where two values differ, path by path: the order of the keys does not count. */
+  const apart = (x, y, at) => (x && y && typeof x === 'object' && typeof y === 'object'
+    ? [...new Set([...Object.keys(x), ...Object.keys(y)])].flatMap((k) => (k === 'prompt' ? [] : apart(x[k], y[k], `${at}.${k}`))) : x === y ? [] : [`${at}: ${x} / ${y}`]);
+  /** The same runs twice, from the same instant; `null` is a run that ends before its report. */
+  const twins = (label, runs) => {
+    const from = [clock, execution];
+    const a = world();
+    const stages = runs.map((o) => run(a, Object.assign({ versione: VERSIONE }, o)).rapporto || null);
+    [clock, execution] = from;
+    const b = world();
+    const nodes = runs.map((o) => walk(b, o));
+    b.costi = nodes.flatMap((x) => x.drive.filter(([k]) => k.startsWith('costo_')).map(([, v]) => v));
+    check(`T-B-R2-42 ${label}`, apart({ reports: stages, world: a }, { reports: nodes.map((x) => x.report || null), world: b }, ''), []);
+    return a;
+  };
+  const lame = (t) => (body) => (titled(body, t) ? ERROR : null);
+  twins('an answer missed, asked again, and a record that stops at the third', [{ fail: lame('soccorso') }, { fail: lame('soccorso') }, { fail: lame('soccorso') }, {}]);
+  twins('a judgment missed', [{ fail: (body) => (isSchede(body) ? null : ERROR) }, {}]);
+  twins('answers missed over two runs, up to five', [{ giri: 0, fail: (b, n) => (n > 3 ? ERROR : null) }, { fail: () => ERROR }, {}, { riaccendi: true }]);
+  twins('a run cut after the schede, and the one after it', [{ cut: 'schede' }, {}]);
+  twins('the bound of the spend reached between two runs, and a run of few records', [{ max_record: 2 }, { tetto_usd: 0.0001 }, {}]);
+  twins('the bound reached by the schede of a run, and files left for later', [{ tetto_usd: 0.0005 }, { max: 1 }, { max: 1 }]);
+  const elsewhere = (body) => isSchede(body) && JSON.parse(JSON.stringify(answerTo(body)).replace(/via dei Mandorli Finti/g, 'via Mai Nominata'));
+  twins('a street that the text does not name', [{ fail: elsewhere, max: 2 }]);
+  twins('a file that does not read', [{ drive: Object.assign({}, DRIVE, { [F[1]]: '{"records": [' }) }]);
+  const without = pagesOf(DRIVE).slice(1);
+  twins('a page that never comes: its records hold the others, then stop', [{ pages: without }, { pages: without }, { pages: without }, {}]);
+  const long = pagesOf(DRIVE).map((p) => Object.assign(p, { body: p.body.replace(/<description>[^<]*/g, `<description>${'Parole inventate. '.repeat(800)}`) }));
+  const w = twins('texts cut, with none of the places of the title', [{ pages: long }]);
+  check('T-B-R2-42 …and those rows say so', w.schede.some((r) => r.motivo === 'testo_tagliato'), true);
+  const drive = told('incendio');
+  const late = twins('a run cut after the facts, then a wider window', [{ drive, da: G[1], a: G[1], cut: 'fatti' }, { drive, da: G[0], a: G[1] }]);
+  check('T-B-R2-42 …one fact, with the two articles', [rowsOf(late, 'esercizio').length, where(late).length], [1, 2]);
+  twins('three runs cut one after the other, two that ask nothing, and riaccendi', [{ cut: 'presa' }, { cut: 'presa' }, { cut: 'presa' }, {}, {}, { riaccendi: true }]);
+  const gone = Object.assign({}, DRIVE);
+  delete gone[F[0]];
+  const lost = twins('a record that waits and whose file is gone, then nothing to do', [{ fail: lame('soccorso') }, { drive: gone }, { drive: gone }]);
+  const row = lost.schede.find((r) => r.stato === 'fermo');
+  check('T-B-R2-42 …it stops, and its row keeps what it held', [row.motivo, row.tentativi, JSON.parse(row.record).record_id === row.record_id, JSON.parse(row.uso).length], ['record_non_trovato', 1, true, 1]);
+}
+
 console.log(failures ? `\n${failures} FAILED of ${checks}` : `\nALL PASS (${checks} checks)`);
 process.exit(failures ? 1 : 0);

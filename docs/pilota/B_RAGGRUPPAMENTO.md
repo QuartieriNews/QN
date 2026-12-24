@@ -296,9 +296,9 @@ schede: certa. Il fatto resta `qn:roma:nws:<chiave del comunicato>-f1`, con due 
   non si rinnova (proposta del builder): una corsa fermata finisce di scrivere il nodo in corso, e
   nella prova del 24 dicembre 2026 lo ha fatto per 12 secondi dopo lo stop. Il flusso è
   suo, mai dentro l'esecuzione della raccolta: se è la raccolta a chiamarlo, lo chiama senza
-  aspettarlo, e un suo errore non la ferma. Imposta i 300 secondi e smette di prendere lavoro a 4
-  minuti dall'inizio dell'esecuzione, come i flussi di A («I limiti misurati»); quello che non ci sta
-  va alla corsa dopo.
+  aspettarlo, e un suo errore non la ferma. Si ferma a 290 secondi e non comincia un altro giro di
+  giudizi dopo 200 dall'inizio dell'esecuzione («I limiti misurati» di A); quello che non ci sta va
+  alla corsa dopo.
 - Un testo cambiato alla fonte oggi non si vede: `news-parse.js` non rilegge un URL già visto. Il
   raggruppamento lavora sul record come è stato letto la prima volta; accorgersi delle modifiche
   tocca a un passo successivo (CONTRATTI, sezione 2, dice che cosa cambia allora).

@@ -257,3 +257,73 @@ except the first, which writes `AVVISO_gdelt_fine_<start>.json` (if the notice i
 next run writes it): the coordinator then switches the flow off, since every run is still an
 execution of the plan. `staging_B_avviso` retries its Drive write five times, as the alert flows of A
 and D do.
+
+### Il raggruppamento delle notizie
+
+`staging_B_raggruppamento` groups the news of channel B into facts (`docs/pilota/B_RAGGRUPPAMENTO.md`,
+sections 4 to 8), and publishes nothing. It reads the files `notizie_righe_` of
+`B Notizie/letture/` between the two starts of «Parametri», the oldest first, and the pages they
+came from in `originali/`; it asks the model for the schede of each record and for the judgments,
+and puts the schede in their facts under the two rules of DEC-043. It writes the Data tables
+`staging_B_schede`, `staging_B_fatti` and `staging_B_fatti_confronto`, one report per run in
+`B Notizie/prove/` (`raggruppamento_<execution>.json`: numbers, and the ids of the records that
+stopped) and its costs in `B Notizie/costi/`. Its Code nodes are `code-nodes/news-group.js`, `code-nodes/news-model.js` and
+`code-nodes/news-fact.js`; «Testi dei prompt» holds the two prompts of `prompts/`, byte for byte
+(`tests/test_news_model.js`, T-B-R2-09). `tests/test_news_run.js` walks the same stages in the same
+order without n8n.
+
+- **The numbers of a run are in «Parametri»:** the window of the files, how many files and how many
+  records a run takes, how many judgments it asks at a time and how many times, the bound on the
+  spend, counted on the rows of `staging_B_schede`, and `riaccendi`. A run is stopped by n8n at 290
+  seconds, but the node in progress goes on writing for a while: the lease lasts 10 minutes and is
+  not renewed. A run starts no round of judgments after 200 seconds.
+- **`versione`, in «Parametri», is written when the export is built:** the first 16 characters of the
+  SHA-256 of `news-fact.js` followed by `news-group.js` (`tests/test_news_run.js`, T-B-R2-41). When
+  either file changes the node bodies and this value change together, and the next run decides every
+  fact again, without asking the model.
+- **An answer that was saved is not paid again; one that was not is.** A run cut in the middle leaves
+  its id in the row `corsa`, and the places it took stay: the next one gives a place to the schede that
+  are left, from the saved answers, and writes the calls of the cut run in the cost file with its own.
+  The answers are saved after the whole group of calls: a cut pays again up to `max_record` schede (120)
+  or `max_giudizi` judgments (40), and what they cost the first time is in no row and in no file. That
+  is why three runs cut one after the other stop the calls.
+- **The bound on the spend** counts the rows, before each group of calls: it can be passed by one
+  group, and it does not see what a cut run lost. Emptying `staging_B_schede` sets the count to zero.
+- **Many facts to write**, as when `versione` changes or the two tables of facts are emptied: about 0.4
+  seconds a row. Over some 700 rows the run is cut, and the next ones go on from there; after three the
+  calls stop until `riaccendi`, though the writing goes on. A run stopped while it writes may outlast
+  its lease with more than about 750 rows: the next one has to start at least 15 minutes after it, or
+  a fact can end up with two rows.
+- **The row `corsa`** of `staging_B_fatti` holds the lease and must exist before the first run: the
+  flow updates it and never creates it, so that two runs cannot both take it. Made by hand, it has
+  `chiave` and `tipo` `corsa`, `presa_di` and `presa_scade` empty, and `fatto` `{}`: a run takes the
+  lease only if `presa_scade` is still what it read, empty text or null.
+- **When a run ends with an error of «Ferma con avviso»** it has already closed: `staging_B_avviso`
+  writes the notice in `letture/`, with one of four reasons. *Five answers in a row missed*: the next
+  runs ask nothing; once the cause is known the coordinator sets `riaccendi` to `true` for one run,
+  then back to `false`. *Three runs in a row cut before their end*: the same, and the executions in
+  error say where they stopped (a Data table that is full or lacks a column fails after the calls are
+  paid). *The bound on the spend*: the same, until `tetto_usd` is raised, which the owner decides.
+  *Every call refused with 429*: a rate limit or an account without credit; the next run tries again
+  by itself.
+- **A record that waits for an answer** holds the ones after it; `trattiene` in the report, for each
+  rule, says which.
+- **A record that stopped** (`fermi` in the report) holds nobody, and starts again only by hand. When
+  its answers were missed three times, or its file was gone while it waited (`record_non_trovato`: the
+  file has to be back first), it has a row, `schede:<record_id>` of `staging_B_schede`: `stato` to
+  `mancata`, `tentativi` to 0, and `"ripartito": true` added to the JSON of `record`; the next run
+  asks it, wherever its file is, and it takes its place out of order. When its file did not read, or
+  its page did not come in three runs, it has none: once the cause is gone, the `<start>` of the file
+  comes out of `letti` in the row `lettura`, and the next run reads the file again.
+- The flow saves no data of a successful execution, because it carries the texts of the articles. One
+  that ends with an error is saved with them, for as long as n8n keeps its executions.
+- **To update it** after a change of its files: the new node bodies, prompts and `versione`, by
+  script, with the flow off, then the export again. `news-fact.js` and `news-group.js` go here before
+  «Righe» of `staging_B_notizie_raccolta` starts to give a day without an hour (DEC-041): with the old
+  files a record that has only its day stops, with the reason `data_illeggibile`.
+
+It is off. The schedule in the export, every three hours, is the one the design counts for normal use
+(section 6) and has never run: the trial runs of 24 December 2026 were started one at a time, with a
+schedule of one minute switched on and off by hand. The runs that asked the model used the files and
+the prompts of before; the ones of this export were done on tables of their own
+(`staging_B_prova_*`), with invented answers in the place of the two calls.
