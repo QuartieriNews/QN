@@ -271,25 +271,34 @@ function addFlag(doc, flag) {
   doc.quality = q;
 }
 
+/** DEC-102; DEC-024, point 3: an event found by reading a page of the registry waits for the owner. Until
+ *  then it stays out of the comparison: it gives no field and no link, and hides no other element. */
+const toApprove = (doc) => ![undefined, null, false].includes((doc.pilot || {}).da_approvare) ||
+  (doc.source || {}).discovery_strategy === 'registry_page';
+
 function mergeDuplicateEvents(docs) {
   const out = docs.map((d) => JSON.parse(JSON.stringify(d)));
+  const waits = out.map(toApprove);
+  const waiting = new Set(out.filter((_, i) => waits[i]).map((d) => d.content_id));
+  const fromWaiting = (p) => [p.duplicate_of, p.lead, ...(p.duplicates || []), ...Object.values(p.filled_from || {})].some((id) => waiting.has(id));
   // What an earlier run derived is derived again: links and merge flags never outlive the
   // comparison that set them (an un-merged evening show becomes visible again).
   for (const d of out) {
-    // An element still in the queue is left exactly as the reviewer sees it.
-    if (d.pilot && d.pilot.review_pending) continue;
+    // An element still in the queue is left exactly as the reviewer sees it, unless an earlier run
+    // tied it to one that waits for the owner.
+    if (d.pilot && d.pilot.review_pending && !fromWaiting(d.pilot)) continue;
     if (d.quality && Array.isArray(d.quality.review_flags)) {
       d.quality.review_flags = d.quality.review_flags.filter((f) => !MERGE_FLAGS.has(f));
     }
     if (!d.pilot) continue;
     delete d.pilot.duplicate_of; delete d.pilot.duplicates; delete d.pilot.lead;
-    if (!d.pilot.review_pending) delete d.pilot.lead_url; // the reviewer keeps seeing the same link
+    delete d.pilot.lead_url;
     // Fields the merge filled go back to the element's own value (pilot.native), so this
     // run takes them again from the sources as they are now; an element still in the queue
     // keeps what the reviewer sees.
     // A field whose value is no longer the one the merge set (pilot.derived) was written
     // again by the element's own source: that value stays and becomes its own.
-    if (!d.pilot.review_pending && d.pilot.filled_from) {
+    if (d.pilot.filled_from) {
       const native = d.pilot.native || {};
       const derived = d.pilot.derived || {};
       const value = (p) => JSON.stringify(get(d, p) === undefined ? null : get(d, p));
@@ -315,7 +324,7 @@ function mergeDuplicateEvents(docs) {
     }
     delete d.pilot.merge_review;
   }
-  const feats = out.map(features);
+  const feats = out.map((d, i) => (waits[i] ? null : features(d)));
   const parent = out.map((_, i) => i);
   const find = (x) => { while (parent[x] !== x) { parent[x] = parent[parent[x]]; x = parent[x]; } return x; };
   const verdict = new Map();
@@ -328,6 +337,7 @@ function mergeDuplicateEvents(docs) {
   const doubt = (k) => { addFlag(out[k], 'duplicate_doubt'); review(out[k]); };
   for (let i = 0; i < out.length; i++) {
     for (let j = i + 1; j < out.length; j++) {
+      if (waits[i] || waits[j]) continue;
       const c = compare(feats[i], feats[j]);
       verdict.set(`${i},${j}`, c);
       // Groups are built over doubts too, so a doubtful third copy keeps the pair unmerged.
