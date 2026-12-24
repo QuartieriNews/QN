@@ -463,6 +463,10 @@ console.log('discard and skip');
   // The same race, with something about the place in the cells.
   const learns = (more, archive) => { const y = waiting({}, {}, NOWHERE); const row = Object.assign(copy(y.row()), more); y.collect({ ticketsInfo: { price: '15 EUR' } }, DAY('01-15')); y.queue = [row, ...y.queue]; if (archive) y.archive.push(row); const a = y.decide({}, DAY('01-16')); return [a.action, a.fix && a.fix.key, a.archive && a.archive.decided_at, a.close, y.doc().geography.geo_verification_status === 'human_verified']; };
   check('T-coda-corsa-luogo: the place it teaches is learned all the same, and the event does not take the zone', [learns(ZONE('ostia', 'venue')), learns(ZONE('ostia', 'venue'), true), learns(ZONE('ostia'))], [['superseded', { location_id: '77' }, '', true, false], ['superseded', { location_id: '77' }, null, true, false], ['superseded', null, '', true, false]]);
+  // Both rows are filled in: the one the file knows is the answer, wherever the other is in the tab.
+  const beside = (first, more) => { const y = waiting({}, {}, NOWHERE); const row = Object.assign(copy(y.row()), more || ZONE('ostia', 'venue')); y.collect({ ticketsInfo: { price: '15 EUR' } }, DAY('01-15')); const now = Object.assign(y.row(), ZONE('prati', 'venue')); y.queue = first ? [row, now] : [now, row];
+    return q.decide({ rows: copy(y.queue), files: Object.entries(y.files).map(([name, doc]) => ({ name, doc: copy(doc) })), archived: [], gazetteer, decided_by: 'owner' }, DAY('01-16')).filter((r) => r.queued_at === row.queued_at).map((r) => [r.action, r.fix, r.close])[0]; };
+  check('T-coda-corsa-due: nor does it teach anything beside a decision on the row of now, whole or half written', [beside(true), beside(false), beside(true, { decision: 'publish', fix_target: 'venue' })], Array(3).fill(['superseded', null, true]));
   check('not from the cells of another event', learns(Object.assign({ source_url: 'https://www.facebook.com/events/2/' }, ZONE('ostia', 'venue')))[0], 'refused');
   const gone = waiting(); gone.files[Object.keys(gone.files)[0]] = edit(gone.doc(), 'lifecycle', { status: 'removed_on_request' });
   check('DEC-102: a removal asked by a person stays what it is', gone.decide({ decision: 'discard' }, DAY('01-10')).doc.lifecycle.status, 'removed_on_request');
@@ -497,6 +501,16 @@ console.log('The copies of an event, through the merge');
     rejoined.files['b.json'] = edit(rejoined.files['b.json'], 'lifecycle', { status: 'discarded' }); rejoined.merge(DAY('01-11')); const during = three();
     rejoined.files['b.json'] = edit(rejoined.files['b.json'], 'lifecycle', { status: 'active' }); rejoined.merge(DAY('01-12')); const after = three(); rejoined.merge(DAY('01-13'));
     check('T-coda-rimessa: the discarded copy is back: the question about it goes, and the two are one again', [during, after, rejoined.doc(ID).quality.review_flags.includes('copy_discarded'), (rejoined.doc(ID).pilot.merge_about || {}).copy_discarded, rejoined.page().length, rejoined.doc(OTHER).pilot.duplicate_of || rejoined.doc(ID).pilot.duplicate_of], [['active', 'discarded', [ID]], ['active', 'active', []], false, undefined, 1, ID]);
+  }
+  {
+    // In the queue for a doubt of its own too, with a price that a third copy gave it.
+    const held = waiting({}, { tuned: true }); webCopy(held, 'b'); webCopy(held, 'c', { ticketsInfo: { price: '15 EUR' } }); held.merge(DAY('01-10'));
+    const turn = (status, d) => { held.files['b.json'] = edit(held.files['b.json'], 'lifecycle', { status }); held.merge(DAY(d)); };
+    const sees = () => { const d = held.doc(ID); return [d.event.price_text, Object.keys(d.pilot.filled_from || {}).includes('event.price_text'), d.quality.review_flags.includes('copy_discarded'), held.queue.length]; };
+    turn('discarded', '01-11'); const f = Object.keys(held.files).find((n) => held.files[n].content_id === ID);
+    held.files[f] = edit(held.files[f], 'quality', { reject_reason: 'editorial_uncertain' }); const before = sees();
+    turn('active', '01-12');
+    check('T-coda-rimessa-tiene: what the reviewer sees of an element with another doubt stays, and its publish is applied', [before, sees(), held.decide({ decision: 'publish' }, DAY('01-13')).action], [['15 EUR', true, true, 1], ['15 EUR', true, false, 1], 'applied']);
   }
   // Both have a row, for the image, and nothing in it says which is the copy.
   const pick = waiting({ imageUrl: null }, { tuned: true }); webCopy(pick, 'b', { imageUrl: null });
@@ -713,6 +727,9 @@ console.log('The cells of a person, and the right row, once');
   const publish = { decision: 'publish' };
   Object.assign(filledIn.row('qn'), publish); answered.decide(publish, DAY('01-09'), 'qn');
   check('nor do the dates end at another hour unseen: a publish written before is not applied, one given before asks again', [answered.collect(twoDates('21'), DAY('01-10')).action, answered.collect(twoDates('23'), DAY('01-10', '09')).action, (filledIn.collect(twoDates('23'), DAY('01-10')), filledIn.decide({}, DAY('01-11'), 'qn').action)], ['settled', 'row', 'superseded']);
+  const open = (days, known) => { const s = series(days); return Object.assign(s, { id: child('01-12').id, childEvents: s.childEvents.map((c, i) => (known.includes(i) ? c : Object.assign({}, c, { utcEndDate: null }))) }); };
+  const none = waiting(open(['01-12', '01-19'], [0, 1])); none.decide(publish, DAY('01-09'), 'qn');
+  check('a date more whose end nobody wrote asks nobody', none.collect(open(['01-12', '01-19', '01-26'], [0, 1]), DAY('01-10')).action, 'settled');
   // The run that saved the file and stopped before the sheet (docs/REVIEW_QUEUE.md, «decided_at»).
   const [a] = act([yes]);
   const [again] = act([yes], [a.doc], {}, DAY('01-12'));

@@ -312,15 +312,27 @@ function mergeDuplicateEvents(docs) {
   const waiting = new Set(out.filter((_, i) => waits[i]).map((d) => d.content_id));
   const here = new Set(out.map((d) => d.content_id));
   const untied = (p) => [p.duplicate_of, p.lead, ...(p.duplicates || []), ...Object.values(p.filled_from || {})].some((id) => id && (waiting.has(id) || !here.has(id)));
-  // A copy a person had discarded, and then brought back: there is no question about it any more.
-  const back = (p) => ((p.merge_about || {}).copy_discarded || []).some((x) => out.some((o, k) => !gone[k] && o.content_id === x.split(' ')[0]));
+  // A copy a person had discarded, and then brought back: there is no question about it any more. What the
+  // reviewer sees of an element in the queue stays, and so do the questions about its other copies.
+  const settle = (d) => {
+    const about = (d.pilot.merge_about || {}).copy_discarded || [];
+    const still = about.filter((x) => out.some((o, k) => gone[k] && o.content_id === x.split(' ')[0]));
+    if (still.length === about.length) return;
+    if (still.length) { d.pilot.merge_about.copy_discarded = still; return; }
+    delete d.pilot.merge_about.copy_discarded;
+    if (!Object.keys(d.pilot.merge_about).length) delete d.pilot.merge_about;
+    d.quality.review_flags = (d.quality.review_flags || []).filter((f) => f !== 'copy_discarded');
+    const mr = d.pilot.merge_review;
+    const before = new Set([...((mr || {}).flags || []), 'merge_deferred']);
+    if (!mr || d.quality.review_flags.some((f) => !before.has(f)) || (d.quality.reject_reason || null) !== (mr.reject_reason || null)) return;
+    d.quality.requires_review = false; delete d.pilot.merge_review;
+  };
   // What an earlier run derived is derived again: links and merge flags never outlive the
   // comparison that set them (an un-merged evening show becomes visible again).
   for (const d of out) {
     // An element still in the queue is left exactly as the reviewer sees it, unless an earlier run
-    // tied it to one that waits for the owner, or that is no longer among the events (cancelled, over), or
-    // asked about a copy that is no longer discarded.
-    if (d.pilot && d.pilot.review_pending && !untied(d.pilot) && !back(d.pilot)) continue;
+    // tied it to one that waits for the owner, or that is no longer among the events (cancelled, over).
+    if (d.pilot && d.pilot.review_pending && !untied(d.pilot)) { settle(d); continue; }
     if (d.quality && Array.isArray(d.quality.review_flags)) {
       d.quality.review_flags = d.quality.review_flags.filter((f) => !MERGE_FLAGS.has(f));
     }
