@@ -82,7 +82,8 @@ hanno il solo giorno, quello che l'elenco scrive per ogni voce (DEC-041); quelli
   quest'ordine: `persone`; `fuori_comune`, per `nel_comune` no o per un luogo di livello `altro` che
   non è Roma (R-C07; per un fatto fuori solo in parte PROVVISORIO, DEC-055, domanda 5);
   `comune_non_detto`, quando nessuna scheda del fatto dice sì (DEC-042, regola 1); `fatto_minore`
-  (PROVVISORIO, DEC-055, domanda 4). Basta una scheda.
+  (PROVVISORIO, DEC-055, domanda 4). Basta una scheda. In fondo `sintesi_da_rivedere`, quando
+  nessuna scheda del fatto ha una sintesi pulita (PROVVISORIO, DEC-049, punto 5).
 - **I fatti,** uno per gruppo: il `content_id` di CONTRATTI sulla scheda che lo ha aperto;
   `aperto_il`, l'istante UTC della prima scrittura, che non cambia; lo stato (`aperto`,
   `in_dubbio`, `unito`); i record, con il ruolo `apre`, `stesso_fatto` o `aggiornamento` (una

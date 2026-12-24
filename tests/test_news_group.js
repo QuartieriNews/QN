@@ -259,18 +259,15 @@ function adapter(json) {
 }
 {
   const r = rec('quest', 'a', '2026-11-10T07:00:00Z');
-  const { item, out } = adapter({ stage: 'check_schede', risposta: { schede: [BASE] }, record: r, other: 'kept' });
-  check('T-B-R1-22 the adapter returns the item', out === item, true);
-  check('T-B-R1-22 …with the check', item.json.check.ok, true);
-  check('T-B-R1-22 …and each scheda with its record id and scheda id', [item.json.check.schede[0].record_id, item.json.check.schede[0].scheda_id],
-    [r.record_id, `${r.record_id}#1`]);
-  check('T-B-R1-22 …the same as withRecord', item.json.check.schede, schede(r, [{}]));
-  check('T-B-R1-22 an answer out of form keeps its motive', adapter({ stage: 'check_schede', risposta: { schede: [] }, record: r }).item.json.check,
-    { ok: false, motivo: 'nessuna_scheda' });
-  check('T-B-R1-22 …keeping the other fields', item.json.other, 'kept');
-  const prep = adapter({ stage: 'prepare', files: [{ name: 'notizie_righe_20261111T080000Z.json', records: [raw('faro', 'x', null)] }] }).item;
+  const { item, out } = adapter({ stage: 'lease', corsa: { chiave: 'corsa' }, execution_id: 1, now: '2026-11-11T08:00:00Z', other: 'kept' });
+  check('T-B-R1-22 the adapter returns the item, keeping its other fields', [out === item, item.json.presa.libera, item.json.other], [true, true, 'kept']);
+  const row = adapter({ stage: 'answer', answer: { ok: true, inviata: true, risposta: { schede: [BASE] }, uso: null }, record: r, execution_id: 1, now: 'x' }).out.json;
+  check('T-B-R1-22 an answer becomes one row, and nothing else', [row.chiave, row.stato, JSON.parse(row.risposta).schede], [`schede:${r.record_id}`, 'risposta', [BASE]]);
+  const bad = adapter({ stage: 'answer', answer: { ok: true, inviata: true, risposta: { schede: [] }, uso: null }, record: r, execution_id: 1, now: 'x' }).out.json;
+  check('T-B-R1-22 an answer out of form keeps its motive, and is not saved', [bad.stato, bad.motivo, bad.risposta], ['mancata', 'nessuna_scheda', '']);
+  const prep = adapter({ stage: 'prepare', files: [{ name: 'notizie_righe_20261111T080000Z.json', records: [raw('faro', 'x', null)] }], rows: [], tetto_usd: 1, cartella: 'C' }).item;
   check('T-B-R1-22 the prepare stage', prep.json.records.map((x) => x.source_id), ['ilfaroonline.it']);
-  check('T-B-R1-22 a prepare item without files fails', thrown(() => adapter({ stage: 'prepare' })), 'files_missing');
+  check('T-B-R1-22 a prepare item without files fails', thrown(() => adapter({ stage: 'prepare', rows: [], tetto_usd: 1 })), 'files_missing');
   check('T-B-R1-22 an unknown stage fails', thrown(() => adapter({ stage: 'altro' })), 'stage_unknown: altro');
 }
 
@@ -553,15 +550,18 @@ console.log('T-B-R1-24 more of section 8, point 1: the candidates');
   check('T-B-R1-24 a release without the day of its fact, with facts left out, has a cut list', g.candidates(release, full).tagliata, true);
 }
 
-/* ----- T-B-R1-26 the stage check_giudizio of the adapter ------------------------ */
+/* ----- T-B-R1-26 a judgment in the adapter --------------------------------------- */
 
-console.log('T-B-R1-26 the stage check_giudizio of the n8n adapter');
+console.log('T-B-R1-26 the row of a judgment, from the n8n adapter');
 {
   const a = one(rec('quest', 'a', '2026-11-10T07:00:00Z'), { luoghi: [VIA('Via X')] });
   const t = open([], a);
   const l = g.candidates(one(rec('abit', 'b', '2026-11-11T07:00:00Z'), { luoghi: [VIA('Via X')] }), t);
-  check('T-B-R1-26 check_giudizio', adapter({ stage: 'check_giudizio', risposta: { giudizi: [{ content_id: l.candidati[0].content_id, verdetto: 'diverso' }] },
-    lista: l }).item.json.check.ok, true);
+  const row = (risposta) => adapter({ stage: 'answer', answer: { ok: true, inviata: true, risposta, uso: null }, scheda_id: 'x#1', lista: l, lista_key: g.listKey(l),
+    execution_id: 1, now: 'x' }).out.json;
+  const good = row({ giudizi: [{ content_id: l.candidati[0].content_id, verdetto: 'diverso' }] });
+  check('T-B-R1-26 the judgment is saved with the list it answers', [good.stato, good.record_id, good.lista === g.listKey(l)], ['risposta', 'x#1', true]);
+  check('T-B-R1-26 a judgment without every candidate is missed', [row({ giudizi: [] }).stato, row({ giudizi: [] }).motivo], ['mancata', 'candidati']);
 }
 
 /* ===== step 5, a run, publication ===== */
@@ -873,7 +873,8 @@ console.log('T-B-R1-21 publication and the day\'s doubts (owner choice 3(b))');
   check('T-B-R1-21 the day\'s doubts: the day of Rome, the rule in use, no texts', [list.length, Object.keys(list[0])],
     [1, ['content_id', 'aperto_il', 'motivi', 'candidati', 'record']]);
   check('T-B-R1-21 …a doubt of 23:30 UTC is of the next day in Rome', g.doubtsOfDay(d1, '2026-11-15').length + g.doubtsOfDay(d1, '2026-11-16').length, 1);
-  check('T-B-R1-21 the counts for the report', g.counts(d2), { fatti: 2, schede: 2, stati: { in_dubbio: 2 }, motivi: { lista_tagliata: 1, forse: 1 }, ruoli: { apre: 2 } });
+  const c = g.counts(d2);
+  check('T-B-R1-21 the counts for the report', [c.fatti, c.schede, c.stati, c.motivi, c.ruoli], [2, 2, { in_dubbio: 2 }, { lista_tagliata: 1, forse: 1 }, { apre: 2 }]);
 }
 
 /* ----- T-B-R1-29 more of section 8, point 1: the place -------------------------- */
@@ -960,17 +961,12 @@ console.log('T-B-R1-30 the two rules of the trial, the order of writing');
 }
 
 
-/* ----- T-B-R1-28 the stages of the run in the adapter ---------------------------- */
+/* ----- T-B-R1-28 the doubts of the day in the adapter ---------------------------- */
 
-console.log('T-B-R1-28 the stages place, publication and doubts of the n8n adapter');
+console.log('T-B-R1-28 the stage doubts of the n8n adapter (the run is in tests/test_news_run.js)');
 {
   const r = rec('quest', 'a', '2026-11-10T07:00:00Z');
-  const place = adapter({ stage: 'place', records: [r], schede: { [r.record_id]: { risposta: { schede: [BASE] } } }, giudizi: {}, facts: [], now: NOW,
-    regola: 'esercizio' }).item;
-  check('T-B-R1-28 the place stage', place.json.result.posti.length, 1);
-  const t = place.json.result.facts;
-  check('T-B-R1-28 publication', adapter({ stage: 'publication', fact: t[0], pubblicazione: { pubblicabile: true } }).item.json.raggruppamento,
-    { pubblicabile: true, motivo: null });
+  const t = g.placeAll({ records: [r], schede: { [r.record_id]: { risposta: { schede: [BASE] } } }, giudizi: {}, facts: [], now: NOW, regola: 'esercizio' }).facts;
   check('T-B-R1-28 doubts', adapter({ stage: 'doubts', facts: t, day: '2026-11-15' }).item.json.dubbi, []);
 }
 
@@ -1007,7 +1003,7 @@ console.log('T-B-R2-12 the signals that hold a fact (DEC-034 point 5, R-C07, DEC
   const line = (sintesi) => motive({ sintesi });
   check('T-B-R2-12 the words of a minor are enough', ['Minorenne accoltellato a scuola.', 'Un sedicenne ferito.', 'Un 15enne ferito.', 'Investita una bambina.', 'Trovato un neonato.', 'Ferito un ragazzo di 16 anni.', 'Morto a 9 anni.', 'Soccorso un bimbo.',
     'Due minori fermati.', 'Un adolescente ferito.'].map(line), Array(10).fill('persone'));
-  check('T-B-R2-12 …not those that look like one', ['Un diciottenne ferito.', 'Soccorso al Bambino Gesù.', 'Un uomo condannato a 5 anni.', 'Condannato in appello a 8 anni.', 'Un Daspo di 5 anni.', 'Un uomo di 61 anni ferito.', 'Sequestri per tre decenni.'].map(line), Array(7).fill(null));
+  check('T-B-R2-12 …not those that look like one', ['Un diciottenne ferito.', 'Soccorso al Bambino Gesù.', 'Un uomo condannato a 5 anni.', 'Condannato in appello a 8 anni.', 'Un Daspo di 5 anni.', 'Un uomo di 61 anni ferito.', 'Sequestri per tre decenni.'].map((t) => one(r, { sintesi: t }).persone), Array(7).fill(false));
   check('T-B-R2-12 a death never by itself, whatever the model says (CRONACA_PROCESSO 4.4)', [motive({ tipo: 'morte' }), motive({ tipo: 'incidente' })], ['persone', null]);
   check('T-B-R2-12 a fact out of the Comune never, even in part', [motive({ nel_comune: false }), motive({}, { nel_comune: false })], ['fuori_comune', 'fuori_comune']);
   check('T-B-R2-12 …nor one whose places say so while the model says no', motive({ luoghi: [Q('Finta Marina'), ALTRO('Comune Inventato')] }), 'fuori_comune');
@@ -1021,6 +1017,11 @@ console.log('T-B-R2-12 the signals that hold a fact (DEC-034 point 5, R-C07, DEC
     motive({ nel_comune: null }, { nel_comune: false })], ['comune_non_detto', null, null, 'fuori_comune']);
   check('T-B-R2-12 one person stopped for a minor fact never by itself, nor when a scheda does not say', [motive({ fatto_minore: true }), motive({}, { fatto_minore: true }), motive({}, { fatto_minore: undefined })],
     Array(3).fill('fatto_minore'));
+  const FLAG = { sintesi: 'Un ventenne arrestato.' };
+  check('T-B-R2-12 a fact whose every synthesis a person must read waits; one clean is enough', [motive(FLAG), motive(FLAG, FLAG), motive(FLAG, {}), motive({}, FLAG)],
+    ['sintesi_da_rivedere', 'sintesi_da_rivedere', null, null]);
+  check('T-B-R2-12 …it is the last motive, and the report counts them', [motive(Object.assign({ fatto_minore: true }, FLAG)), g.counts([open([], one(r, FLAG))[0], open([], one(r, {}))[0]]).senza_sintesi_pulita],
+    ['fatto_minore', 1]);
   check('T-B-R2-12 the schede speak before the sources', (() => { const f = open([], one(r, { persone: true })); return g.groupingAllows(f[0], { pubblicabile: false }).motivo; })(), 'persone');
   const before = Object.assign({}, BASE);
   delete before.nel_comune;
@@ -1069,6 +1070,62 @@ console.log('T-B-R2-13 what the prompt forbids in a synthesis, seen by the code;
     get({ data_fatto: '2026-11-10' }).data_fatto], [true, null, '2026-11-09', '2026-11-10']);
   const many = (n) => g.checkSchede({ schede: Array(n).fill(BASE) }, r);
   check('T-B-R2-13 an answer with too many schede is out of form', [many(30).ok, many(31).motivo], [true, 'troppe_schede']);
+
+}
+
+/* ----- T-B-R2-39 the counts of the report -------------------------------------------- */
+
+console.log('T-B-R2-39 the counts of the report (section 8, point 2)');
+{
+  const X = { luoghi: [VIA('Via X')], dettagli: [ETA(30)] };
+  const seen = (trovato) => ({ candidati: 1, esclusi: 0, tagliata: false, solo_luogo: 0, solo_tabella: 0, ...trovato });
+  const put = (r, x, ruolo, lista) => Object.assign(one(r, x), { ruolo, lista: seen(lista) });
+  const day = (src, slug, d) => rec(src, slug, `2026-11-${d}T07:00:00Z`);
+  const doubt = (scheda, ...motivi) => ({ stato: 'in_dubbio', dubbio: { motivi: motivi.map((motivo) => ({ content_id: null, motivo })), candidati: [] }, schede: [scheda] });
+  const c = g.counts([
+    doubt(put(day('quest', 'a', 10), X, 'apre', { esclusi: 3, tagliata: true, solo_luogo: 2, solo_tabella: 1 }), 'certa', 'nomi'),
+    doubt(put(day('faro', 'b', 10), Object.assign({ aggiornamento: 'indagini' }, X), 'apre', { solo_tabella: 4 }), 'certa'),
+    { stato: 'aperto', dubbio: null, schede: [put(day('faro', 'c', 10), X, 'apre', { solo_luogo: 5 }), put(day('abit', 'd', 11), X, 'stesso_fatto', { esclusi: 2 }),
+      put(day('abit', 'e', 15), Object.assign({ aggiornamento: 'indagini' }, X, { luoghi: [{ testo: 'Parco X', livello: 'luogo' }] }), 'aggiornamento')] },
+  ]);
+  check('T-B-R2-39 the doubts of a release, of an update, the bridges and those with names', c.dubbi, { ufficiali: 1, aggiornamenti: 1, ponti: 1, ponti_con_nomi: 1 });
+  check('T-B-R2-39 the merges on a street, and not those on another place', c.unioni_su_via, 1);
+  check('T-B-R2-39 the lists cut, and how many were certain anyway; what only a place or only the table found, and what stayed in doubt', c.liste,
+    { tagliate: 2, tagliate_certe: 1, solo_luogo: 7, solo_luogo_in_dubbio: 2, solo_tabella: 5, solo_tabella_in_dubbio: 5 });
+  check('T-B-R2-39 the farthest update, in days', c.aggiornamento_piu_lontano, 5);
+  const old = rec('faro', 'z', '2026-08-10T07:00:00Z', '2026-08-10T08:00:05Z', '20260810T080000Z');
+  const next = rec('abit', 'y', '2026-11-10T07:00:00Z');
+  const late = rec('quest', 'w', '2026-12-20T07:00:00Z', '2026-12-20T08:00:05Z', '20261220T080000Z');
+  const schedeOf = { [old.record_id]: X, [next.record_id]: X, [late.record_id]: { dettagli: [ETA(30)] } };
+  const run = { records: [old, next, late], schede: Object.fromEntries(Object.entries(schedeOf).map(([k, x]) => [k, { risposta: { schede: [Object.assign({}, BASE, x)] } }])), facts: [], now: NOW, regola: 'esercizio', corsa: 7 };
+  const giudizi = {};
+  let out = g.placeAll(Object.assign({ giudizi }, run));
+  while (out.richiesta_giudizio) { giudizi[out.richiesta_giudizio.scheda_id] = { lista: out.richiesta_giudizio.lista_key, mancato: true }; out = g.placeAll(Object.assign({ giudizi }, run)); }
+  const lists = Object.fromEntries(out.facts.flatMap((f) => f.schede).map((t) => [t.record_id.replace(/\/$/, '').split('/').pop(), [t.corsa, t.lista.solo_luogo, t.lista.solo_tabella]]));
+  check('T-B-R2-39 a scheda placed says its run and how its candidates were found', lists, { z: ['7', 0, 0], y: ['7', 1, 0], w: ['7', 0, 2] });
+}
+
+/* ----- T-B-R2-11 the judgments asked ahead ------------------------------------------- */
+
+console.log('T-B-R2-11 the judgments of a run, asked ahead of the places');
+{
+  const recs = ['a', 'b', 'c'].map((x, i) => rec(i === 1 ? 'abit' : 'faro', x, `2026-11-1${i}T07:00:00Z`, '2026-11-13T08:00:05Z', '20261113T080000Z', i));
+  const S = { luoghi: [VIA('Via X')], dettagli: [ETA(30), PERS(1)] };
+  const saved = Object.fromEntries(recs.map((r) => [r.record_id, { risposta: { schede: [Object.assign({}, BASE, S)] } }]));
+  const ask = (opts) => g.missingJudgments(Object.assign({ records: recs, schede: saved, giudizi: {}, facts: { esercizio: [], confronto: [] }, now: NOW, chieste: [], max: 9 }, opts));
+  const all = ask();
+  check('T-B-R2-11 one request per scheda with candidates, the same for the two rules', all.map((x) => [x.scheda_id, x.lista.candidati.length]),
+    [[`${recs[1].record_id}#1`, 1], [`${recs[2].record_id}#1`, 2]]);
+  check('T-B-R2-11 no place is taken: the first is the one a run waits for', all[0].lista_key,
+    g.placeAll({ records: recs, schede: saved, giudizi: {}, facts: [], now: NOW, regola: 'esercizio' }).richiesta_giudizio.lista_key);
+  check('T-B-R2-11 a bound on the requests', ask({ max: 1 }).length, 1);
+  check('T-B-R2-11 a call already sent in this run is not sent again', ask({ chieste: [{ scheda_id: all[0].scheda_id, lista: all[0].lista_key }] }).map((x) => x.scheda_id),
+    [`${recs[2].record_id}#1`]);
+  const same = { giudizi: [{ content_id: all[0].lista.candidati[0].content_id, verdetto: 'stesso',
+    prove: { scheda_id: `${recs[0].record_id}#1`, luogo: 'Via X', dettagli: [ETA(30), PERS(1)] } }] };
+  const next = ask({ giudizi: { [all[0].scheda_id]: { lista: all[0].lista_key, risposta: same } } });
+  check('T-B-R2-11 when an answer joins two schede the list after it is another one, asked again', [next.length, next[0].lista.candidati.length, next[0].lista_key === all[1].lista_key],
+    [1, 1, false]);
 }
 
 console.log(failures ? `\n${failures} FAILED of ${checks}` : `\nALL PASS (${checks} checks)`);
