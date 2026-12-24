@@ -241,15 +241,20 @@ PROVVISORIE: le conferma l'owner, e un merge del coordinatore non vale come conf
   `testo_in_corso` prima che il file si scriva, così la pulizia lo tiene. Restano due casi in cui il
   testo si chiede di nuovo, fino a tre volte: una corsa che muore dopo la risposta e prima del file, e
   una registrazione da scartare la cui corsa muore dopo la cancellazione e prima della riga;
-- passa al WebVTT quando il JSON del parlato non si legge. Un host che si ferma durante la corsa la
-  finisce; uno già fermo fa aspettare solo le registrazioni nuove che hanno bisogno di lui, e la
+- passa al WebVTT quando il JSON del parlato non si legge. Un host che si ferma durante la corsa, per
+  un blocco o per il quinto errore del server di fila, la finisce, e nessun'altra fonte si chiede;
+  uno già fermo fa aspettare solo le registrazioni nuove che hanno bisogno di lui, e la
   coda prosegue. Se il JSON non si legge e manca solo l'host del WebVTT, il motivo della riga lo
   dice, e il JSON non si richiede;
 - conta il tentativo quando prende la registrazione, così conta anche la corsa che muore; l'attesa
   di un host lo restituisce. Dopo il terzo la registrazione va in `errore`, con il suo avviso in
   `letture/`, scritto prima che i suoi testi si cancellino; la riga si scrive prima della scheda,
   così una scheda che non si legge non ferma la coda;
-- scrive nella riga e nel registro della corsa i minuti da ascoltare (sezione 5);
+- scrive nella riga e nel registro della corsa i minuti da ascoltare (sezione 5), anche quando riprende
+  un confine già fatto: li legge dal file di `originali/`, senza rifarlo. Un file tagliato con altre
+  regole resta com'è, e la riga e il registro dicono quali; uno che non si legge, che è di un'altra
+  registrazione o che non dice i minuti fa fallire il tentativo, con il suo nome nel motivo, e resta
+  dov'è finché qualcuno non lo toglie;
 - mette in `originali/` un file per registrazione, `seduta__<chiave>.json`, con il testo della seduta
   aperta, gli atti con il loro minuto e la durata di ciò che resta fuori. `regole_confine` dice con
   quale versione di `session-boundary.js` è stato tagliato.
@@ -756,7 +761,8 @@ A3:
   e ne scrive la spesa una volta, con l'id della corsa morta. La corsa muore dopo il testo della
   seduta aperta in `originali/` e prima della riga, con i pezzi cancellati tutti, in parte o per
   niente; la corsa dopo non chiede audio, non chiama OpenAI, fa il controllo delle spese,
-  cancella i file rimasti e mette la riga in `confini_fissati`.
+  cancella i file rimasti e mette la riga in `confini_fissati`, con gli stessi minuti da ascoltare,
+  nella riga e nel registro, di una corsa che non muore.
 - T-A3-22 l'audio di YouTube (DEC-037, punti 2 e 3), con un Apify finto: l'Actor principale
   riuscito dà il testo con `asr:<modello>`; fallito il principale, la riserva (fallita vuol
   dire almeno: una corsa che non finisce riuscita, e un audio più corto del video; CONTRATTI,

@@ -40,6 +40,27 @@ const REGISTRY = 'registry_page';
 const ARCHIVE_AFTER_DAYS = 7;
 const FAR_FUTURE_DAYS = 400;
 const DAY_MS = 86400000;
+/** PROVISIONAL, for the owner to confirm (DEC-057). Phase 3.4 reads every date of a source as a repeat, but of
+ *  an exhibition Facebook gives only the first and the last day (and, when it is extended, the new last
+ *  one). Few dates, the first two far apart and as long as opening hours, are what such a period looks
+ *  like. */
+const PERIOD = { max_dates: 3, min_days_apart: 28, min_hours: 6 };
+/** The words of an event that comes back, and of a date by which one signs up or buys, not of a closing. A
+ *  word too many costs a look at the queue; one too few makes of two dates one period. The day on which an
+ *  exhibition is closed comes back too, and says nothing: CLOSED is taken out first. */
+const DAY_NAME = '(?:luned|marted|mercoled|gioved|venerd|sabat|domenic)';
+const COUNT = '(?:[2-9]|due|tre|quattro|cinque|sei|sette|otto|nove|dieci|undici|dodici)';
+const CLOSED = new RegExp(`(?<!\\bal\\s+)\\bchius(?:o|ura)\\s+(?:il|ogni|tutt[ei]\\s+(?:le|i))\\s+${DAY_NAME}`, 'gi');
+const COMES_BACK = new RegExp([`\\b(?:ogni|tutt[ei]\\s+(?:le|i))\\s+(?:\\d|${COUNT}\\b|i{1,3}\\b|iv\\b|prim|second|terz|quart|ultim|mese|week[\\s-]?end|${DAY_NAME})`,
+  `\\b(?:(?:prim|second|terz|quart|ultim)[oaie]|i{2,3}|iv|[1-4]\\s?[ªº°])\\s+${DAY_NAME}`, '\\b(?:al|del)\\s+mese\\b', '\\b(?:mensil|settiman|cadenza\\b|replic(?:a|he)\\b|altern[aei]\\b|mercatin)',
+  `\\bappuntamenti\\b|\\b(?:${COUNT}|doppio|(?:prim|second|terz|quart|ultim)o)\\s+appuntamento\\b`,
+  '\\b(?:le|seguenti|prossime|nuove|altre)\\s+date\\b', `\\bedizioni\\s+di\\s+(?:gennaio|febbraio|marzo|aprile|maggio|giugno|luglio|agosto|settembre|ottobre|novembre|dicembre)`,
+  `\\b${COUNT}\\s+(?:date\\b|incontr|giornat|serat|spettacol|edizion|${DAY_NAME})`].join('|'), 'i');
+const EXTENDED = /prorog|prolung|estes|posticip|nuova\s+(?:data\s+di\s+)?chiusura/i;
+const SIGN_UP = /(?:iscri|prevend|prenot|bigliett|scont|promozion|offert|candidat|domand|adesion)[^.!?\n]{0,40}$/i;
+const MONTHS = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'];
+const DAY_WORDS = ['(?:primo|uno)', 'due', 'tre', 'quattro', 'cinque', 'sei', 'sette', 'otto', 'nove', 'dieci', 'undici', 'dodici', 'tredici', 'quattordici', 'quindici', 'sedici', 'diciassette', 'diciotto', 'diciannove',
+  'venti', 'ventuno', 'ventidue', 'ventitr[eé]', 'ventiquattro', 'venticinque', 'ventisei', 'ventisette', 'ventotto', 'ventinove', 'trenta', 'trentuno'];
 /** `gazetteer.json → reject_reasons`, `no_description`. */
 const MIN_DESCRIPTION = 40;
 /** `gazetteer.json → reject_reasons`: the codes that stop a publication and the ones that only flag
@@ -106,7 +127,7 @@ function sourceObject(raw, run) {
   const hostedBy = text(e.organizedBy);
   const children = (Array.isArray(e.childEvents) ? e.childEvents : []).map(object)
     .map((c) => ({ id: text(c.id), start_at_utc: instant(c.utcStartDate), end_at_utc: instant(c.utcEndDate) }));
-  return {
+  const source = {
     source_event_id: typeof e.id === 'string' ? e.id.trim() : Number.isSafeInteger(e.id) ? String(e.id) : null, // DEC-027
     source_url: text(e.url),
     source_name: 'Facebook',
@@ -133,6 +154,8 @@ function sourceObject(raw, run) {
       event_frequency: text(e.eventFrequency), child_events: children, image_caption: text(e.imageCaption),
     },
   };
+  source.extra.dates = datesOf(source); // for the models too: they read the dates as the file has them
+  return source;
 }
 
 /** What the common geography node (geo-resolve.js) reads: the place under Apify's own names. */
@@ -190,7 +213,9 @@ function oneRowPerSeries(sources, report) {
     return rows.filter((s) => s.source_event_id === kept).map((s) => {
       const dates = new Map([...listed, ...rows.map(own), own(s)].map((d) => [d.id || d.start_at_utc, d]));
       const series = rows.some((x) => x.extra.has_child_events) ? { has_child_events: true, child_events: [...dates.values()] } : {};
-      return Object.assign({}, s, { is_cancelled_source_flag: off.has(kept), extra: Object.assign({}, s.extra, series) });
+      const one = Object.assign({}, s, { is_cancelled_source_flag: off.has(kept), extra: Object.assign({}, s.extra, series) });
+      one.extra.dates = datesOf(one);
+      return one;
     });
   });
 }
@@ -245,12 +270,71 @@ function occurrencesOf(source, ownEnd, old, now) {
   return [...byStart.values()].sort((a, b) => (a.start_at_utc < b.start_at_utc ? -1 : 1));
 }
 
+/** The announcement, name and text. */
+const written = (source) => `${source.event_name || ''}\n${source.source_description || ''}`;
+
+/** The days on which the announcement says the event closes, as `month-day` or `year-month-day`: «dal 14
+ *  settembre al 7 marzo», «14/9/2026 - 7/3/2027», «fino al 7 marzo», «prorogata al 7 marzo». */
+function closingDays(source) {
+  const day = `(?:(?:${['luned', 'marted', 'mercoled', 'gioved', 'venerd'].map((d) => `${d}[iì]`).join('|')}|sabato|domenica)\\s+)?(?:0?[1-9]|[12]\\d|3[01])[°º]?`;
+  const month = `(?:\\s+(?:${MONTHS.join('|')})|[/.](?:1[0-2]|0?[1-9])(?!\\d))`;
+  const year = '(?:(?:\\s+|[/.])20\\d\\d)?';
+  const to = "a(?:l(?:l['’])?)?\\s*";
+  const said = new RegExp(`(?:da(?:l(?:l['’])?)?\\s*${day}(?:${month}${year})?,?\\s+${to}|(?<!\\d)${day}${month}${year}\\s*[-–—]\\s*|(?:fino|sino|prorogat[aoie])\\s+${to})(${day}${month}${year})(?!\\d)`, 'gi');
+  const all = written(source);
+  return new Set([...all.matchAll(said)].filter((m) => !SIGN_UP.test(all.slice(0, m.index))).map(([, last]) => {
+    const [d, m, y] = last.toLowerCase().replace(/^\D+/, '').split(/[°º]?[\s/.]+/);
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${y ? `${y}-` : ''}${pad(MONTHS.indexOf(m) + 1 || m)}-${pad(d)}`;
+  }));
+}
+
+/** Whether the text writes this day, with its month: «15 novembre», «15 e 29 novembre», «15/11»,
+ *  «15-11-2026», «2026-11-15», «quindici novembre». */
+function writes(all, day) {
+  const [, m, d] = day.split('-').map(Number);
+  const other = `\\s*(?:[,/–-]|\\bed?\\b)\\s*(?:${DAY_NAME}\\p{L}*\\s+)?(?:\\d{1,2}[°º]?|(?:${DAY_WORDS.join('|')})(?!\\p{L}))`;
+  const name = `(?:${other}){0,6}\\s+(?:${MONTHS[m - 1]}|${MONTHS[m - 1].slice(0, 3)}(?!\\p{L}))`;
+  return new RegExp(`(?<![\\d\\p{L}])(?:(?:0?${d}[°º]?|${DAY_WORDS[d - 1]})${name}|0?${d}(?:[/.]0?${m}(?!\\d)|-0?${m}-(?:20)?\\d\\d(?!\\d))|20\\d\\d-0?${m}-0?${d}(?!\\d))`, 'iu').test(all);
+}
+
+/** What the dates of the source are: `repeats`, as Phase 3.4 reads them; a `period`, when the
+ *  announcement says it and closes it on the last date; `unclear`, when they only look like one, when
+ *  the announcement also speaks of an event that comes back, or when one of the dates is cancelled. Of three
+ *  dates the one in the middle is the old closing: written without a word of an extension, it is a repeat.
+ *  A last date without a duration ends when it starts (Phase 3.3): that is no closing to write as exact. */
+function datesOf(source, ownEnd = null) {
+  const dates = (source.start_at_utc && occurrencesOf(source, ownEnd, null, 0)) || [];
+  const day = (o) => rome(o.start_at_utc).date;
+  if (dates.length < 2 || dates.length > PERIOD.max_dates || (Date.parse(day(dates[1])) - Date.parse(day(dates[0]))) / DAY_MS < PERIOD.min_days_apart) return { reading: 'repeats' };
+  const long = dates.map((o) => Date.parse(o.end_at_utc) - Date.parse(o.start_at_utc) >= PERIOD.min_hours * 3600000);
+  const last = dates[dates.length - 1];
+  const all = written(source);
+  const said = [...closingDays(source)];
+  const closes = said.length > 0 && said.every((d) => day(last).endsWith(d));
+  const comesBack = COMES_BACK.test(all.replace(CLOSED, ' ')) || (dates.length === 3 && writes(all, day(dates[1])) && !EXTENDED.test(all));
+  if (closes && last.end_at_utc > last.start_at_utc && long.some(Boolean) && !comesBack && !dates.some((o) => o.status === 'cancelled')) return { reading: 'period', start_at_utc: dates[0].start_at_utc, end_at_utc: last.end_at_utc };
+  return { reading: closes || long.every(Boolean) ? 'unclear' : 'repeats' };
+}
+
 const live = (occurrences) => (occurrences || []).filter((o) => o.status === 'scheduled');
 
 /** Phases 1.4 and 3.4: when the event is over. For a series, its last date still on. */
 function effectiveEnd(source, end, occurrences) {
   const ends = live(occurrences).map((o) => o.end_at_utc || o.start_at_utc);
   return ends.length === 0 ? end || source.start_at_utc : ends.reduce((a, b) => (a > b ? a : b));
+}
+
+/** When an event is on: a period has a start and an end, as a single event has, and no repeats. A date
+ *  still listed that only the file knows to be cancelled (T38) makes it uncertain, as one the source says. */
+function calendar(item, old, now) {
+  const end = object(item.event).end_at_utc || null;
+  const dates = datesOf(item, end);
+  const occurrences = occurrencesOf(item, end, old.occurrences, now);
+  const listed = [item, ...(object(item.extra).child_events || [])].map((d) => d.start_at_utc);
+  const off = (occurrences || []).some((o) => o.status === 'cancelled' && listed.includes(o.start_at_utc));
+  if (dates.reading === 'period' && !off) return { reading: dates.reading, start: dates.start_at_utc, end: dates.end_at_utc, occurrences: null };
+  return { reading: dates.reading === 'period' ? 'unclear' : dates.reading, start: item.start_at_utc, end, occurrences };
 }
 
 /** The file the event already has, `{}` when there is none. Anything else is not «no file»: taken as
@@ -280,8 +364,7 @@ function asCancelled(item, old) {
 function claim(given, now) {
   const old = previousFile(given.previous, given);
   const item = asCancelled(given, old);
-  const end = object(item.event).end_at_utc || null;
-  const occurrences = occurrencesOf(item, end, old.occurrences, now);
+  const { end, occurrences } = calendar(item, old, now);
   const until = effectiveEnd(item, end, occurrences);
   const left = live(occurrences).some((o) => Date.parse(o.end_at_utc || o.start_at_utc) >= Date.parse(now));
   let action = 'process';
@@ -403,15 +486,15 @@ function canonicalEvent(given, runValue, now, previous) {
   const item = asCancelled(given, old);
   const before = { source: object(old.source), geography: object(old.geography), pilot: object(old.pilot), event: object(old.event) };
   const id = identity(item, Boolean(object(item.extra).has_child_events), old);
-  const end = object(item.event).end_at_utc || null;
-  const precision = object(item.event).date_precision || null;
-  if (!item.start_at_utc || !end || !precision) throw new Error(`${id.key}: start or end not computed`);
+  const own = object(item.event);
+  if (!item.start_at_utc || !own.end_at_utc || !own.date_precision) throw new Error(`${id.key}: start or end not computed`);
   if (!item.event_name || !item.source_url) throw new Error(`${id.key}: name or address of the event missing`);
-  const occurrences = occurrencesOf(item, end, old.occurrences, now);
+  const { reading, start: startsAt, end, occurrences } = calendar(item, old, now);
+  const precision = reading === 'period' ? 'exact' : own.date_precision;
   const { action, effective_end_utc: until } = claim(Object.assign({}, item, { previous }), now);
   if (action === 'cancelled_at_source' || action === 'inactive') return markedFile(item, now, old, id, occurrences, action);
   // An event that turns into a series, or a series into an event, is not regulated: it stops.
-  if (id.changed) throw new Error(`${id.key}: ${old.content_id} is now ${occurrences ? 'a series' : 'a single event'}, and its identity cannot change`);
+  if (id.changed) throw new Error(`${id.key}: ${old.content_id} is now ${object(item.extra).has_child_events ? 'a series' : 'a single event'}, and its identity cannot change`);
   if (action !== 'process') throw new Error(`${id.key}: ended on ${until}`);
   // How and when the URL entered the corpus go together. The owner's collection stays one when the
   // file says it was not to approve: the files written before `da_approvare` do not prove it.
@@ -435,23 +518,26 @@ function canonicalEvent(given, runValue, now, previous) {
   const placed = Boolean(geography.publication_zone_id || geography.municipality_code);
   const isRome = typeof geography.is_rome === 'boolean' ? geography.is_rome : geoReject === 'outside_rome' ? false : placed || null;
   const toApprove = strategy !== MANUAL;
-  const reject = rejectReason({ item, geography, geoReject, editorial, verification, title, toApprove });
-  const start = rome(item.start_at_utc);
+  // While DEC-057 is open a period waits in the queue (DEC-049, point 5): the flag tells a person why, and the
+  // code it brings stops it in the fusion and on the site. When the owner confirms, this list is empty.
+  const toConfirm = reading === 'period' ? ['period_to_confirm'] : [];
+  const reject = rejectReason({ item, geography, geoReject, editorial, verification, title, toApprove: toApprove || toConfirm.length > 0 });
+  const start = rome(startsAt);
   // The place a person saw when setting the zone stays with it, while the source says no other one, nor that it is online.
   const read = { venue: item.location.name, address: item.location.address, latitude: item.location.latitude, longitude: item.location.longitude };
   const same = eventMode(item) !== 'online' && Object.entries(read).every(([k, v]) => v === null || v === before.event[k]);
   const at = human && same ? before.event : read;
   const { event, pilot } = sinceFusion({
-    start_at_utc: item.start_at_utc, end_at_utc: end, effective_end_utc: until, date_precision: precision, timezone: TIMEZONE,
+    start_at_utc: startsAt, end_at_utc: end, effective_end_utc: until, date_precision: precision, timezone: TIMEZONE,
     local_date: start.date, local_start_time: start.time, local_end_time: precision === 'exact' ? rome(end).time : null,
     event_mode: eventMode(item), venue: at.venue, address: at.address, latitude: at.latitude, longitude: at.longitude,
     cost_type: 'unknown', price_text: item.cost_raw, booking_url: item.booking_url_raw, organizer_name: item.organizer.name,
   }, before.pilot, read, same);
-  const next = live(occurrences).find((o) => Date.parse(o.start_at_utc) >= Date.parse(now));
+  const next = reading === 'repeats' && live(occurrences).find((o) => Date.parse(o.start_at_utc) >= Date.parse(now));
   const warnings = [...(item.cost_raw ? [] : ['unknown_cost']),
-    ...(Date.parse(item.start_at_utc) > Date.parse(now) + FAR_FUTURE_DAYS * DAY_MS ? ['implausible_far_future_date'] : [])];
+    ...(Date.parse(startsAt) > Date.parse(now) + FAR_FUTURE_DAYS * DAY_MS ? ['implausible_far_future_date'] : [])];
   const flags = [...new Set([...(verification.passed === true ? [] : ['second_verification_missing']),
-    ...(Array.isArray(verification.flags) ? verification.flags : []), ...(title ? [] : ['title_missing']), ...(toApprove ? ['owner_url_required'] : []),
+    ...(Array.isArray(verification.flags) ? verification.flags : []), ...(title ? [] : ['title_missing']), ...(reading === 'unclear' ? ['period_or_repeats_unclear'] : []), ...toConfirm, ...(toApprove ? ['owner_url_required'] : []),
     ...(REVERSIBLE.includes(object(old.lifecycle).status) ? ['reactivated'] : []),
     ...(item.is_cancelled_source_flag ? ['occurrence_cancelled'] : []), ...(geography.geo_conflict === true ? ['geo_conflict'] : [])])];
   const missing = [['article.title', title], ['article.excerpt', article.excerpt], ['article.content_html', article.content_html],
@@ -507,7 +593,7 @@ function canonicalEvent(given, runValue, now, previous) {
 /* ----- context switch: module under plain Node, adapter inside n8n ------- */
 
 if (typeof $input === 'undefined') {
-  module.exports = { MANUAL, REGISTRY, BLOCKING, FLAGGING, instant, pageKey, registryId, sourceObject, geoInput, sourceEvents, identities, occurrencesOf, effectiveEnd,
+  module.exports = { MANUAL, REGISTRY, BLOCKING, FLAGGING, instant, pageKey, registryId, sourceObject, geoInput, sourceEvents, identities, occurrencesOf, closingDays, datesOf, effectiveEnd,
     claim, rome, slug, eventMode, rejectReason, canonicalEvent };
   return;
 }
