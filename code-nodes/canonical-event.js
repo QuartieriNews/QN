@@ -364,11 +364,24 @@ function effectiveEnd(source, end, occurrences) {
 
 /** What the file already says of the dates: a doubt, or a period, the one file with the identity of a series
  *  and no series in it. A source that now lists or writes less than before does not make repeats of them: a
- *  person does, with an answer (`pilot.review`) or by taking the flag off the file. */
+ *  person does, with an answer (`pilot.review`) or by taking the flag off the file. An answer holds for the
+ *  dates it was given on: other dates, or a period in between, are a new question. */
 const UNCLEAR = 'period_or_repeats_unclear';
 const flagged = (old, flag) => [object(old.quality).review_flags].flat().includes(flag);
 const wasPeriod = (old) => !old.series && /-series$/.test(old.content_id);
-const inDoubt = (old) => wasPeriod(old) || (flagged(old, UNCLEAR) && ![object(object(old.pilot).review).answered].flat().includes(UNCLEAR));
+const dateList = (dates) => JSON.stringify((dates || []).map((o) => [Date.parse(o.start_at_utc), Date.parse(o.end_at_utc), o.status]));
+const sameQuestion = (old, occurrences) => dateList(occurrences) === dateList(old.occurrences);
+function inDoubt(old, occurrences) {
+  const answered = [object(object(old.pilot).review).answered].flat().includes(UNCLEAR);
+  return wasPeriod(old) || (answered ? !sameQuestion(old, occurrences) : flagged(old, UNCLEAR));
+}
+/** `pilot.review` of the file, as it is but for the answers on a question that is over. */
+function reviewOf(old, occurrences) {
+  const review = object(old.pilot).review;
+  if (sameQuestion(old, occurrences) || !review) return {};
+  const without = ['answered', 'skipped'].filter((k) => Array.isArray(review[k])).map((k) => ({ [k]: review[k].filter((code) => code !== UNCLEAR) }));
+  return { review: Object.assign({}, review, ...without) };
+}
 
 /** When an event is on: a period has a start and an end, as a single event has, and no repeats. A date
  *  still listed that only the file knows to be cancelled (T38) makes it uncertain, as one the source says,
@@ -380,7 +393,7 @@ function calendar(item, old, now) {
   const listed = [item, ...(object(item.extra).child_events || [])].map((d) => d.start_at_utc);
   const off = (occurrences || []).some((o) => o.status === 'cancelled' && listed.includes(o.start_at_utc));
   if (dates.reading === 'period' && !off) return { reading: dates.reading, start: dates.start_at_utc, end: dates.end_at_utc, occurrences: null };
-  const reading = dates.reading === 'period' || (occurrences && inDoubt(old)) ? 'unclear' : dates.reading;
+  const reading = dates.reading === 'period' || (occurrences && inDoubt(old, occurrences)) ? 'unclear' : dates.reading;
   return { reading, start: item.start_at_utc, end, occurrences };
 }
 
@@ -573,7 +586,7 @@ function canonicalEvent(given, runValue, now, previous, zoneNames = []) {
   const silent = object(item.review).no_answer || [];
   // The hash holds neither the other dates of a series nor an end; the hour a copy corrected is the fusion's.
   const was = (k) => (`event.${k}` in object(before.pilot.native) ? before.pilot.native[`event.${k}`] : before.event[k]);
-  const when = (dates, from, to) => JSON.stringify(Array.isArray(dates) ? dates.map((o) => [Date.parse(o.start_at_utc), Date.parse(o.end_at_utc), o.status]) : [Date.parse(from), Date.parse(to)]);
+  const when = (dates, from, to) => (Array.isArray(dates) ? dateList(dates) : JSON.stringify([Date.parse(from), Date.parse(to)]));
   const sameDates = when(occurrences, startsAt, end) === when(old.occurrences, was('start_at_utc'), was('end_at_utc'));
   const unchanged = sameDates && before.source.source_hash === object(item.source).source_hash;
   if (old.content_id && silent.length) throw new Error(`${id.key}: no answer for ${silent.join(', ')}, the file it has stays${unchanged ? '' : ', but its source has changed'}`);
@@ -670,7 +683,7 @@ function canonicalEvent(given, runValue, now, previous, zoneNames = []) {
       execution_id: work.execution_id || null, generated_at: object(old.workflow).generated_at || now, updated_at: now,
     },
     publication: old.publication || { desired_status: 'pending', wordpress_post_id: null },
-    pilot: Object.assign({}, before.pilot, pilot, {
+    pilot: Object.assign({}, before.pilot, pilot, reviewOf(old, occurrences), {
       workstream: 'C', registro_id: item.extra.registro_id || before.pilot.registro_id || null, costo: object(item.costo).usd === undefined ? before.pilot.costo || null : item.costo,
       source_title: item.event_name, first_written_at: before.pilot.first_written_at || now, originale: run.original,
       verifica: Object.assign({}, verification, { passed: verification.passed === true, stato: reject === null || FLAGGING.has(reject) ? 'verificato' : 'bozza non verificata' }),

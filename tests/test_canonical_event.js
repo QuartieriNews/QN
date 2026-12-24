@@ -524,8 +524,26 @@ console.log('Phase 3.4 — an exhibition that Facebook gives as its first and it
   throws('and given to it all the same, the file stops the event', () => less(last, {}, d), /the previous file is of/);
   const answered = (then, flags) => Object.assign(saved(then), { pilot: Object.assign(saved(then).pilot, { review: { answered: flags } }) });
   const taken = saved(silent); taken.quality.review_flags = [];
-  check('what a person settled on the dates stays settled: by an answer, or by taking the flag off the file', [answered(silent, [UNCLEAR]), taken].map((then) => [less(alone, {}, then).quality.review_flags, published(less(alone, {}, then))]), Array(2).fill([[], [true]]));
+  check('what a person settled on the dates stays settled: by an answer on the same ones, or by taking the flag off the file', [answered(less(alone, {}, silent), [UNCLEAR]), taken].map((then) => [less(alone, {}, then).quality.review_flags, published(less(alone, {}, then))]), Array(2).fill([[], [true]]));
   check('an answer on something else does not settle them, nor one given before the file became a period', [answered(silent, ['geo_conflict']), answered(d, [UNCLEAR])].map((then) => [less(alone, {}, then).quality.review_flags, published(less(alone, {}, then))]), Array(2).fill([[UNCLEAR], [false]]));
+  // Reading after reading: each on the file of the one before, R reads a source, A is a person who publishes what the file asks.
+  const [SURE, ONE, SHORT, LONG_ONES] = [shown, alone, vague, of(two, 'Cento opere.')];
+  const story = (...steps) => { let file; let n = 0; const out = [];
+    for (const step of steps) {
+      if (step === 'A') { const p = file.pilot; file = Object.assign(saved(file), { pilot: Object.assign({}, p, { review: { answered: [...new Set([...((p.review || {}).answered || []), ...file.quality.review_flags])], skipped: [] } }) }); continue; }
+      n += 1; file = saved(doc(step, {}, Object.assign({}, RUN, { retrieved_at: `2026-09-01T${String(9 + n).padStart(2, '0')}:00:00.000Z` }), file));
+      out.push(published(file)[0] ? 'out' : file.quality.review_flags.join());
+    }
+    return out; };
+  const [Q, OUT] = [UNCLEAR, 'out'];
+  check('DEC-057: an answer given before the file became a period settles nothing after, however many times it is read', [ONE, SHORT].map((x) => story(LONG_ONES, 'A', SURE, x, x, x, x)), Array(2).fill([Q, OUT, Q, Q, Q, Q]));
+  check('it gets worse, good again and worse again: a new question each time, without an answer between', [ONE, SHORT].map((x) => story(SURE, x, x, SURE, x, x)), Array(2).fill([OUT, Q, Q, OUT, Q, Q]));
+  check('and with one, which holds while the dates are the ones the person saw', [ONE, SHORT].map((x) => story(SURE, x, 'A', x, x, SURE, x, x, 'A', x, x)), Array(2).fill([OUT, Q, OUT, OUT, OUT, Q, Q, OUT, OUT]));
+  check('other dates are another question, also after a reading that the answer let out', [story(LONG_ONES, 'A', ONE, ONE, 'A', ONE), story(SHORT, SHORT), story(SURE, SHORT, 'A', SHORT, ONE, ONE, 'A', ONE)], [[Q, Q, Q, OUT], [OUT, OUT], [OUT, Q, OUT, Q, Q, OUT]]);
+  const review = (then, x) => saved(less(x, {}, Object.assign(saved(then), { pilot: Object.assign(saved(then).pilot, { review: { answered: ['geo_conflict', UNCLEAR], skipped: [UNCLEAR, 'no_image'], seen: 'x' } }) }))).pilot.review;
+  check('what is over goes out of the answers, a skip too, and the rest stays', [review(silent, SURE), review(d, ONE), review(silent, ONE), review(silent, LONG_ONES)], [...Array(3).fill({ answered: ['geo_conflict'], skipped: ['no_image'], seen: 'x' }), { answered: ['geo_conflict', UNCLEAR], skipped: [UNCLEAR, 'no_image'], seen: 'x' }]);
+  const others = ['editorial_uncertain', 'occurrence_cancelled', 'start_time_unknown', 'geo_conflict', 'reactivated', 'title_missing', 'second_verification_missing', 'owner_url_required', 'copy_discarded'];
+  check('no answer on another code lets a doubt on the dates out, at any reading', others.map((code) => { const one = less(ONE, {}, answered(d, [code])); return [one, less(ONE, {}, saved(one))].map((x) => x.quality.review_flags.join()); }), others.map(() => [Q, Q]));
   const zoned = less(alone, {}, human(silent));
   check('and the zone a person set stays with the doubt', [zoned.geography.publication_zone_id, zoned.geography.geo_verification_status, zoned.quality.review_flags], ['ostia', 'human_verified', [UNCLEAR, 'geo_conflict']]);
   check('a period the source makes certain again is one again', [less(shown, {}, less(alone, {}, d))].map((x) => [x.quality.review_flags, x.series, published(x)]), [[[], null, [true]]]);
