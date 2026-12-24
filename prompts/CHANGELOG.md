@@ -41,8 +41,8 @@ sources are more than one.
 
 Why: the step that was missing between a fact and its item (DEC-015, DEC-042, DEC-108).
 
-Revision: none. No workflow of the repository uses them yet and what they give is a draft; which integer
-a published news item bumps is for the pull request that publishes one.
+Revision: none. Only `staging_B_voce` uses them, off and with no run yet when this was written, and what
+they give is a draft; which integer a published news item bumps is for the pull request that publishes one.
 
 ---
 
