@@ -206,6 +206,7 @@ function newRecords({ files, seen, retrieved_at }) {
   const index = Array.isArray(seen) ? seen.slice() : [];
   const known = new Set(index);
   const records = [];
+  const new_keys = [];
   const outcome = [];
   for (const f of files) {
     const m = /^notizie_(.+)_(\d{8}T\d{6}Z)_(\d+)\.(xml|html|json)$/.exec((f && f.name) || '');
@@ -227,29 +228,45 @@ function newRecords({ files, seen, retrieved_at }) {
       if (known.has(key)) continue;
       known.add(key);
       index.push(key);
+      new_keys.push(key);
       fresh += 1;
       records.push(Object.assign({ source_id, page: `originali/${f.name}`, retrieved_at: retrieved_at || null }, it));
     }
     outcome.push(Object.assign({ source_id, outcome: 'read', items: items.length, new: fresh }, items.unread ? { unread_rows: items.unread } : {},
       items.undated ? { undated: items.undated } : {}));
   }
-  return { records, seen: index.slice(-SEEN_MAX), outcome };
+  return { records, seen: index.slice(-SEEN_MAX), new_keys, outcome };
+}
+
+/** Stage 'commit', after the file of the records is written: its keys join the index this
+ *  run read. Until then the next run gives the same records again. */
+function commitSeen({ seen, new_keys }) {
+  if (!Array.isArray(new_keys)) throw new Error('new_keys must list the keys of the records written');
+  const index = Array.isArray(seen) ? seen : [];
+  const known = new Set(index);
+  return index.concat(new_keys.filter((k) => !known.has(k))).slice(-SEEN_MAX);
 }
 
 /* ----- context switch: module under plain Node, adapter inside n8n ------- */
 
 if (typeof $input === 'undefined') {
   module.exports = { SEEN_MAX, AGENCY, ZONES, decodeEntities, text, rfc822, parseRss, parseQuesturaListing, romeLocalToUtc,
-    parseCarabinieriListing, seenKey, PARSERS, newRecords };
+    parseCarabinieriListing, seenKey, PARSERS, newRecords, commitSeen };
   return;
 }
 
 /* n8n Code node, "Run Once for Each Item" — the adapter: the index of what was seen lives in
- * the workflow's static data, saved by n8n after a production run. */
+ * the workflow's static data, which n8n saves when a production run ends, with an error too. So
+ * «Righe» only reads it, and «Visti», the same file with `stage` 'commit', writes it once the file
+ * of the records is on Drive. */
 const store = $getWorkflowStaticData('global');
+if ($json.stage === 'commit') {
+  store.news_seen = commitSeen({ seen: store.news_seen, new_keys: $json.new_keys });
+  return { json: { seen: store.news_seen.length } };
+}
 const res = newRecords({ files: $json.files, seen: store.news_seen, retrieved_at: $json.now });
-store.news_seen = res.seen;
 $json.records = res.records;
+$json.new_keys = res.new_keys;
 $json.records_outcome = res.outcome;
 $json.records_file_name = res.records.length ? String($json.log_file_name).replace(/^notizie_/, 'notizie_righe_') : null;
 return $input.item;
