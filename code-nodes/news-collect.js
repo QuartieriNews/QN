@@ -34,6 +34,8 @@ const AGENT_TOKENS = Object.freeze(['quartierinews', 'gptbot', 'chatgpt-user', '
   'ccbot', 'google-extended', 'perplexitybot', 'bytespider']);
 /** After this many server errors or timeouts in a row a host stops too. */
 const ERRORS_TO_STOP = 5;
+/** The reason of a stop for a streak of server errors, as written before a stop said how it resumes. */
+const SERVER_STOP = /^(robots\.txt: )?\d+ server errors in a row$/;
 
 /** Origin and path of an http(s) URL. The n8n Code node has no `URL` global and no `url`
  *  module, so the two parts are read with a pattern. */
@@ -175,18 +177,49 @@ function freshState(state) {
   const s = state && typeof state === 'object' ? JSON.parse(JSON.stringify(state)) : {};
   s.hosts = s.hosts && typeof s.hosts === 'object' ? s.hosts : {};
   for (const src of SOURCES) {
-    s.hosts[src.source_id] = Object.assign({ stopped: null, robots_day: null, robots_allowed: null, errors_in_row: 0 },
-      s.hosts[src.source_id]);
+    s.hosts[src.source_id] = Object.assign({ stopped: null, robots_day: null, robots_allowed: null, errors_in_row: 0,
+      retry_day: null, retrying: false }, s.hosts[src.source_id]);
   }
   return s;
 }
 
-/** Stage 'plan': the robots.txt to read before this run's pages (once a day per host). */
+/** The Rome day of an instant written in the state, or null when it does not read. */
+function dayOf(v) {
+  try { return romeDay(instant(v)); } catch (e) { return null; }
+}
+/** The last Rome day on which a stopped host was tried: its last retry, else the day it stopped. */
+const lastTry = (h) => (/^\d{4}-\d{2}-\d{2}$/.test(h.retry_day || '') ? h.retry_day : dayOf(h.stopped.at));
+/** CONTRATTI.md section 7 (B), «Raccolta»: how a stopped host resumes. A streak of server errors or
+ *  of requests without an answer waits for the daily retry ('daily'); every other stop waits for
+ *  the owner ('owner'). The reason decides, whatever a state edited by hand says, and a streak
+ *  whose day does not read waits for the owner too. */
+function resumeOf(h) {
+  if (!h.stopped) return null;
+  const streak = SERVER_STOP.test(h.stopped.reason || '') && (h.stopped.resume === undefined || h.stopped.resume === 'daily');
+  return streak && lastTry(h) !== null ? 'daily' : 'owner';
+}
+/** Whether the daily retry of a stopped host is due: once a Rome day, from the day after the stop. */
+const retryDue = (h, day) => resumeOf(h) === 'daily' && lastTry(h) < day;
+/** The stop of a streak of server errors: its day is the last on which the host was tried. */
+function stopForErrors(h, now, reason) {
+  h.stopped = { at: now, reason, resume: 'daily' };
+  h.retry_day = romeDay(now);
+}
+
+/** Stage 'plan': the robots.txt to read before this run's pages (once a day per host). The first
+ *  run of a Rome day is also the retry of a host stopped by server errors, which lasts one run. */
 function planRun({ state, now }) {
   const day = romeDay(instant(now));
   const s = freshState(state);
-  const robots = SOURCES.filter((src) => !s.hosts[src.source_id].stopped && s.hosts[src.source_id].robots_day !== day)
-    .map((src) => ({ source_id: src.source_id, url: `${urlParts(src.url).origin}/robots.txt` }));
+  for (const src of SOURCES) {
+    const h = s.hosts[src.source_id];
+    h.retrying = retryDue(h, day);
+    if (h.retrying) h.retry_day = day;
+  }
+  const robots = SOURCES.filter((src) => {
+    const h = s.hosts[src.source_id];
+    return h.retrying || (!h.stopped && h.robots_day !== day);
+  }).map((src) => ({ source_id: src.source_id, url: `${urlParts(src.url).origin}/robots.txt` }));
   return { state: s, robots };
 }
 
@@ -194,22 +227,38 @@ function planRun({ state, now }) {
  *  update the hosts; the pages of the hosts allowed today are the requests of the run. Every
  *  answer is an event of the register. A robots.txt that moved within its host, a server error
  *  or no answer at all leave the host unread for this run, not stopped (the last two count in
- *  its streak); an HTML page where the rules should be is never read as rules. */
+ *  its streak); an HTML page where the rules should be is never read as rules. On the daily retry
+ *  of a stopped host the same answers apply, but only rules that allow the page let the retry go
+ *  on to it: anything else leaves the host stopped, by the owner if it is a signal that stops. */
 function afterRobots({ state, now, answers }) {
   const day = romeDay(instant(now));
   const s = freshState(state);
   const events = [];
   const stopped_now = [];
-  const stop = (id, reason) => { s.hosts[id].stopped = { at: now, reason }; stopped_now.push({ source_id: id, reason }); };
+  let stoppedHere = null;
+  const stop = (id, reason) => {
+    Object.assign(s.hosts[id], { stopped: { at: now, reason, resume: 'owner' }, retrying: false });
+    stopped_now.push({ source_id: id, reason });
+    stoppedHere = reason;
+  };
   for (const a of answers || []) {
     const h = s.hosts[a.source_id];
     const src = SOURCES.find((x) => x.source_id === a.source_id);
     if (!h || !src) throw new Error(`robots answer for an unknown source: ${a.source_id}`);
     const url = `${urlParts(src.url).origin}/robots.txt`;
     const code = statusOf(a);
-    // The rules are plain text, whatever type the server declares: only a body that is an HTML
-    // document is judged as a page; the comments of a robots.txt never stop a host.
-    const htmlPage = code === 200 && /<!doctype\s+html|<html[\s>]|<body[\s>]/i.test(bodyText(a));
+    const retry = h.retrying === true;
+    stoppedHere = null;
+    // An answer for a host that is stopped and not on its retry changes nothing: no count, no alert.
+    if (h.stopped && !retry) {
+      events.push({ source_id: a.source_id, url, status: Number.isFinite(code) ? code : null, outcome: 'stopped', reason: h.stopped.reason });
+      continue;
+    }
+    // The rules are plain text, whatever type the server declares: a body that is an HTML document
+    // is judged as a page, and so is one that holds no rule and is served as HTML or opens with
+    // a tag; the comments of a robots.txt never stop a host.
+    const htmlPage = code === 200 && (/<!doctype\s+html|<html[\s>]|<body[\s>]/i.test(bodyText(a)) ||
+      ((/html/i.test(String((a.headers || {})['content-type'] || '')) || /^\s*<[a-z!?/]/i.test(bodyText(a))) && parseRobots(bodyText(a)).length === 0));
     const signal = blockSignal(code !== 200 ? a
       : htmlPage ? Object.assign({}, a, { headers: Object.assign({}, a.headers, { 'content-type': 'text/html' }) })
         : Object.assign({}, a, { body: '' }), url);
@@ -222,10 +271,16 @@ function afterRobots({ state, now, answers }) {
       outcome = 'moved';
       reason = `moved to ${(a.headers || {}).location || ''}`;
     } else if (code >= 500 || !Number.isFinite(code)) {
-      h.errors_in_row = (h.errors_in_row || 0) + 1;
-      if (h.errors_in_row >= ERRORS_TO_STOP) stop(a.source_id, `robots.txt: ${ERRORS_TO_STOP} server errors in a row`);
-      outcome = h.stopped ? 'stopped' : 'error';
       reason = `robots.txt: ${failure(a)}`;
+      if (!retry) {
+        h.errors_in_row = (h.errors_in_row || 0) + 1;
+        if (h.errors_in_row >= ERRORS_TO_STOP) {
+          stoppedHere = `robots.txt: ${ERRORS_TO_STOP} server errors in a row`;
+          stopForErrors(h, now, stoppedHere);
+          stopped_now.push({ source_id: a.source_id, reason: stoppedHere });
+        }
+      }
+      outcome = h.stopped ? 'stopped' : 'error';
     } else if (code !== 200) {
       stop(a.source_id, `robots.txt: HTTP ${a.statusCode}`);
       outcome = 'stopped';
@@ -233,7 +288,7 @@ function afterRobots({ state, now, answers }) {
       stop(a.source_id, 'robots.txt unreadable: an HTML page instead of the rules');
       outcome = 'stopped';
     } else {
-      h.errors_in_row = 0;
+      if (!retry) h.errors_in_row = 0;
       let v = null;
       try {
         v = robotsVerdict(bodyText(a), urlParts(src.url).pathname);
@@ -246,20 +301,28 @@ function afterRobots({ state, now, answers }) {
         h.crawl_delay = v.crawl_delay;
         if (!v.allowed) stop(a.source_id, 'robots.txt disallows the page');
       }
-      outcome = h.stopped ? 'stopped' : 'allowed';
+      // On a retry the host is still stopped: the page decides whether it resumes.
+      outcome = h.stopped && !h.retrying ? 'stopped' : 'allowed';
     }
-    events.push({ source_id: a.source_id, url, status: Number.isFinite(code) ? code : null, outcome,
-      reason: h.stopped ? h.stopped.reason : reason });
+    if (outcome !== 'allowed') h.retrying = false;
+    events.push(Object.assign({ source_id: a.source_id, url, status: Number.isFinite(code) ? code : null, outcome,
+      reason: stoppedHere || reason }, retry ? { retry: true } : {}));
   }
+  const readable = (h) => h.robots_day === day && h.robots_allowed === true;
+  // A retry whose robots.txt was not answered in this run ends here.
+  for (const src of SOURCES) if (!readable(s.hosts[src.source_id])) s.hosts[src.source_id].retrying = false;
   const pages = SOURCES.filter((src) => {
     const h = s.hosts[src.source_id];
-    return !h.stopped && h.robots_day === day && h.robots_allowed === true;
+    return (!h.stopped || h.retrying) && readable(h);
   }).map((src) => ({ source_id: src.source_id, url: src.url, wait_ms: Math.max(5000, (s.hosts[src.source_id].crawl_delay || 0) * 1000) }));
   return { state: s, pages, events, stopped_now };
 }
 
 /** Stage 'pages': the answers to the pages become the files to save and the run's register,
- *  with the hosts that stopped in this run apart (`stopped_now`), for the coordinator. */
+ *  with the hosts that stopped in this run apart (`stopped_now`), for the coordinator. The answer
+ *  to the daily retry of a stopped host decides it: a server error or no answer leave it stopped
+ *  until the next day, with no new alert; a signal that stops hands it to the owner; any other
+ *  answer lifts the stop. */
 function afterPages({ state, now, started_at, answers, robots_events, robots_stopped }) {
   instant(now);
   instant(started_at);
@@ -276,13 +339,22 @@ function afterPages({ state, now, started_at, answers, robots_events, robots_sto
     seq[a.source_id] = (seq[a.source_id] || 0) + 1;
     const signal = blockSignal(a, src.url);
     const code = statusOf(a);
+    const retry = h.retrying === true;
+    // As for robots.txt: a stopped host that is not on its retry is neither read nor counted.
+    if (h.stopped && !retry) {
+      hosts.push({ source_id: a.source_id, url: src.url, status: Number.isFinite(code) ? code : null, outcome: 'stopped', reason: h.stopped.reason });
+      continue;
+    }
+    h.retrying = false;
+    const resume = () => { if (retry) Object.assign(h, { stopped: null, retry_day: null }); };
     let outcome;
     if (signal) {
-      h.stopped = { at: now, reason: signal };
+      h.stopped = { at: now, reason: signal, resume: 'owner' };
       stopped_now.push({ source_id: a.source_id, reason: signal });
       outcome = { source_id: a.source_id, status: code, outcome: 'stopped', reason: signal };
     } else if (code === 200) {
       h.errors_in_row = 0;
+      resume();
       const type = String((a.headers || {})['content-type'] || '');
       const ext = /xml|rss|atom/i.test(type) ? 'xml' : /json/i.test(type) ? 'json' : 'html';
       // One file per answer: the number of the host's answer in the run keeps every name apart.
@@ -291,22 +363,28 @@ function afterPages({ state, now, started_at, answers, robots_events, robots_sto
       outcome = { source_id: a.source_id, status: code, outcome: 'saved', file: `originali/${name}` };
     } else if (code >= 500 || !Number.isFinite(code)) {
       // Only server errors and timeouts make a streak; any other answer breaks it.
-      h.errors_in_row = (h.errors_in_row || 0) + 1;
-      if (h.errors_in_row >= ERRORS_TO_STOP) {
-        h.stopped = { at: now, reason: `${ERRORS_TO_STOP} server errors in a row` };
-        stopped_now.push({ source_id: a.source_id, reason: h.stopped.reason });
+      if (!retry) {
+        h.errors_in_row = (h.errors_in_row || 0) + 1;
+        if (h.errors_in_row >= ERRORS_TO_STOP) {
+          stopForErrors(h, now, `${ERRORS_TO_STOP} server errors in a row`);
+          stopped_now.push({ source_id: a.source_id, reason: h.stopped.reason });
+        }
       }
       outcome = { source_id: a.source_id, status: Number.isFinite(code) ? code : null, outcome: h.stopped ? 'stopped' : 'error',
-        reason: h.stopped ? h.stopped.reason : failure(a) };
+        reason: h.stopped && !retry ? h.stopped.reason : failure(a) };
     } else {
       h.errors_in_row = 0;
+      resume();
       const moved = code >= 300 && code < 400;
       outcome = { source_id: a.source_id, status: code, outcome: moved ? 'moved' : 'error',
         reason: moved ? `moved to ${(a.headers || {}).location || ''}` : `HTTP ${a.statusCode}` };
     }
-    hosts.push(Object.assign({ source_id: a.source_id, url: src.url }, outcome));
+    hosts.push(Object.assign({ source_id: a.source_id, url: src.url }, outcome, retry ? { retry: true, resumed: !h.stopped } : {}));
   }
-  const stopped = Object.entries(s.hosts).filter(([, h]) => h.stopped).map(([id, h]) => ({ source_id: id, since: h.stopped.at, reason: h.stopped.reason }));
+  // A retry lasts one run, whether or not its page was answered.
+  for (const src of SOURCES) s.hosts[src.source_id].retrying = false;
+  const stopped = Object.entries(s.hosts).filter(([, h]) => h.stopped)
+    .map(([id, h]) => ({ source_id: id, since: h.stopped.at, reason: h.stopped.reason, resume: resumeOf(h) }));
   return {
     state: s,
     files,
@@ -321,7 +399,7 @@ function afterPages({ state, now, started_at, answers, robots_events, robots_sto
 
 if (typeof $input === 'undefined') {
   module.exports = { SOURCES, USER_AGENT, AGENT_TOKENS, ERRORS_TO_STOP, urlParts, parseRobots, ruleMatches, groupAllows,
-    robotsVerdict, resolveLocation, blockSignal, planRun, afterRobots, afterPages };
+    robotsVerdict, resolveLocation, blockSignal, resumeOf, planRun, afterRobots, afterPages };
   return;
 }
 
