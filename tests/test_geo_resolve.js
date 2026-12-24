@@ -71,9 +71,9 @@ let r;
 check('its Municipio is the neighbourhood\'s own', short({ geography: { geo_verification_status: 'human_verified', publication_zone_id: 'eur', neighbourhood_id: 'tre-fontane' } }),
   ['eur', 'tre-fontane', 'neighbourhood', 'VIII', null]);
 const decided = (fields) => short({ municipality_code: 'V', geography: Object.assign({ geo_verification_status: 'human_verified', publication_zone_id: '', geo_level: 'city' }, fields) });
-check('every field the person left stays, a null too, and a blank is empty: only a missing one is filled in', [{ municipality_code: null }, { publication_zone_id: null, municipality_code: ' ' }, {},
+check('every field the person left stays, a null too, and a blank is empty: only a missing one is filled in, and with a zone the level and the Municipio that follow from it', [{ municipality_code: null }, { publication_zone_id: null, municipality_code: ' ' }, {},
   { geo_level: 'municipality', municipality_code: null }, { geo_level: 'municipality' }, { publication_zone_id: 'eur', geo_level: null, municipality_code: null }].map(decided),
-[...Array(3).fill(['', null, 'city', null, null]), ['', null, 'municipality', null, null], ['', null, 'municipality', 'V', null], ['eur', null, null, null, null]]);
+[...Array(3).fill(['', null, 'city', null, null]), ['', null, 'municipality', null, null], ['', null, 'municipality', 'V', null], ['eur', null, 'zone', 'IX', null]]);
 
 console.log('T-GEO-05 step 1: guards tier A, before the registry');
 const box = GAZ.guards.rome_bbox;
@@ -144,10 +144,11 @@ check('and none of them gives a level', ['V e VI Municipio', 'Municipio X/XI'].f
 const municipal = { block_level: 'municipality', municipality_code: 'V' };
 check('beside other words, only the number next to it', ['Via Inventata 5, Municipio X', 'Municipio X, via Inventata 5', 'Municipio V e via Inventata 7', 'Via Inventata 5 nel Municipio', 'Municipi V, VII e X',
   'Piazza del Municipio 1, Frascati', 'Piazza del Municipio, 1', 'Piazza del Municipio 1, V Municipio'].map(m.municipalityCode), ['X', 'X', 'V', null, null, null, null, 'V']);
-const HOUSES = [', 5', ', 5/A', ', n. 5', ' (n. 5)', ', snc', ', km 5', ', km. 5,300', ', int. 5', ', lotto 5', ', lotti 5 e 6', ', scala V', ' 7, scala V', ', dal n. 5 al n. 7', ', 125-7', ', 5 bis, 7'].map((h) => `Via Inventata${h}`);
+const HOUSES = [', 5', ', 5/A', ', n. 5', ' (n. 5)', ', snc', ', km 5', ', km. 5,300', ', int. 5', ', lotto 5', ', lotti 5 e 6', ', scala V', ' 7, scala V', ', dal n. 5 al n. 7', ', 125-7', ', 5 bis, 7', ', 5, II piano', ' (secondo piano)', ', al 2° piano'].map((h) => `Via Inventata${h}`);
 check('the number of an address is not one', HOUSES.flatMap((h) => [`Municipio X, ${h}`, `${h}, Municipio X`, `${h} - Municipio X`]).filter((t) => m.municipalityCode(t) !== 'X'), []);
 check('unless its list ends at «Municipio»', ['Piazza dei Mirti, 5 Municipio', 'Via Inventata, 7, V Municipio', 'Via Inventata, 5 e 6 Municipio', 'Via Inventata, 5, 6 Municipio', 'Via Inventata, 5; 6 Municipio', 'Municipio 5 (Via Inventata), 6 (Torri)',
   'Municipio 5, Via Inventata, e 6', 'Municipio V, Via Inventata, VI', 'scala V, VI Municipio'].map(m.municipalityCode), ['V', 'V', ...Array(7).fill(null)]);
+check('a Municipio before «piano» stays one', ['Municipio II piano sociale', 'Municipio V, piano terra', 'V Municipio, II piano', 'Municipi V e VI piano terra'].map(m.municipalityCode), ['II', 'V', 'V', null]);
 r = run(news([['Municipio X, Via Inventata, 5', 'altro'], ['Centocelle', 'quartiere']]));
 check('so a zone in the Municipio of that number is still a mismatch', [r.geography.municipality_code, r.reject_reason, r.warnings], ['X', 'zone_unknown', ['municipality_mismatch']]);
 check('a bracketed old number does not count', ['MUNICIPIO ROMA X (EX MUNICIPIO XIII)', 'Municipio X (ex XIII)', 'MUNICIPIO ROMA VII (EX IX E X)'].map(m.municipalityCode), ['X', 'X', 'VII']);

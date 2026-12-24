@@ -179,6 +179,7 @@ function municipiNamed(value) {
   };
   const address = new Set([...tokens.keys()].filter((i) => {
     if (!numberOf(tokens[i])) return false;
+    if (/^pian[oi]$/.test(words[i + 1]) && tokens[i - 1] !== '.' && !/^(municipi|municipio|roma|di|n|no|nr|numero|ed?|od?)$/.test(words[i - 1])) return true; // «II piano»
     const [start, end] = [past(i, -1), past(i, 1)];
     return ADDRESS.has(words[start]) && (digits(i) || words[start] !== 'via') &&
       !/^(ed?|od?)$/.test(words.slice(start + 1).find(Boolean)) && !(isName(words[end]) && numberOf(tokens[end - 1]));
@@ -687,6 +688,8 @@ function humanVerified(ctx, stored, geo) {
   const known = stored.geo_level === 'city' ? { municipality_code: null } : {};
   if (zone) Object.assign(known, { geo_level: empty(stored.neighbourhood_id) ? 'zone' : 'neighbourhood',
     municipality_code: placeOf(zoneId, hood && hood.publication_zone_id === zoneId ? hood : null, geo).municipality_code });
+  // With a zone these two follow from it: a null is what an unresolved run left, not a decision.
+  if (zone) for (const k of ['geo_level', 'municipality_code']) if (stored[k] === null) delete stored[k];
   const out = result(ctx, known, { reject_reason: reject });
   out.geography = Object.assign(out.geography, stored, { geo_conflict: conflict || stored.geo_conflict === true,
     geo_logic_revision: GEO_LOGIC_REVISION });
