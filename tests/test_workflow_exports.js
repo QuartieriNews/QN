@@ -57,6 +57,28 @@ for (const f of files) {
   }
 }
 
+// Phase 3.4: the file of a series is not named after its content_id, so «Cambiati» of staging_C_fusion
+// takes each file from the listing (one Facebook series, one web series, one event; all invented).
+{
+  const F = JSON.parse(fs.readFileSync(path.join(DIR, 'staging_C_fusion.json'), 'utf8'));
+  const code = F.nodes.find((n) => n.name === 'Cambiati').parameters.jsCode;
+  const drive = [['roma__evt__facebook__900.json', 'qn:roma:evt:facebook:900-series'], ['roma__evt__web__aaaa.json', 'qn:roma:evt:web:aaaa-series'], ['roma__evt__facebook__5.json', 'qn:roma:evt:facebook:5'], ['roma__evt__facebook__6.json', 'qn:roma:evt:facebook:6']]
+    .map(([name, content_id], i) => ({ name, id: `drive-${i}`, doc: { content_id, lifecycle: { status: i === 2 ? 'archived' : 'active' } } }));
+  const run = (changed, read) => {
+    const nodes = { Elenco: drive.map(({ name, id }) => ({ name, id })), Leggi: read || drive.map((f) => ({ data: f.doc })), Attivi: drive.map((f) => f.doc).filter((d) => d.lifecycle.status === 'active') };
+    const out = nodes.Attivi.map((d) => (changed.includes(d.content_id) ? Object.assign({ changed: true }, d) : d));
+    const all = (list) => ({ all: () => list.map((json) => ({ json })) });
+    try { return new Function('$', '$input', 'Buffer', code)((n) => all(nodes[n]), all(out), Buffer); } catch (e) { return e.message; }
+  };
+  const files = run(drive.map((f) => f.doc.content_id));
+  check('C fusion: a changed series goes back to its own file, and so do the others',
+    JSON.stringify(files.map && files.map((o) => [o.json.name, o.json.fileId, JSON.parse(Buffer.from(o.binary.data.data, 'base64')).content_id])) === JSON.stringify([0, 1, 3].map((i) => [drive[i].name, drive[i].id, drive[i].doc.content_id])), JSON.stringify(files));
+  check('C fusion: what did not change is not written', run([]).length === 0);
+  check('C fusion: a file listed and not read stops the run', /4 files listed, 3 read/.test(run([], drive.slice(1).map((f) => ({ data: f.doc })))));
+  check('C fusion: files read in another order than the listing stop it before a file takes the event of another', /^roma__evt__web__aaaa.json is not the file of qn:roma:evt:facebook:900-series$/.test(run(drive.map((f) => f.doc.content_id), [1, 0, 2, 3].map((i) => ({ data: drive[i].doc })))));
+  check('C fusion: two files of one event stop it', /two files in C Eventi for qn:roma:evt:facebook:900-series/.test(run([], [0, 0, 2, 3].map((i) => ({ data: drive[i].doc })))));
+}
+
 // The Apify run of staging_C_fb_events_fetch (code-nodes/apify-run.js; workflows/README.md): only a
 // SUCCEEDED run reaches the dataset, the wait ends, and every run writes its cost.
 {

@@ -69,6 +69,46 @@ def test_T17_an_instant_without_offset_is_refused():
     raise AssertionError("a naive instant was accepted")
 
 
+def test_T17_projected_time_is_the_rome_time_and_a_day_only_source_has_none():
+    assert p.project(doc(event__start_at_utc="2026-10-24T22:30:00Z"))["start_time"] == "00:30"
+    assert p.project(doc(event__start_at_utc="2026-12-26T17:00:00Z"))["start_time"] == "18:00"
+    assert p.project(doc(quality__review_flags=["start_time_unknown"]))["start_time"] is None
+    series = doc(series={"is_series": True, "next_occurrence": "2026-10-31T23:15:00Z"})
+    assert p.project(series)["start_time"] == "00:15"
+
+
+def test_an_event_that_ends_at_night_stays_on_its_day():
+    def end(start, stop):
+        return p.project(doc(event__start_at_utc=start, event__end_at_utc=stop))["end"]
+    assert end("2026-12-31T21:00:00Z", "2026-12-31T23:00:00Z") == "2026-12-31"  # midnight in Rome
+    assert end("2026-12-31T21:00:00Z", "2027-01-01T01:30:00Z") == "2026-12-31"  # 02:30
+    assert end("2026-12-31T21:00:00Z", "2027-01-01T09:00:00Z") == "2027-01-01"  # the morning after is another day
+    assert end("2026-12-29T17:00:00Z", "2026-12-31T23:00:00Z") == "2026-12-31"  # three days, to midnight
+    assert end("2026-12-29T17:00:00Z", "2027-01-01T01:30:00Z") == "2027-01-01"  # over a day: the source's own day
+    assert end("2026-10-24T20:00:00Z", "2026-10-25T01:30:00Z") == "2026-10-24"  # 02:30 after the clocks go back
+    assert end("2026-10-25T17:00:00Z", "2026-10-25T23:00:00Z") == "2026-10-25"  # midnight in winter time
+    assert end("2026-03-28T20:00:00Z", "2026-03-29T01:30:00Z") == "2026-03-28"  # 03:30 after they go forward
+    assert end("2026-12-28T23:00:00Z", "2026-12-28T23:00:00Z") == "2026-12-29"  # begins and ends at one midnight
+    night = doc(series={"is_series": True, "next_occurrence": "2026-10-30T20:00:00Z"},
+                occurrences=[{"start_at_utc": "2026-10-30T20:00:00Z", "end_at_utc": "2026-10-31T01:30:00Z"}])
+    assert p.project(night)["end"] == "2026-10-30"  # a series, to 02:30
+
+
+def test_the_channels_of_the_merged_copies_are_counted():
+    kept = doc(content_id="qn:roma:evt:web:aaaa", source={"type": "web_page", "url": "https://www.esempio.it/e"},
+               pilot={"duplicates": ["qn:roma:evt:facebook:1", "qn:roma:evt:facebook:2", "missing"]})
+    copies = [doc(content_id=f"qn:roma:evt:facebook:{i}", source={"type": "facebook_event", "url": f"https://www.facebook.com/events/{i}"},
+                  pilot={"duplicate_of": "qn:roma:evt:web:aaaa"}) for i in (1, 2)]
+    out, _ = p.build([kept, *copies], "2026-10-13", BLOCKING)
+    assert [e["reported_by"] for e in out["events"]] == [["esempio.it", "facebook.com"]], out
+    assert p.project(doc(source={"type": "web_page", "url": "https://[x"}))["reported_by"] == ["web_page"]
+
+
+def test_dec_102_the_organiser_is_projected_for_the_credit():
+    assert p.project(doc(event__organizer_name="Associazione inventata"))["organizer"] == "Associazione inventata"
+    assert p.project(doc())["organizer"] is None
+
+
 def test_T17_projected_start_is_the_rome_day_not_the_utc_day():
     e = p.project(doc(event__start_at_utc="2026-10-24T22:30:00Z", event__end_at_utc="2026-10-24T23:30:00Z"))
     assert (e["start"], e["end"]) == ("2026-10-25", "2026-10-25"), e
@@ -120,6 +160,16 @@ def test_dec_025_a_secondary_copy_is_not_published_alone():
     out, skipped = p.build([main, copy], "2026-10-13", BLOCKING)
     assert [e["id"] for e in out["events"]] == ["qn:roma:evt:web:aaaa"], out
     assert skipped["not_publishable"] == 1, skipped
+
+
+def test_dec_024_an_event_that_waits_for_the_owner_is_not_published():
+    marked = [doc(content_id=f"m{i}", pilot={"da_approvare": v}) for i, v in enumerate((True, "sì", 1, 0, "", {}))]
+    page = doc(content_id="page")
+    page["source"]["discovery_strategy"] = "registry_page"
+    approved = [doc(content_id=f"ok{i}", pilot={"da_approvare": v}) for i, v in enumerate((False, None))]
+    out, skipped = p.build(marked + [page] + approved, "2026-10-13", BLOCKING)
+    assert [e["id"] for e in out["events"]] == ["ok0", "ok1"], out
+    assert skipped["not_publishable"] == len(marked) + 1, skipped
 
 
 def test_dec_025_a_merged_element_publishes_the_lead_link():
@@ -205,8 +255,8 @@ def test_projection_feeds_the_prototype():
     zones = {"za": {"publication_zone_id": "za", "name_display": "Za", "primary_municipality": "V"}}
     out, _ = p.build([doc()], "2026-10-13", BLOCKING)
     assert out["reference_date"] == "2026-10-13"
-    f, g, s, u, levels = b.events_block("za", zones, out["events"], "2026-10-13", "2026-10-27")
-    assert [e["id"] for _, e in s] == ["qn:roma:evt:facebook:111"], s
+    sections, _ = b.events_block("za", zones, out["events"], "2026-10-13", "2026-10-27")
+    assert [e["id"] for r in sections[0]["rows"] for e in r["events"]] == ["qn:roma:evt:facebook:111"], sections
 
 
 if __name__ == "__main__":
