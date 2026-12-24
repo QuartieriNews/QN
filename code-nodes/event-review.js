@@ -257,7 +257,7 @@ function folded(s) {
   let out = '';
   for (let i = 0, c; i < s.length; i += c.length) {
     c = s[i] === '\\' && 'nrt'.includes(s[i + 1] || ' ') ? s.slice(i, i + 2) : String.fromCodePoint(s.codePointAt(i));
-    const f = c[0] === '\\' ? ' ' : c.normalize('NFKD').replace(/[\p{M}\p{Cf}]/gu, '').toLowerCase();
+    const f = c[0] === '\\' || '™℠℡№℀℁℅℆'.includes(c) ? ' ' : c.normalize('NFKD').replace(/[\p{M}\p{Cf}]/gu, '').toLowerCase();
     out += f;
     at.push(...Array(f.length).fill(i));
   }
@@ -266,12 +266,14 @@ function folded(s) {
 
 /** The words a surname can begin with. They make no name alone: they are in every sentence. */
 const PARTICLE = /^(?:.|d[aeiu]|de[ilnr]|degli|dell[aeo]?|dal(?:l[aeo]?)?|l[aeio]|el|san|santa|van|von)$/;
-/** A request without those names: whole, attached or with a word in the middle, last word first and, when it
- *  is written like a person's, any two of its words or more in a row, with the particles of its surname («De»,
- *  «D'», «Van», «Lo»), unless they are the place's. What still goes out: the surname alone (the most common),
- *  a first name alone, a name of one word, one of the two as an initial, two words, a colon or more than
- *  four signs between them, a name attached inside a longer word without #, letters that only look like Latin
- *  ones, and a person whom isPrivate() does not know from the address (a number, or one attached word). */
+/** A request without those names: whole, backwards or with its last word or words first, attached or with a word
+ *  in the middle, the last word before the first and, when it is written like a person's, any two of its words
+ *  or more in a row, with the particles of its surname («De», «D'», «Van», «Lo»), unless they are the place's.
+ *  What still goes out: the surname alone (the most common), a first name alone, a name of one word, one of the
+ *  two as an initial, two words or more than four signs between them, a name attached inside a longer word
+ *  without #, letters that only look like Latin ones, a part of a name not written like a person's (in capitals,
+ *  for one) that is not its first and last word, also when its words come in another order, and a person whom
+ *  isPrivate() does not know from the address (a number, or one attached word). */
 function withoutNames(request, item) {
   const S = '[^\\p{L}\\p{N}:]';
   const words = (s) => folded(s).out.match(/[\p{L}\p{N}]+/gu) || [];
@@ -280,7 +282,9 @@ function withoutNames(request, item) {
     const w = words(name);
     const own = w.filter((x) => !PARTICLE.test(x));
     if (w.length < 2) return [];
-    const whole = [w.join(`${S}{0,4}`), `(?<=#)[\\p{L}\\p{N}]*${w.join('')}[\\p{L}\\p{N}]*`];
+    // All of its words: as they are, last word or words first, and backwards.
+    const orders = [...w.map((_, i) => w.slice(i).concat(w.slice(0, i))), [...w].reverse()];
+    const whole = [...orders.map((o) => o.join('[^\\p{L}\\p{N}]{0,4}')), `(?<=#)[\\p{L}\\p{N}]*${w.join('')}[\\p{L}\\p{N}]*`];
     const [first, last] = [own[0], own[own.length - 1]];
     const person = PERSON.test(name.trim().split(/\s+/).filter((x) => !PARTICLE.test(x.toLowerCase()) || !/\p{L}/u.test(x)).join(' '));
     const one = (list) => [...new Set(list)].join('|') || '(?!)';
