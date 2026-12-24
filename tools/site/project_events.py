@@ -23,6 +23,8 @@ import sys
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
+from projections import DRAFT, VERIFIED
+
 ROME = ZoneInfo("Europe/Rome")
 SCHEMA_VERSION = "2.0"
 SMALL_HOURS = 6
@@ -73,15 +75,16 @@ def next_occurrence_end(series, occurrences):
     return None
 
 
-def blocking_codes(gazetteer_path=GAZETTEER):
-    """Reject codes that stop publication (gazetteer.json -> reject_reasons)."""
+def blocking_codes(gazetteer_path=GAZETTEER, blocks=True):
+    """Reject codes that stop publication, or with `blocks` false the ones that only flag
+    (gazetteer.json -> reject_reasons)."""
     g = json.load(open(gazetteer_path, encoding="utf-8"))
-    return {r["code"] for r in g["reject_reasons"] if r["blocks_publication"]}
+    return {r["code"] for r in g["reject_reasons"] if r["blocks_publication"] is blocks}
 
 
 def publishable(doc, blocking):
-    """Active and not stopped by a blocking reject. requires_review routes an item to
-    the queue and does not gate publication (spec v2.5, operating model)."""
+    """Active and not stopped by a blocking reject. requires_review routes an item to the
+    queue (spec v2.5, operating model): it stays in the projection, see free_of_doubt()."""
     if (doc.get("lifecycle") or {}).get("status") != "active":
         return False
     series = doc.get("series")
@@ -106,9 +109,41 @@ def channel(doc):
     return host.removeprefix("www.").removeprefix("m.") or source.get("type")
 
 
-def project(doc, copies=()):
-    """One canonical file -> one item of build_site.py's events list. `copies` are the files
-    merged into it (DEC-025): the channels that report the same event."""
+def verified(doc, by_id):
+    """The second check passed (DEC-042) on the element, on the copy that leads it and on
+    every copy that gave it a field (`lead` and `filled_from` of merge-duplicate-events.js,
+    DEC-025). One that is not in the folder did not pass."""
+    pilot = doc.get("pilot") or {}
+    cited = set((pilot.get("filled_from") or {}).values())
+    if pilot.get("lead") or pilot.get("lead_url") or pilot.get("duplicates"):
+        cited.add(pilot.get("lead"))
+    others = [by_id.get(c) or {} for c in cited]
+    return all(((d.get("pilot") or {}).get("verifica") or {}).get("stato") == VERIFIED for d in (doc, *others))
+
+
+def free_of_doubt(doc, flagging):
+    """Nobody has to look at it first (DEC-015, DEC-042): it is not in the queue, or the only
+    reasons for the review are a code of `flagging`, which the gazetteer does not let block, and
+    a doubt between two copies, which hides neither, in the queue or not (DEC-025, rule 4)."""
+    quality, pilot = doc.get("quality") or {}, doc.get("pilot") or {}
+    reason, asked, flags = quality.get("reject_reason"), quality.get("requires_review"), quality.get("review_flags")
+    # `geo_recompute`: the fusion changed the place, the zone is still the old one.
+    if pilot.get("geo_recompute") or not (reason is None or reason in flagging):
+        return False
+    if asked is False:
+        return not pilot.get("review_pending")
+    if asked is not True or not isinstance(flags, list):
+        return False
+    merge = pilot.get("merge_review")  # there only when the fusion asked for the review: the flags of before are no reason
+    reasons = set(flags) - set((merge or {}).get("flags") or []) - {"merge_deferred"}  # a wait, not a reason
+    return reasons <= {"duplicate_doubt"} and (reason is not None or bool(reasons and merge))
+
+
+def project(doc, by_id=None, flagging=frozenset()):
+    """One canonical file -> one item of build_site.py's events list. `by_id` are all the
+    files: the copies merged into this one (DEC-025) are the channels that report the event."""
+    by_id = by_id or {}
+    copies = [by_id[c] for c in (doc.get("pilot") or {}).get("duplicates") or [] if c in by_id]
     event = doc.get("event") or {}
     series = doc.get("series")
     geo = doc.get("geography") or {}
@@ -127,6 +162,8 @@ def project(doc, copies=()):
     cost = event.get("cost_type")
     return {
         "id": doc["content_id"],
+        "stato": VERIFIED if verified(doc, by_id) else DRAFT,
+        "pubblicabile": free_of_doubt(doc, flagging),
         "title": (doc.get("article") or {}).get("title"),
         # A merged element publishes the link of the source that leads it (DEC-025 rule 1).
         "url": (doc.get("pilot") or {}).get("lead_url") or source.get("url"),
@@ -146,7 +183,7 @@ def project(doc, copies=()):
     }
 
 
-def build(docs, reference_date, blocking):
+def build(docs, reference_date, blocking, flagging=frozenset()):
     """The projection, plus counts of what was left out and why."""
     events, skipped = [], {"schema_version": 0, "not_publishable": 0}
     by_id = {doc.get("content_id"): doc for doc in docs}
@@ -156,8 +193,7 @@ def build(docs, reference_date, blocking):
         elif not publishable(doc, blocking):
             skipped["not_publishable"] += 1
         else:
-            copies = (doc.get("pilot") or {}).get("duplicates") or []
-            events.append(project(doc, [by_id[c] for c in copies if c in by_id]))
+            events.append(project(doc, by_id, flagging))
     events.sort(key=lambda e: (e["start"] or "9999", e["id"]))
     return {"reference_date": reference_date, "events": events}, skipped
 
@@ -200,7 +236,7 @@ def main():
             sys.exit(f"{path}: content_id {cid} already in {seen[cid]}")
         seen[cid] = path
         docs.append(doc)
-    out, skipped = build(docs, a.reference_date, blocking_codes(a.gazetteer))
+    out, skipped = build(docs, a.reference_date, blocking_codes(a.gazetteer), blocking_codes(a.gazetteer, False))
     with open(a.out, "w", encoding="utf-8") as f:
         json.dump(out, f, ensure_ascii=False, indent=1)
     print(f"{len(out['events'])} events, skipped {skipped}", file=sys.stderr)
