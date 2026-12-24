@@ -7,6 +7,9 @@ alla volta»; DEC-013, «What is unchanged», nella sola riga del ramo aggiornat
 Le quattro decisioni restano invariate e non si riaprono; ciascuna riceve un rimando sotto
 la riga `Status:` (`decisions/README.md`, regola 2). Il resto di DEC-028 e di
 `docs/github/PROTOCOLLO.md` resta in vigore.
+Punto 2, dove dice che il merge resta dell'owner: DEC-049 registra l'eccezione dell'owner per una sola
+sessione, nella notte del 24 dicembre 2026 fino alle 9:30 UTC. Dopo, la regola vale di nuovo per
+intero.
 Blocks: nothing.
 
 Question: come si accorcia la coda delle PR su GitHub, dove ogni lavoro aspetta che il

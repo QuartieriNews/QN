@@ -2,6 +2,10 @@
 
 Status: DECIDED for the MVP (11 October 2026). The posture for the public launch, as a
 registered testata, is left to a later decision that will supersede this one.
+Decision 1 superseded in part by DEC-046 (22 and 23 November 2026), in the threshold only: three
+publishers of different groups and two open outlets to write from, instead of a second outlet;
+in the first limit, closed outlets count among those publishers, not as "the second outlet".
+DEC-046 carries the current rule. The rest of this decision stays valid.
 
 Question: may the Cronaca pipeline use local newspapers (RomaToday, Il Messaggero, Abitare
 a Roma…), and if so as what? The baseline (v0.6 §2.D) builds Cronaca on six official

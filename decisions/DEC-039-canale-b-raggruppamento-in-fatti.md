@@ -8,6 +8,12 @@ da sola a un fatto in cui un'altra scheda fa nomi. Il resto di questa decisione 
 Punto 4 superato in parte da DEC-045 (19 novembre 2026), solo nel modo di leggere GDELT: il
 servizio di ricerca al posto dei file da 15 minuti. Il resto del punto 4 resta valido. DEC-045 tiene
 anche l'eccezione del 429 per GDELT (20 novembre 2026), che è della riga «Raccolta» di CONTRATTI.
+Punto 4 superato in parte anche da DEC-046 (23 novembre 2026), solo in questo: la misura del
+servizio a pagamento in prova gratuita (Tavily) sono due analisi di una settimana fatte dalla
+sandbox, non una PR di B. Il resto del punto 4 resta valido. DEC-046 tiene anche, come lettura del
+builder, la pagina delle testate aperte trovate per un singolo fatto; il punto 1 resta com'è.
+I temi che il punto 5 aspettava sono in DEC-050 (20 novembre 2026). La regola comune e quelle per tema
+lì sono ancora una proposta, quindi il blocco qui sotto resta.
 Blocks: niente per il pilota privato. Prima del lancio pubblico del blocco «Notizie» serve una
 decisione a sé su che cosa diventa un dubbio (punto 3). Una notizia che non è cronaca si pubblica
 solo dopo la regola del punto 5.

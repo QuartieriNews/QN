@@ -1,6 +1,9 @@
 # DEC-034 — Le regole della cronaca per il pilota privato (canale B)
 
 Status: DECIDED (11 novembre 2026, owner nella sessione del builder, sulle opzioni poste dal builder)
+Punto 1 superato in parte da DEC-046 (22 e 23 novembre 2026), solo nella parte (b) di R-C02: tre
+editori di gruppi diversi e due testate aperte da cui scrivere, al posto di due testate
+indipendenti. Il resto di questa decisione resta valido.
 Blocks: la pubblicazione dei casi che R-C05 manda in coda manuale, finché `docs/REVIEW_QUEUE.md`
 non ha due cose: una priorità o un tempo per le notizie («What changes when the other blocks
 arrive»), perché R-C08 chiede di pubblicare entro 48 ore e la coda oggi si rivede una volta alla
