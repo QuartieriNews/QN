@@ -5,7 +5,8 @@ Point 3 superseded in part by DEC-030: `QN-Builder` is a collaborator, and the C
 App is installed, on every repository of the account where agents write, not on QN only.
 Everything else in this entry stands.
 Points 1, 3 and 4, only for the writes and the merges: DEC-049 records the owner's exception for one
-session, in the night of 24 December 2026 until 9:30 UTC. After that they apply in full again.
+session, in the night of 24 December 2026 until 9:30 UTC, extended to 13:00 UTC by
+DEC-059. After that they apply in full again.
 Supersedes in part: DEC-013, in the suspension of the identity separation for the builder's
 writes. DEC-013 is unchanged and not reopened; it gains a pointer under its `Status:` line.
 Integrates: DEC-028, point 1, without changing it. The Claude GitHub App stays installed on

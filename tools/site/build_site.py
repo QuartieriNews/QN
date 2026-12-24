@@ -56,7 +56,9 @@ def listing(words):
     return " e ".join(filter(None, [", ".join(words[:-1]), words[-1]]))
 
 
-# The note DEC-019 asks for (with DEC-015 and DEC-020): what is true today. README.md lists what it lacks.
+CONTACT = "info@quartierinews.it"  # the published contact address of DEC-102, given by the owner on 24 December 2026
+WRITE = f'<a href="mailto:{CONTACT}">{CONTACT}</a>'
+# The note DEC-019 asks for (with DEC-015 and DEC-020): what is true today.
 METHOD = (
     "Leggiamo soprattutto fonti pubbliche e ufficiali: pagine di eventi, siti, sedute e atti. I titoli e i riassunti li "
     "scriviamo noi, con l’aiuto dell’intelligenza artificiale. Se la fonte ha un indirizzo, il collegamento è nella voce.",
@@ -67,8 +69,11 @@ METHOD = (
     f"Le sedute e gli atti dei Municipi, per ora, sono solo quelli dei Municipi {listing(ADMINISTRATION_READ)}. A parte vengono "
     "l’Assemblea e le commissioni capitoline.",
     "Quando scopriamo un errore correggiamo la voce, senza una nota a parte. Se può fare danno, la togliamo mentre controlliamo.",
+    f"Per segnalare un errore, o per chiedere di togliere una voce che ti riguarda, scrivi a {WRITE}: dicci il quartiere, il "
+    "titolo della voce e che cosa non va.",
     "Quando un quartiere ha poco in programma, la pagina si completa con il resto del Municipio e poi con Roma. È sempre "
     "scritto, e ogni voce porta il nome del suo posto.")
+REPORT = f'<p class="in">Hai visto un errore, o vuoi chiedere di togliere qualcosa che ti riguarda? Scrivi a {WRITE}.</p>'
 LOOK = look.load()  # the neutral look; --marchio changes it
 
 
@@ -424,7 +429,7 @@ def page_main(zone, zones, data, ref, end, others, home, how, prefix=""):
         + events_html(zone, zones, data["events"], ref, end, prefix)
         + administration_html(zone, zones, data["administration"], ref, prefix, data["days"])
         + news_html(zone, zones, data["news"], ref, prefix, data["days"])
-        + f'</main><footer><nav class="in" aria-label="Altre pagine"><ul><li><a href="{esc(home)}">Tutti i quartieri</a></li>{nav}<li><a href="{esc(how)}">{esc(" ".join(LOOK["titles"]["method"]))}</a></li></ul></nav></footer></div>')
+        + f'</main><footer><nav class="in" aria-label="Altre pagine"><ul><li><a href="{esc(home)}">Tutti i quartieri</a></li>{nav}<li><a href="{esc(how)}">{esc(" ".join(LOOK["titles"]["method"]))}</a></li></ul></nav>{REPORT}</footer></div>')
 
 
 def home_main(pages, zones, address, ref, notes, days):
@@ -441,7 +446,7 @@ def home_main(pages, zones, address, ref, notes, days):
         + f'</div></div></header><main class="in" id="contenuto"><section class="block"><h2>{title("pages")}</h2>'
         f'<p class="sub">{as_of(f"Aggiornate a {weekday(ref)}", ref, days)}</p><ul class="pages">{cards}</ul></section>'
         f'<section class="block" id="metodo"><h2>{title("method")}</h2><div class="how">'
-        + "".join(f"<p>{line}</p>" for line in METHOD) + '</div></section></main><footer><p class="in">Quartieri News</p></footer></div>')
+        + "".join(f"<p>{line}</p>" for line in METHOD) + '</div></section></main><footer>' + REPORT + "</footer></div>")
 
 
 # --- documents and files ------------------------------------------------------------------
