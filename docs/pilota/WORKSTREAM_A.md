@@ -22,6 +22,9 @@ riceverà la proiezione con A5) e lo storico degli atti (D).
 
 ## 2. Fonti e copertura delle tre pagine
 
+Le tre pagine sono quelle di novembre. Quelle di oggi sono in `docs/pilota/CONTRATTI.md`,
+sezione 1 (DEC-048). Le fonti del canale non cambiano: DEC-048, punto 3.
+
 Ore di giugno 2026 per data della seduta, dai CSV A3 e A4 di `tools/sources-study/handoff_data/`
 (le ore per riga della tabella 3.2 di `docs/sources/VIDEO_RICOGNIZIONE_2026-06.md` non tornano
 con i CSV; i totali sì: valgono i CSV).
@@ -411,15 +414,73 @@ CSV A3, 127 gruppi di catalogo, organo e giorno su 300 hanno più di una registr
 coppie consecutive la seconda comincia prima che finisca la prima: per esempio due commissioni
 del X del 9 giugno, alle 13:00 per 68 minuti e alle 14:00. Ogni altra registrazione sta a sé.
 Lettura del builder: comincia fuori seduta, e la seduta si apre al primo atto formale, come una
-ripresa non dichiarata (`SPECIFICA_NOMI_E_TERRITORIO.md`, sezione 2). Così un dubbio costa al più
-il primo tratto di una parte non legata, mai materiale di prima dell'apertura. Il registro della
-corsa dice quali registrazioni dello stesso organo e giorno non si sono legate, e perché. Una
+ripresa non dichiarata (`SPECIFICA_NOMI_E_TERRITORIO.md`, sezione 2). Così un dubbio lascia
+fuori il primo tratto di una parte non legata. Non è una garanzia: materiale di prima dell'apertura
+può entrare, se un atto si riconosce dove non c'è (sotto, «Da ascoltare»). Il registro della corsa dice quali registrazioni dello stesso organo e giorno non si sono legate, e perché. Una
 parte aspetta la precedente solo finché questa può finire: se la precedente è `scartata` o in
 `errore`, la successiva non aspetta più, si fa come una registrazione a sé, e il registro lo
 dice; se la precedente riparte a mano più tardi, la successiva resta com'è. Se il confine non si
 fissa: DEC-036, punto 5. Le spese del modello che legge i tratti intorno ai candidati vanno in
 `costi/` come quelle della trascrizione (CONTRATTI, sezione 7 A, «Costi»), e ogni sua risposta va
 prima in un file (sezione 4, «La ripresa del confine»).
+
+Letture del builder sul confine (A3, 24 dicembre 2026), PROVVISORIE: le conferma l'owner, e un
+merge del coordinatore non vale come conferma (DEC-049). `session-boundary.js` non chiama un modello.
+Un atto dubbio lascia fuori; una formula fuori elenco non viene vista, e il testo che segue entra.
+- **La rete.** Ogni parola del fermarsi (sospendere, interrompere, fermarsi, pausa, chiudere,
+  concludere, finire, rinviare, togliere…) vicina a una parola della seduta, o detta alla prima
+  persona senza un oggetto, è un'uscita dubbia. Le eccezioni sono un elenco chiuso nel nodo: la
+  negazione e l'ipotesi attaccate al verbo, i lavori di un cantiere o di una via, un'altra cosa che
+  si chiude (una votazione, una delibera), il passato con soggetto e data, chi conclude il suo
+  intervento. Valgono come uscite dubbie anche il numero legale che manca, la seduta segreta o la
+  diretta fermata (dopo, riapre solo un atto dichiarato; un voto o uno scrutinio segreto non è una
+  seduta segreta), una ripresa annunciata per dopo, una pausa chiesta o proposta anche se nessuno la
+  concede, una chiusura tagliata a metà, un'altra riunione che si apre e dice di chi è («della
+  giunta»), un commiato dopo il quale non c'è più nessun atto. A seduta ferma o chiusa riapre
+  ancora, per errore, un'altra riunione che non dice di chi è, o di qualcuno fuori dall'elenco del
+  nodo: per esempio «La riunione è aperta.», «la commissione bilancio», «la riunione delle
+  associazioni». Il minuto si ascolta solo se la seduta era chiusa. Valgono per errore come una
+  seduta segreta anche un guasto («fermate la registrazione, manca l'audio»), «non siamo in seduta
+  segreta», un voto detto segreto con altre parole in mezzo («la votazione è segreta», «il voto resta
+  segreto») e «spegnete la diretta» detto prima dell'inizio: se poi nessuno dichiara la seduta aperta
+  o ripresa, tutto il resto resta fuori, e fra i minuti da ascoltare c'è solo una ripresa detta in
+  altro modo. Vale anche da una parte all'altra: se nella prima c'è solo «spegnete la diretta», senza
+  un'apertura, la seconda si apre solo con una dichiarazione.
+- **Il rientro.** Riapre un'apertura o una ripresa dette al presente. Entro 60 secondi dall'uscita,
+  e sempre dopo una chiusura o una seduta segreta, riapre solo «dichiaro» o «la seduta è»: quella
+  detta in altro modo resta fuori, fra i minuti da ascoltare. Senza, la seduta riprende dal primo di
+  due atti formali distanti fra 10 secondi e 15 minuti: parola data, voto, verbale approvato,
+  benvenuto a un ospite (solo come primo), chiusura dichiarata (solo come secondo). Il tratto
+  comincia dal primo e porta il segno `desunto`, con l'atto, il minuto e la prova; con un atto solo
+  resta fuori ed è scritto «ripresa possibile». L'appello, da solo, mai. Per aprire, in una
+  registrazione a sé, valgono anche il numero legale constatato e il passaggio a un punto, e come
+  primo un «prego» con il nome di chi parla; per riprendere nessuno dei tre, né come primo né come
+  secondo. Una parte che finisce dentro una seduta segreta, o che l'ha annunciata senza mai aprire,
+  finisce `segreta`, e nella seguente riapre ancora solo un atto dichiarato.
+- **La prova.** Un'apertura o una ripresa sentite a seduta aperta tolgono il tratto dall'ultimo atto
+  formale; se la seduta era aperta solo per atti desunti, tolgono tutto il tratto desunto. Una
+  sospensione detta prima dell'apertura non fa di quello che segue una ripresa.
+- **Il silenzio.** Almeno 120 secondi a seduta aperta, anche in testa a una parte o in coda, sono
+  una sospensione che nessuno ha dichiarato; ne bastano 30 entro 5 minuti da una sospensione
+  chiesta. Si misura sul tempo, non sull'ordine del testo: i tratti possono sovrapporsi.
+- **La chiusura.** Se la seguono due atti formali, o uno dopo 3 minuti, la chiusura diventa dubbia,
+  ma non si riapre. La parte che segue una chiusa è una registrazione a sé.
+- **Da ascoltare.** L'esito elenca i minuti che una persona ascolta per primi: aperture e riprese
+  desunte o possibili, riaperture dopo una chiusura, chiusure contraddette, pause chieste, tratti
+  aperti da più di 15 minuti senza un atto, la fine a seduta aperta. Finché DEC-052 è aperta nessun
+  fatto delle sedute è pubblicabile; il codice apre dal primo atto formale (domanda 1, A) e non
+  riprende dal passaggio a un punto (domanda 2, B); chi ascolta e che cosa lo decide l'owner (domanda 3).
+- **I tempi del testo** (`recording-text.js`). I tratti vanno per ora d'inizio, ognuno con le sue
+  parole vicine. Si toglie una parola già letta allo stesso tempo e una parola sola che salta in
+  avanti; se più di una su dieci non ha un tempo buono, la fonte non è letta e si prova la seconda.
+  Il testo ha un segno di tempo almeno ogni dieci secondi, e uno nuovo dove un tratto torna
+  indietro.
+
+Il 24 dicembre una versione precedente del nodo ha letto 24 parti di Consigli del V e del X, con la
+trascrizione della piattaforma. Nei cinque testi tenuti, ripassati con le regole di qui, nessuna
+apertura o ripresa è dichiarata: restano 13.772 parole su 16.700, e 2.183 le toglie una sola pausa
+chiesta (sezione 9). I punti da ascoltare sono 8; altri 3 («fine a seduta aperta») escono solo
+perché quella corsa aveva già tagliato lì. Che i minuti siano quelli giusti non è verificato.
 
 **Il riscontro (A4 e A5).** `novita_rispetto_agli_atti` di `SPECIFICA_VIDEO.md` (l'emendamento del
 16 settembre) vale `solo dal parlato` solo quando il fatto non compare in nessun atto e in nessuna notizia
@@ -737,6 +798,8 @@ canale letto. Il grosso è la trascrizione, non Apify.
 | Come una pagina pilota mostra i fatti di livello città e di livello Municipio (DEC-106, DEC-006); come un elemento porta più pagine e la portata | owner | A5 |
 | Immagini degli elementi: nessuna regola decisa per questo blocco (DEC-101 è per gli eventi) | owner | A5 |
 | Citazioni testuali del parlato | owner | A4 |
+| Quando una seduta è aperta o ripresa se nessuno lo dichiara, e chi ascolta che cosa prima di pubblicare: DEC-052, OPEN. Che cosa fa il codice intanto: sezione 5, «Da ascoltare» | owner | prima di pubblicare il primo fatto di una seduta |
+| La pausa chiesta al minuto 08:42 della registrazione `ed5891e3` (V, 21 dicembre): la forma sembra il titolo di un atto che chiede di sospendere altro, ma nessuno l'ha ascoltata. Alternativa solo se l'ascolto lo conferma: «richiesta sospensione», senza articolo e seguita da una cosa che non è la seduta, un tempo o chi la chiede, non vale come uscita; rientrerebbero 2.183 parole e i fatti dei minuti 18:41 e 19:01 | una persona ascolta, poi il builder | con il primo ascolto |
 | Atti capitolini (ordini del giorno, convocazioni) per verificare i fatti: fuori da DEC-033, che copre gli atti dei Municipi I, V e X | owner | A4 |
 | Prati: deciso con DEC-037 (15 novembre). Il testo viene dall'audio; l'elenco e l'audio da Apify. L'elenco è provato (20 novembre, sezione 6); l'audio no: YouTube ha bloccato tutti e due gli Actor, su due video. Un'altra prova di giorno, una corsa per Actor, avviata da n8n come vuole DEC-037, punto 2, con la spesa dichiarata prima | builder | dal 20 novembre |
 | Gli Actor di Apify per YouTube: quello dell'elenco è scelto (`grow_media/youtube-channel-video-scraper`, `LIST_ACTOR` di `youtube-list.js`, con i suoi campi in `ACTOR_FIELDS` e `actorInput`; 20 novembre, sezione 6), e la credenziale Apify è usabile da una corsa di un flusso `staging_A` (sezione 3). Restano, per l'audio, principale e riserva, dopo una prova che riesca; come arrivano i sottotitoli di ultima riserva; per A3, che una corsa dell'audio riuscita senza audio è una corsa fallita (sezione 6) e che anche quella si paga. La cadenza dell'elenco l'ha fissata A2 (CONTRATTI, sezione 7 A, «Raccolta») | builder | prima di A3 |
