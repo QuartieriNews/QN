@@ -512,9 +512,9 @@ Un file con `pilot.da_approvare` presente e diverso da `false` e `null`, o con
 non nasconde altri elementi e non ferma la fusione (DEC-024, punto 3). Un elemento che una corsa
 precedente aveva legato a uno di questi perde i collegamenti e i campi presi dalla fusione, anche
 con `review_pending`. Lo stesso vale per un elemento legato a uno che non è più fra quelli ricevuti
-(annullato, finito): altrimenti resterebbe nascosto dietro un evento che non c'è. E per un elemento con
-una domanda su una copia scartata che è tornata fra gli eventi. Per un elemento con `review_pending` le
-eccezioni sono queste tre.
+(annullato, finito): altrimenti resterebbe nascosto dietro un evento che non c'è. Un elemento con una
+domanda su una copia scartata che è tornata fra gli eventi perde invece solo quella domanda. Per un elemento
+con `review_pending` le eccezioni sono queste tre.
 
 Un elemento con `lifecycle.status` `discarded` (scartato da una persona nella coda) o `removed_on_request`
 (DEC-102) resta fuori nello stesso modo, ma serve a riconoscere le sue copie: quella che resta, se è di
