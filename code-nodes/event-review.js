@@ -451,11 +451,19 @@ function answer(item, ctx) {
   review.calls = review.calls.concat({ step, model: call.model, status: statusCode || null, answered_by: object(reply).model || null, input: tokens(usage.prompt_tokens),
     cached: object(usage.prompt_tokens_details).cached_tokens || 0, output: tokens(usage.completion_tokens) });
   const out = Object.assign({}, rest, { review });
-  const again = !statusCode || statusCode === 429 || statusCode >= 500 || code === 'json_validate_failed';
+  // A limit of the day does not pass in a minute.
+  const today = code === 'insufficient_quota' || /\bper day\b/i.test(String(object(object(reply).error).message));
+  const again = !today && (!statusCode || statusCode === 429 || statusCode >= 500 || code === 'json_validate_failed');
   if (again && review.tries[step] < MAX_TRIES) return out;
   const a = parsed(http, MODELS[call.model]);
-  if (step === 'zone' || step === 'zone_2') out.geo_answers = (rest.geo_answers || []).concat([a]);
+  const zone = step === 'zone' || step === 'zone_2';
+  if (zone) out.geo_answers = (rest.geo_answers || []).concat([a]);
   else review[step] = a && READERS[step](a, item, ctx);
+  // Neither is an answer one cannot use, and canonical-event.js does not touch a file for it. An empty title is
+  // one (prompts/EVENT_TITLE.md), and so is a «no» of the second model.
+  const listed = () => Object.entries(item.geo.prompt.schema.properties).every(([k, p]) => !p.enum || p.enum.includes(a[k]));
+  const useful = a !== null && (zone ? listed() : review[step] !== null || (step === 'title' && a.title === ''));
+  if (!useful) review.no_answer = (review.no_answer || []).concat(step);
   return out;
 }
 
@@ -523,10 +531,18 @@ const { stage } = items.find((j) => j.stage !== undefined) || {};
 // An event that stops here stops alone, and keeps the calls already paid. An event that failed before, one
 // that needs no model (canonical-event.js, `claim`) and the counts of the run go through as they are.
 const each = (fn) => items.map((j) => {
-  if (j.failed || !j.source_event_id || !['process', undefined].includes(object(j.claim).action)) return { json: j };
+  if (j.failed || j.skipped || !j.source_event_id || !['process', undefined].includes(object(j.claim).action)) return { json: j };
   try { return { json: fn(j) }; } catch (e) { return { json: Object.assign({}, j, { call: null, failed: e.message }) }; }
 });
 if (stage === 'answer') return each((j) => (j.call ? answer(j, ctx) : j));
-if (stage === 'next') return each((j) => { const n = next(j, ctx); return n.call ? n : finished(n, run); });
+// A run cut at its 300 seconds leaves no file: after this many no question starts, and the event says so. The
+// last one may still wait 20 seconds for the pace of Groq and 60 for the answer.
+const LAST_QUESTION = 200 * 1000;
+const started = (() => { try { return Date.parse($('Richiesta').first().json.started_at); } catch (e) { return NaN; } })();
+if (stage === 'next') return each((j) => {
+  const n = next(j, ctx);
+  if (n.call && Date.now() - started > LAST_QUESTION) throw new Error('no time left in the run');
+  return n.call ? n : finished(n, run);
+});
 if (stage === 'costs') return costEntries(items, { execution_id: run.execution_id, now: ctx.now }).map((json) => ({ json }));
 throw new Error(`stage: answer, next or costs required, not ${JSON.stringify(stage)}`);
