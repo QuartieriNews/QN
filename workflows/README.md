@@ -185,6 +185,28 @@ quota: «Controllo PDF» of `staging_D_attiweb_download` (execution 1903) had a 
 PDF, and the reading stopped (DEC-033, rule 4). `staging_D_attiweb_list` was then switched off,
 and it stays off until the owner decides.
 
+`staging_D_testo` writes the text of the originals already on Drive, one file each in
+`D Storico/testi/` (`code-nodes/archive-text.js`, DEC-051). It never asks the portal for anything,
+calls no model and costs nothing: the text comes from n8n's own «Extract from File». It starts an
+original only in the first 225 seconds of a run, so that the run stays under 300 seconds with the
+retries of its last Drive calls, up to a minute, and it takes at most `limit` originals («Inizio»).
+The next run goes on from those that still have no text file, so nothing has to be told where to
+resume. A reading that failed writes a mark without a text in the same folder: that original goes
+last, and after three marks it is left and counted (`lasciati`); to have it read again, somebody
+moves its marks away. An original over 20 MB (`troppo_grandi`), or that Drive gives no size for
+(`senza_dimensione`), is not opened and is counted too. The register of a run is
+`letture/attiweb_testi_<start>.json`; a run with nothing to read writes one only when an original
+was left behind in one of these three ways. A higher `extraction` in «Inizio» reads every original
+again from its PDF, into a second file beside the first; which of the two counts, `currentTexts`
+says, and whoever reads the folder takes its files from there. The weekly backup does not copy the
+texts: they are made again from the originals, which it copies. n8n keeps the data of no run, good,
+failed or started by hand, because a run carries the texts: a failed run still reaches
+`staging_D_avviso` (tried on 24 December 2026 with a flow that only stops), and what it had already
+written stays. The two starts of the night, 3:47 and 3:57, come after the reading, which ends at
+about 3:30, and before the weekly backup. Together they read at most 120 originals a night, a
+little more than the download brings in a day: the 798 of 24 December 2026, read that night with
+more starts, would take about seven nights.
+
 ### La raccolta delle notizie
 
 `staging_B_notizie_raccolta` reads the sources of channel B every hour (CONTRATTI.md, section 7 B,
@@ -388,3 +410,64 @@ schedule switched on and off by hand. With these prompts the model answered in t
 4072, the account had no credit, and every call was refused. `news-group.js` changed after them: what
 is here has run in the tests alone. The runs of before, on more records, had other prompts; the cuts,
 the bounds and the notice of the credit were tried with invented answers.
+
+### La voce delle notizie
+
+`staging_B_voce` turns the facts of channel B into items (CONTRATTI.md, section 7 B): the steps of
+`code-nodes/news-item.js`, with the two prompts of `prompts/` in «Testi dei prompt», and those of a run,
+`code-nodes/news-item-run.js`. It reads the facts of `staging_B_fatti`, the records of
+`staging_B_schede`, and from Drive the files `notizie_righe_` of `B Notizie/letture/` (a title is only
+there) and the pages of `originali/`. It publishes nothing: everything it writes is in
+`B Notizie/prove/voci/`, a folder it makes the first time, but the rows of cost, which go in `costi/`.
+`tests/test_news_item_run.js` walks this export without n8n, and kills it at every step.
+
+- **It is off and has no schedule: a person starts it.** Before each run three values change in
+  «Parametri»: `tetto_usd`, the bound on the spend, which the export leaves `null` and without which the
+  run stops before it reads anything; `max_voci`, how many facts at the most; `only`, a list of
+  `content_id`, or empty for the most recent facts that may go out.
+- **It takes the facts as the table has them,** so it starts after a run of `staging_B_raggruppamento`
+  whose report has `fatti_da_scrivere` 0. Until then a row can lack a source that has joined its fact, with
+  what that source says against publishing it.
+- **The bound counts everything the folder says was spent, by this run and by the ones before it.** Each
+  call is checked first, at the most it can cost: the bytes of the request as tokens, and the longest
+  answer. A writing goes only if its verification fits too. A call that does not say what it used counts
+  at the most, and so does one of a run that was killed. So a run can stop at its bound having spent less: with
+  0.25 $ a trial of five facts writes from two to five of them, and that error is no fault; one fact with
+  five long sources needs a higher bound.
+- **The names of the files are the state,** and nobody renames or deletes them while the bound of a trial
+  counts: `corsa__<execution>` opens a run and `rapporto__<execution>` ends it;
+  `chiamata__<key>__<attempt>__<step>__<execution>__<most>` is written before a call, with the most it can
+  cost in millionths of a dollar; `esito__<key>__<attempt>__<execution>__<spent>__<end>` is the last file of
+  an attempt. The items are `roma__nws__<key>.json`, with `__2` when they come from a second attempt.
+- **Ends of an attempt.** `pronta`, `da_rivedere` and `scartata` close the fact: it is not done again, by id
+  either, until a person takes its `esito__` away (the attempt then counts as cut). `riprova` is an answer
+  or a file that did not come, or a request the service does not take for that fact alone (a 400): the
+  next run tries once more, from the beginning, and then the fact is in `fermi`. `rifiutata` is a refusal
+  that every call would have (credit, key, permission, model, pace) and that came at the writing: it costs
+  nothing, is no attempt, and stops the calls of the run. **At the verification the same refusal stops the
+  run, but the writing is paid and the attempt counts:** after a 401, a 403 or a 404 nobody starts another
+  run until the account is right, because each one would pay a writing and use an attempt. An error of the
+  service for two facts in a row stops the calls too: look at the service before another run, because a call
+  without an answer counts at the most.
+- **A run without its report may be alive for twenty minutes:** another one started in that time asks
+  nothing, and ends with an error. After it the report of the next run says which run was cut
+  (`corse_tagliate`) and which attempts (`tentativi_tagliati`), and they stay in the count.
+- **`elenco_in_ritardo`:** the list of Drive did not have the file this run had just written, so it may lack
+  the spend of the others too. Nothing was asked; the run stays without a report, so wait the twenty minutes.
+- **It starts no fact after ten minutes;** what is left is `non_chiesta` in the report and comes first in the
+  next run. A fact out of its 48 hours closes without a call: a trial needs facts of the last two days.
+- **The errors** of «Ferma con avviso» come after the report, and say what to do (`messaggio`). With
+  `servizio_rifiuta` the report has in `servizio` what the service gave: `credito_finito`, `http_` and its
+  status, or `nessuna_risposta`. It comes when the calls were stopped, and when every fact that was asked
+  ended that way, so also in a run of one fact. An answer that came and does not read (`json_illeggibile`,
+  `altro_modello`) is no error of the run: the report is opened after every one. n8n calls
+  `staging_B_avviso` only for a run that did not start from its editor: from there the error is on the
+  screen and in the report.
+- No execution is saved, not even one that fails: it carries the texts of the articles. The report has
+  ids, reasons and numbers.
+- **To update it** after a change of its files: the node bodies, the prompts and `prezzi` in «Parametri»
+  (`MODELS` of `news-item.js`), by script, with the flow off, then the export again. T-B-V-30 says when one
+  of them is not that of the repository.
+
+When this export was made, on 24 December 2026, it had never run: the steps were tried on it with invented
+facts and answers, outside n8n. The numbers above (attempts, minutes) are the builder's, PROVISIONAL.

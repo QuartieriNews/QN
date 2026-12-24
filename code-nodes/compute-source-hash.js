@@ -89,21 +89,13 @@ function canonicalCoordinate(value) {
   return fixed === '-0.000000' ? '0.000000' : fixed;
 }
 
-/** Spec image-URL rule: origin + pathname, whole query string discarded (T21).
- *  The n8n Code node has no `URL` global (tried in staging, 24 December 2026), so both contexts read
- *  the URL with one pattern. An address the pattern does not read (accents, spaces, brackets or `..` in
- *  the path, an IP or accented host) loses its query and fragment and hashes as the text it is: not the
- *  value a WHATWG parser gives, which encodes those characters. Any other text follows the string rule. */
-const HTTP_URL = /^(https?):\/\/((?:[A-Za-z0-9-]+\.)*[A-Za-z][A-Za-z0-9-]*\.?)(?::(\d{1,5}))?((?:\/[A-Za-z0-9\-._~!$&'()*+,;=:@%/]*)?)(?:[?#].*)?$/i;
-const DOT_SEGMENT = /\/(\.|%2e){1,2}(\/|$)/i;
-
+/** Image-URL rule (T21, DEC-056): the path as it is written, without the server or the parameters. One
+ *  pattern reads it in both contexts: the n8n Code node has no `URL` global (tried in staging, 24 December
+ *  2026). A text that is not a web address follows the string rule. */
 function canonicalUrl(value) {
   const s = canonicalString(value);
-  const m = HTTP_URL.exec(s);
-  if (!m || DOT_SEGMENT.test(m[4]) || Number(m[3] || 0) > 65535) return /^https?:\/\//i.test(s) ? s.replace(/[?#].*$/, '') : s;
-  const scheme = m[1].toLowerCase();
-  const port = m[3] === undefined || Number(m[3]) === (scheme === 'https' ? 443 : 80) ? '' : `:${Number(m[3])}`;
-  return `${scheme}://${m[2].toLowerCase()}${port}${m[4] || '/'}`;
+  const m = /^https?:\/\/[^/?#]*([^?#]*)/i.exec(s);
+  return m ? m[1] || '/' : s;
 }
 
 /** The hash-input representation of one field. */
