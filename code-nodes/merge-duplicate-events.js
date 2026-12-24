@@ -200,7 +200,9 @@ function features(doc) {
     venueIds: identifiers(ev.venue),
     start,
     end: end || start,
-    series: !!(doc.series && doc.series.is_series !== false),
+    // A period keeps the identity of the series it is read from (canonical-event.js): against anything
+    // else it is a doubt, as a series is.
+    series: !!(doc.series && doc.series.is_series !== false) || /-series$/.test(doc.content_id),
     noTime: (((doc.quality || {}).review_flags) || []).includes('start_time_unknown'),
     known: PRECEDENCE.includes(doc.source && doc.source.type),
     startMs: typeof ev.start_at_utc === 'string' ? Date.parse(ev.start_at_utc) : NaN,
