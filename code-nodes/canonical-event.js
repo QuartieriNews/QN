@@ -128,7 +128,7 @@ function sourceObject(raw, run) {
   const children = (Array.isArray(e.childEvents) ? e.childEvents : []).map(object)
     .map((c) => ({ id: text(c.id), start_at_utc: instant(c.utcStartDate), end_at_utc: instant(c.utcEndDate) }));
   const source = {
-    source_event_id: typeof e.id === 'string' ? e.id.trim() : Number.isSafeInteger(e.id) ? String(e.id) : null, // DEC-027
+    source_event_id: typeof e.id === 'string' ? e.id.trim().slice(0, 40) : Number.isSafeInteger(e.id) ? String(e.id) : null, // DEC-027; a text is no id, and no report keeps it whole
     source_url: text(e.url),
     source_name: 'Facebook',
     event_name: text(e.name),
@@ -366,7 +366,7 @@ function eventMode(source) {
  *  a code the gazetteer does not know always stop it. */
 function rejectReason({ item, geography, geoReject, editorial, verification, title, toApprove }) {
   const description = (item.source_description || '').replace(/\s+/g, ' ').trim();
-  const placed = geography.publication_zone_id || geography.geo_level === 'city';
+  const placed = geography.publication_zone_id || geography.geo_level === 'city' || object(item.geo).needs_model; // not asked, so not unknown
   const codes = [
     geoReject,
     object(item.quality).reject_reason,
@@ -384,7 +384,7 @@ function rejectReason({ item, geography, geoReject, editorial, verification, tit
 /** The identity the event keeps (Phase 2.1): the one of its file, when it has one. */
 function identity(item, isSeries, old) {
   const id = item.source_event_id;
-  if (typeof id !== 'string' || !/^\d+$/.test(id)) throw new Error(`source_event_id: a Facebook event id required, not ${JSON.stringify(id)}`);
+  if (typeof id !== 'string' || !/^\d+$/.test(id)) throw new Error(`source_event_id: a Facebook event id required, not ${String(JSON.stringify(id)).slice(0, 40)}`);
   if (old.content_id === undefined) return { key: id, content_id: `qn:roma:evt:facebook:${id}${isSeries ? '-series' : ''}` };
   const m = CONTENT_ID.exec(old.content_id);
   if (!m || !identities(item).includes(m[1])) throw new Error(`${id}: the previous file is of ${old.content_id}`);
@@ -441,7 +441,7 @@ const GEOGRAPHY = ['municipality_code', 'publication_zone_id', 'neighbourhood_id
  *  `geography` and `geo.reject_reason` (geo-resolve.js), `editorial`, `article`, `verification` and
  *  `workflow`; `previous` is the file already on Drive, when there is one. Null when there is no file
  *  to write. */
-function canonicalEvent(item, runValue, now, previous) {
+function canonicalEvent(item, runValue, now, previous, zoneNames = []) {
   const run = runOf(runValue);
   const old = previousFile(previous);
   const before = { source: object(old.source), geography: object(old.geography), pilot: object(old.pilot) };
@@ -466,7 +466,10 @@ function canonicalEvent(item, runValue, now, previous) {
   // answer is not a different one (gazetteer.json, precedence_note).
   const computed = object(item.geography);
   const human = before.geography.geo_verification_status === 'human_verified';
-  const computedReject = item.geo ? object(item.geo).reject_reason : 'zone_unknown';
+  const geo = object(item.geo);
+  // «Not yet» is not «unknown»: the event waits for the model, unless its date or its class stops it.
+  if (geo.needs_model && !human && !object(item.quality).reject_reason && !BY_CLASS.get(object(item.editorial).editorial_class)) throw new Error(`${id.key}: the geography still waits for the model`);
+  const computedReject = item.geo ? geo.reject_reason : 'zone_unknown';
   const geoReject = human ? null : computedReject;
   const geography = human ? Object.assign({}, before.geography, {
     geo_conflict: CONTRADICTS.includes(computedReject) || Boolean(computed.publication_zone_id && computed.publication_zone_id !== before.geography.publication_zone_id),
@@ -483,8 +486,9 @@ function canonicalEvent(item, runValue, now, previous) {
   const verification = stale ? Object.assign({}, given, { passed: false, flags: ['second_verification_of_another_record', ...(given.flags || [])] }) : given;
   const toApprove = strategy !== MANUAL;
   const reject = rejectReason({ item, geography, geoReject, editorial, verification, title, toApprove });
+  const aiZone = String(geo.ai_zone || '').split(' | ').filter((n) => zoneNames.includes(n)).join(' | ') || null; // a model's free text is not kept
   const start = rome(startsAt);
-  const warnings = [...(item.cost_raw ? [] : ['unknown_cost']),
+  const warnings = [...(item.cost_raw ? [] : ['unknown_cost']), ...(Array.isArray(geo.warnings) ? geo.warnings : []),
     ...(Date.parse(startsAt) > Date.parse(now) + FAR_FUTURE_DAYS * DAY_MS ? ['implausible_far_future_date'] : [])];
   const flags = [...new Set([...(verification.checks ? [] : ['second_verification_missing']),
     ...(Array.isArray(verification.flags) ? verification.flags : []), ...(title ? [] : ['title_missing']), ...(reading === 'unclear' ? ['period_or_repeats_unclear'] : []), ...(toApprove ? ['owner_url_required'] : []),
@@ -542,6 +546,8 @@ function canonicalEvent(item, runValue, now, previous) {
       source_title: item.event_name, first_written_at: before.pilot.first_written_at || now, originale: run.original,
       verifica: Object.assign({}, verification, { passed: verification.passed === true, stato: reject === null || FLAGGING.has(reject) ? 'verificato' : 'bozza non verificata' }),
       da_approvare: toApprove,
+      // For who reviews it, never a zone: what the geography found and did not accept.
+      geo_clue: geoReject && (geo.clue || aiZone) ? { tier: object(geo.clue).tier || null, zone_ids: object(geo.clue).zone_ids || [], ai_zone: aiZone } : null,
     }),
   };
   return { name: fileName(id.key), doc };
@@ -555,7 +561,7 @@ if (typeof $input === 'undefined') {
   return;
 }
 
-/* n8n Code node, "Run Once for All Items" — the adapter. One event that fails does not stop the
+/* n8n Code node, "Run Once for All Items" — the adapter; «Gazetteer» is a node of the same workflow. One event that fails does not stop the
  * others (Phase 5.3, T15). The counts of the run are on every event of 'source' and, when there is
  * none, on an item of their own, which has no id and goes no further than the deduplication. */
 const items = $input.all().map((it) => it.json);
@@ -572,8 +578,10 @@ if (stage === 'source') {
 }
 if (stage === 'claim') return each((j) => Object.assign({}, j, { claim: claim(j, now) }));
 if (stage === 'canonical') {
+  const gazetteer = $('Gazetteer').first().json;
+  const names = (typeof gazetteer.data === 'string' ? JSON.parse(gazetteer.data) : gazetteer).publication_zones.map((z) => z.name_display);
   return each((j) => {
-    const file = canonicalEvent(j, j.run, now, j.previous);
+    const file = canonicalEvent(j, j.run, now, j.previous, names);
     return file ? { name: file.name, content: JSON.stringify(file.doc, null, 1), doc: file.doc } : { source_event_id: j.source_event_id, skipped: 'cancelled_at_source' };
   });
 }
