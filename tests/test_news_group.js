@@ -66,8 +66,8 @@ function raw(src, slug, published, retrieved, inizio) {
 const rec = (src, slug, published, retrieved, inizio, index) =>
   g.prepareRecord(raw(src, slug, published, retrieved, inizio), inizio || '20261111T080000Z', index || 0);
 
-const BASE = { ambito: 'cronaca', tipo: 'furto', data_fatto: null, luoghi: [], dettagli: [], fa_nomi: false, aggiornamento: null,
-  sintesi: 'Un fatto inventato.' };
+const BASE = { ambito: 'cronaca', tipo: 'furto', data_fatto: null, luoghi: [], nel_comune: true, dettagli: [], persone: false, fatto_minore: false,
+  fa_nomi: false, aggiornamento: null, sintesi: 'Un fatto inventato.' };
 
 /** The schede of a record, through the same check the flow uses. */
 function schede(record, list) {
@@ -194,7 +194,7 @@ console.log('T-B-R1-04 step 2, the check of the model\'s schede');
   check('T-B-R1-04 «2 persone» too', ok({ dettagli: [{ genere: 'persone', valore: '2 persone' }] }).motivo, 'scheda_1:dettagli');
   check('T-B-R1-04 an age as an integer passes', ok({ dettagli: [ETA(70)] }).ok, true);
   check('T-B-R1-04 an update on a scheda that is not cronaca is out of form',
-    ok({ ambito: 'non_cronaca', tipo: null, aggiornamento: 'sentenza' }).motivo, 'scheda_1:aggiornamento');
+    ok({ ambito: 'non_cronaca', tipo: null, tema: 'nessuno', aggiornamento: 'sentenza' }).motivo, 'scheda_1:aggiornamento');
   check('T-B-R1-04 an update out of the list is out of form', ok({ aggiornamento: 'appello' }).motivo, 'scheda_1:aggiornamento');
   check('T-B-R1-04 a sintesi of two lines is out of form', ok({ sintesi: 'riga\nriga' }).motivo, 'scheda_1:sintesi');
   check('T-B-R1-04 …so is one split by a Unicode line or paragraph separator', [ok({ sintesi: 'riga\u2028riga' }).motivo, ok({ sintesi: 'riga\u2029riga' }).motivo], ['scheda_1:sintesi', 'scheda_1:sintesi']);
@@ -218,7 +218,7 @@ console.log('T-B-R1-23 texts without letters, closed answers, no names in the si
     ['scheda_1:dettagli', 'scheda_1:dettagli']);
   check('T-B-R1-23 names cannot enter through persone or case_status', [ok({ persone: ['Nome Inventato'] }).motivo, ok({ case_status: 'Nome Inventato' }).motivo,
     ok({ persone: true, case_status: null }).ok], ['scheda_1:persone', 'scheda_1:case_status', true]);
-  check('T-B-R1-23 until B-R2 fixes its values, any case_status is out of form', [ok({ case_status: 'arrestato' }).motivo, ok({ case_status: 'rossi' }).motivo],
+  check('T-B-R1-23 until the filter fixes its values, any case_status is out of form', [ok({ case_status: 'arrestato' }).motivo, ok({ case_status: 'rossi' }).motivo],
     ['scheda_1:case_status', 'scheda_1:case_status']);
   check('T-B-R1-23 a field outside the form of the answer is out of form', g.checkSchede({ schede: [BASE], nota: 'x' }, r).motivo, 'forma');
 }
@@ -766,7 +766,7 @@ console.log('T-B-R1-19 a run: the reading order, stable ids, resumption');
   const answers = {
     [r1.record_id]: { risposta: { schede: [Object.assign({}, BASE, S, { data_fatto: '2026-11-10' }), Object.assign({}, BASE, { tipo: 'incendio' })] } },
     [r2.record_id]: { risposta: { schede: [Object.assign({}, BASE, S)] } },
-    [r3.record_id]: { risposta: { schede: [Object.assign({}, BASE, { ambito: 'non_cronaca', tipo: null })] } },
+    [r3.record_id]: { risposta: { schede: [Object.assign({}, BASE, { ambito: 'non_cronaca', tipo: null, tema: 'servizi_avvisi' })] } },
   };
   const first = g.placeAll({ records: recs, schede: { [r2.record_id]: answers[r2.record_id] }, giudizi: {}, facts: [], now: NOW, regola: 'esercizio' });
   check('T-B-R1-19 nothing takes its place before the first record without schede', [first.posti.length, first.facts.length], [0, 0]);
@@ -969,6 +969,103 @@ console.log('T-B-R1-28 the stages place, publication and doubts of the n8n adapt
   check('T-B-R1-28 publication', adapter({ stage: 'publication', fact: t[0], pubblicazione: { pubblicabile: true } }).item.json.raggruppamento,
     { pubblicabile: true, motivo: null });
   check('T-B-R1-28 doubts', adapter({ stage: 'doubts', facts: t, day: '2026-11-15' }).item.json.dubbi, []);
+}
+
+/* ----- T-B-R2-10 the theme (DEC-050, point 1) --------------------------------------- */
+
+console.log('T-B-R2-10 the theme of the news that is not cronaca');
+{
+  const r = rec('faro', 'a', '2026-11-10T07:00:00Z');
+  const ok = (x) => g.checkSchede({ schede: [Object.assign({}, BASE, x)] }, r);
+  const notice = { ambito: 'non_cronaca', tipo: null };
+  check('T-B-R2-10 every theme passes, and so does «none of them»', g.TEMI.map((tema) => ok(Object.assign({ tema }, notice)).ok), g.TEMI.map(() => true));
+  check('T-B-R2-10 seven themes and the way out of a list that is open', [g.TEMI.length, g.TEMI.includes('nessuno')], [8, true]);
+  check('T-B-R2-10 a theme missing or out of the list is out of form, never `nessuno`', [ok(notice).motivo, ok(Object.assign({ tema: 'meteo' }, notice)).motivo],
+    ['scheda_1:tema', 'scheda_1:tema']);
+  check('T-B-R2-10 cronaca has no theme', [ok({ tema: 'servizi_avvisi' }).motivo, ok({ tema: null }).ok], ['scheda_1:tema', true]);
+  check('T-B-R2-10 the checked scheda keeps it', ok(Object.assign({ tema: 'sport_quartiere' }, notice)).schede[0].tema, 'sport_quartiere');
+}
+
+/* ----- T-B-R2-12 what a scheda says against publishing its fact ----------------------- */
+
+console.log('T-B-R2-12 the signals that hold a fact (DEC-034 point 5, R-C07, DEC-055)');
+{
+  const r = rec('quest', 'a', '2026-11-10T07:00:00Z');
+  const ok = (x) => g.checkSchede({ schede: [Object.assign({}, BASE, x)] }, r);
+  const ALTRO = (t) => ({ testo: t, livello: 'altro' });
+  const say = (...list) => { const f = open([], one(r, list[0]));
+    return g.groupingAllows(Object.assign({}, f[0], { schede: list.map((x) => one(r, x)) }), { pubblicabile: true }); };
+  const motive = (...list) => say(...list).motivo;
+  check('T-B-R2-12 a fact of the Comune, with nothing to hold it, may be published', say({}), { pubblicabile: true, motivo: null });
+  check('T-B-R2-12 a sensitive case never, and one scheda of the fact is enough', [motive({ persone: true }), motive({}, { persone: true })], ['persone', 'persone']);
+  check('T-B-R2-12 the age of a minor is one, whatever the model says; eighteen is not', [motive({ dettagli: [ETA(17)] }), motive({ dettagli: [ETA(18)] })], ['persone', null]);
+  check('T-B-R2-12 …nor a detail that is no age, nor one after the eighth; a minor counts in any news', [motive({ dettagli: [PERS(2)] }),
+    motive({ dettagli: [1, 2, 3, 4, 5, 6, 7, 8].map(PERS).concat(ETA(15)) }), one(r, { ambito: 'non_cronaca', tipo: null, tema: 'nessuno', dettagli: [ETA(15)] }).persone], [null, 'persone', true]);
+  const line = (sintesi) => motive({ sintesi });
+  check('T-B-R2-12 the words of a minor are enough', ['Minorenne accoltellato a scuola.', 'Un sedicenne ferito.', 'Un 15enne ferito.', 'Investita una bambina.', 'Trovato un neonato.', 'Ferito un ragazzo di 16 anni.', 'Morto a 9 anni.', 'Soccorso un bimbo.',
+    'Due minori fermati.', 'Un adolescente ferito.'].map(line), Array(10).fill('persone'));
+  check('T-B-R2-12 …not those that look like one', ['Un diciottenne ferito.', 'Soccorso al Bambino Gesù.', 'Un uomo condannato a 5 anni.', 'Condannato in appello a 8 anni.', 'Un Daspo di 5 anni.', 'Un uomo di 61 anni ferito.', 'Sequestri per tre decenni.'].map(line), Array(7).fill(null));
+  check('T-B-R2-12 a death never by itself, whatever the model says (CRONACA_PROCESSO 4.4)', [motive({ tipo: 'morte' }), motive({ tipo: 'incidente' })], ['persone', null]);
+  check('T-B-R2-12 a fact out of the Comune never, even in part', [motive({ nel_comune: false }), motive({}, { nel_comune: false })], ['fuori_comune', 'fuori_comune']);
+  check('T-B-R2-12 …nor one whose places say so while the model says no', motive({ luoghi: [Q('Finta Marina'), ALTRO('Comune Inventato')] }), 'fuori_comune');
+  check('T-B-R2-12 …Rome and its parts are in it', ['Roma', 'Roma Capitale', 'Comune di Roma', 'X Municipio', 'Municipio Roma X', 'Municipi V e VI', 'Municipio 7', 'periferia est', 'litorale romano', 'Ostia',
+    'Roma Centro', 'Roma sud-est', 'Roma intera', 'centro storico', 'la Capitale', 'Municipio X di Roma', 'X Municipio di Roma Capitale', 'Municipio VI delle Torri', 'Municipio XIII Aurelio',
+    'Municipio I Centro', 'Roma Capitale, Municipio VII', 'Tangenziale Est', 'Grande Raccordo Anulare', 'Eur', 'Lido di Ostia'].map((t) => motive({ luoghi: [ALTRO(t)] })), Array(25).fill(null));
+  check('T-B-R2-12 …a place that only looks like Rome is not, nor its province', ['Romanina Finta', 'Roma-Città Inventata', 'provincia di Roma', 'Città metropolitana di Roma', 'Municipio di Comune Inventato',
+    'litorale di Comune Inventato', 'periferia di Comune Inventato'].map((t) => motive({ luoghi: [ALTRO(t)] })), Array(7).fill('fuori_comune'));
+  check('T-B-R2-12 …a quartiere is not asked: its zone is the geography\'s', motive({ luoghi: [Q('Finta Marina')] }), null);
+  check('T-B-R2-12 a fact that no scheda places in the Comune waits; one is enough', [motive({ nel_comune: null }), motive({ nel_comune: null }, {}), motive({}, { nel_comune: null }),
+    motive({ nel_comune: null }, { nel_comune: false })], ['comune_non_detto', null, null, 'fuori_comune']);
+  check('T-B-R2-12 one person stopped for a minor fact never by itself, nor when a scheda does not say', [motive({ fatto_minore: true }), motive({}, { fatto_minore: true }), motive({}, { fatto_minore: undefined })],
+    Array(3).fill('fatto_minore'));
+  check('T-B-R2-12 the schede speak before the sources', (() => { const f = open([], one(r, { persone: true })); return g.groupingAllows(f[0], { pubblicabile: false }).motivo; })(), 'persone');
+  const before = Object.assign({}, BASE);
+  delete before.nel_comune;
+  delete before.fatto_minore;
+  const saved = g.checkSchede({ schede: [before] }, r);
+  check('T-B-R2-12 a scheda saved before the two signals reads, and publishes nothing', [saved.ok, saved.schede[0].nel_comune, saved.schede[0].fatto_minore,
+    motive(Object.assign({}, { nel_comune: undefined }))], [true, null, null, 'comune_non_detto']);
+  check('T-B-R2-12 only a yes or a no: persone always, the other two or nothing', [ok({ persone: null }).motivo, ok({ persone: undefined }).motivo, ok({ nel_comune: 'sì' }).motivo,
+    ok({ fatto_minore: 1 }).motivo], ['scheda_1:persone', 'scheda_1:persone', 'scheda_1:nel_comune', 'scheda_1:fatto_minore']);
+}
+
+/* ----- T-B-R2-13 the synthesis a person must read, and the bounds of the prompt ------------ */
+
+console.log('T-B-R2-13 what the prompt forbids in a synthesis, seen by the code; the bounds of the prompt');
+{
+  const r = rec('faro', 'a', '2026-11-10T07:00:00Z');
+  const get = (x) => g.checkSchede({ schede: [Object.assign({}, BASE, x)] }, r).schede[0];
+  const why = (sintesi, x) => get(Object.assign({ sintesi }, x)).sintesi_da_rivedere;
+  check('T-B-R2-13 the age of a person', ['Un ventenne arrestato.', 'Un 73enne soccorso.', 'Un uomo di 50 anni investito.', 'Un uomo è morto a 49 anni.', 'Arrestato un minorenne.'].map((t) => why(t)),
+    Array(5).fill(['eta']));
+  check('T-B-R2-13 …after a comma, or before a place', ['Uomo, 45 anni, ferito.', 'Una donna di 42 anni di Finta Marina ferita.'].map((t) => why(t)), [['eta'], ['eta']]);
+  check('T-B-R2-13 …not the years of a sentence or of a place', ['Un uomo condannato a 5 anni e 4 mesi.', 'Pena di 8 anni di carcere per un uomo.', 'Il teatro riapre dopo 3 anni.', 'Trentennale in piazza.', 'Rischia fino a 3 anni.', 'Preso a 10 anni dal furto.', 'Un uomo in attesa di 2 anni di lavori.'].map((t) => why(t)),
+    Array(7).fill([]));
+  check('T-B-R2-13 a word for a guilty person (R-C04)', [why('Pusher arrestato.'), why('Arrestati due borseggiatori.'), why('Un uomo arrestato per spaccio.'), why('Due omicidi, un uomo arrestato.')],
+    [['colpevole'], ['colpevole'], [], []]);
+  check('T-B-R2-13 a nationality, never a country; the initials of a name', [why('Un romeno arrestato.'), why('Arrestati due cittadini albanesi.'), why('Aiuti in Ucraina.'), why('A. F. arrestato per rapina.')],
+    [['nazionalita'], ['nazionalita'], [], ['iniziali']]);
+  check('T-B-R2-13 a contact, whose mark is all that is left', ['telefono', 'email', 'link', 'profilo', 'conto', 'codice'].flatMap((x) => why(`Festa in piazza, info [${x}].`)), Array(6).fill('contatto'));
+  check('T-B-R2-13 a home: a street with its number, or whose house it is', [why('Incendio in via dei Mandorli Finti 12.'), why('Aggredito nella sua abitazione di via Comete.'),
+    why('Incendio in via dei Mandorli Finti.'), why('Controlli in piazza delle Comete dal 18 al 20.'), why('Arrestato un uomo residente a Finta Marina.'),
+    why('Arrestato un uomo che abita in via Comete.'), why('Controllate in via Comete 12 persone.')], [['casa'], ['casa'], [], [], ['casa'], ['casa'], []]);
+  check('T-B-R2-13 what may be a name, only when the text gives names, and never a place of the scheda', [why('Arrestato Aldo Finti in centro.', { fa_nomi: true }),
+    why('Arrestato Aldo Finti in centro.'), why('Un arresto a Torre Finta.', { fa_nomi: true, luoghi: [Q('Torre Finta')] }), why('Un ferito al San Finto.', { fa_nomi: true }),
+    why('Mostra di Aldo Finti.', { ambito: 'non_cronaca', tipo: null, tema: 'cultura_associazioni', fa_nomi: true })], [['forse_nome'], [], [], [], []]);
+  check('T-B-R2-13 the answer stands: a synthesis to read again is no answer out of form', g.checkSchede({ schede: [Object.assign({}, BASE, { sintesi: 'Preso un ladro ventenne.' })] }, r).ok, true);
+  check('T-B-R2-13 a street loses its number', ['via dei Mandorli Finti 12, interno 4', 'viale Comete, 7', 'piazza Finta n. 3/b', 'via dei Mandorli Finti 120 B', 'via Comete n° 12', 'via Comete 12 bis', 'via Comete 12-14'].map((t) => get({ luoghi: [VIA(t)] }).luoghi[0].testo),
+    ['via dei Mandorli Finti', 'viale Comete', 'piazza Finta', 'via dei Mandorli Finti', 'via Comete', 'via Comete', 'via Comete']);
+  const names = ['via 4 Novembre', 'piazza XXV Aprile', 'via Finta km 12', 'via Finta km. 14', 'strada statale 7', 'A1'];
+  check('T-B-R2-13 …not the number of its name', names.map((t) => get({ luoghi: [VIA(t)] }).luoghi[0].testo), names);
+  check('T-B-R2-13 eight details, and none for what is not cronaca', [get({ dettagli: Array.from({ length: 12 }, (_, i) => PERS(i + 1)) }).dettagli.length,
+    get({ ambito: 'non_cronaca', tipo: null, tema: 'nessuno', dettagli: [PERS(2)] }).dettagli], [8, []]);
+  check('T-B-R2-13 a day of years ago is a misreading, unless the scheda is an update', [get({ data_fatto: '0900-01-01' }).data_fatto, get({ data_fatto: '2023-01-01' }).data_fatto,
+    get({ data_fatto: '2012-03-01', aggiornamento: 'sentenza' }).data_fatto, get({ data_fatto: '2025-03-01' }).data_fatto], [null, null, '2012-03-01', '2025-03-01']);
+  const listed = rec('quest', 'b', null, '2026-11-10T07:00:00Z');
+  check('T-B-R2-13 …and so is the day the page was read, when the record has no other', [listed.giorno_da_retrieved, one(listed, { data_fatto: '2026-11-10' }).data_fatto, one(listed, { data_fatto: '2026-11-09' }).data_fatto,
+    get({ data_fatto: '2026-11-10' }).data_fatto], [true, null, '2026-11-09', '2026-11-10']);
+  const many = (n) => g.checkSchede({ schede: Array(n).fill(BASE) }, r);
+  check('T-B-R2-13 an answer with too many schede is out of form', [many(30).ok, many(31).motivo], [true, 'troppe_schede']);
 }
 
 console.log(failures ? `\n${failures} FAILED of ${checks}` : `\nALL PASS (${checks} checks)`);
