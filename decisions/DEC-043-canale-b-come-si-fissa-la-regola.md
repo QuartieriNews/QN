@@ -3,6 +3,7 @@
 Status: DECIDED (16 novembre 2026, owner nella sessione del workstream B; registrata dal
 coordinatore il 18 novembre 2026)
 Non sostituisce nessuna entry. Si affianca a DEC-039, punto 2, e a DEC-040, che restano come sono.
+La scelta «sui numeri» è in DEC-055 (24 dicembre 2026).
 Blocks: niente. La prova in staging del raggruppamento (`docs/pilota/B_RAGGRUPPAMENTO.md`,
 sezione 8) la applica; il flusso e i prompt arrivano con B-R2.
 

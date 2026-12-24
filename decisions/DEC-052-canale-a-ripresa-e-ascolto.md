@@ -1,7 +1,9 @@
 # DEC-052 — Canale A: quando una seduta è aperta, e chi ascolta prima di pubblicare
 
-Status: OPEN (24 dicembre 2026, coordinatore) — `OWNER_DECISION_REQUIRED`
-Blocks: la pubblicazione di ogni fatto preso dalle sedute registrate.
+Status: DECIDED (24 dicembre 2026, owner nella sessione del coordinatore, sulle opzioni poste dal
+coordinatore): **1A, 2A e 3B**.
+Blocks: la pubblicazione dei fatti delle prime venti registrazioni, finché una persona non ne ha ascoltato i
+minuti dubbi, e di quelle dopo, finché l'owner non dice che la misura è buona (domanda 3).
 
 Tre domande, che si possono decidere una alla volta.
 
@@ -57,13 +59,26 @@ C. Nessuno: è la regola di oggi. Restano il programma e la seconda verifica, ch
 Claude recommendation: 1A; 2A; 3B, poi C se la misura è buona. Per la 2A il programma non sa chi parla: il
 passaggio va contato fra i minuti da ascoltare finché non c'è la misura.
 
+Owner's words, 24 dicembre 2026: fra «Atti formali e ascolto» (consigliata), «Atti formali, nessun ascolto» e
+«Solo apertura dichiarata» l'owner ha scelto la prima, così descritta: «La seduta comincia, o riprende dopo una
+pausa, dal primo atto formale, compreso il passaggio a un punto dell'ordine del giorno. Per le prime 20
+registrazioni una persona ascolta i minuti dubbi, e 4 per intero; poi basta se la misura è buona. Serve il tuo
+tempo o quello di qualcuno.»
+
+Letture del coordinatore, che l'owner conferma o cambia:
+- Un fatto di una di quelle registrazioni può uscire solo dopo che qualcuno ha ascoltato i suoi minuti dubbi.
+- Chi ascolta non è ancora scelto.
+- Quanto deve essere «buona» la misura lo dice l'owner quando la vede: qui non c'è un numero.
+
 Impact:
-- Finché la voce è aperta il codice segue 1A e 2B, e nessun fatto delle sedute è pubblicabile, nemmeno
-  dopo la seconda verifica.
+- Il codice di oggi segue 1A e 2B, elenca i minuti da ascoltare e tiene fermo ogni fatto delle sedute: resta così
+  finché la PR del canale non porta 2A e il modo di segnare che una persona ha ascoltato.
+- Fino a quella PR, dove `docs/pilota/WORKSTREAM_A.md` dice «finché DEC-052 è aperta» si legge «finché manca
+  quel segno».
 - Con 3B serve il tempo di una persona, solo per il primo gruppo: qualche minuto per registrazione, più la
   durata intera di quelle da ascoltare tutte.
 - Cambiano `docs/pilota/WORKSTREAM_A.md` (sezioni 5 e 9) e la riga «Confine della seduta» di CONTRATTI,
   sezione 7 A.
 
-Decided by: — · Date: — · Affected components: workstream A, `code-nodes/session-boundary.js`,
+Decided by: owner · Date: 24 dicembre 2026 · Affected components: workstream A, `code-nodes/session-boundary.js`,
 `docs/pilota/CONTRATTI.md` (sezione 7 A).

@@ -7,7 +7,7 @@ Also: "the branch must be up to date with `main` before merging" (What is unchan
 superseded by DEC-038, point 1: the owner removes this requirement from the ruleset, and
 while GitHub still asks for it the branch is still updated. See DEC-038 for current policy.
 Owner merge: DEC-049 records the owner's exception for one session, in the night of 24 December 2026
-until 9:30 UTC. After that the rule applies in full again.
+until 9:30 UTC, extended to 13:00 UTC by DEC-059. After that the rule applies in full again.
 Supersedes in part: DEC-010 and DEC-012 (each unchanged and not reopened; the clauses
 this entry suspends are listed below).
 
