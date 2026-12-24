@@ -1,7 +1,8 @@
 # DEC-057 — Canale C: una mostra è un evento solo, con un inizio e una fine?
 
-Status: OPEN (24 dicembre 2026, coordinatore) — `OWNER_DECISION_REQUIRED`
-Blocks: la data che la pagina mostra per le mostre e per ogni evento aperto per settimane.
+Status: DECIDED (24 dicembre 2026, owner nella sessione del coordinatore, sulle opzioni poste dal
+coordinatore): **B**, un periodo.
+Blocks: nothing.
 
 Question: quando Facebook dà a una mostra solo il primo e l'ultimo giorno, le due date sono un periodo oppure
 due repliche?
@@ -22,9 +23,14 @@ C. Tutte in coda, decide una persona ogni volta.
 
 Claude recommendation: B.
 
+Owner's words, 24 dicembre 2026: fra «Un periodo unico» (consigliata), «Due appuntamenti» e «Decide una persona»
+l'owner ha scelto la prima, così descritta: «La mostra risulta aperta dal primo all'ultimo giorno, solo se
+l'annuncio scrive il periodo e rispetta le condizioni della decisione; i casi incerti aspettano una persona. Dieci
+casi su dieci letti a mano erano davvero mostre.»
+
 Impact:
-- B è la lettura provvisoria di `canonical-event.js`, dal 24 dicembre 2026 (DEC-049, punto 5). Finché questa
-  decisione è aperta nessuna mostra esce: anche i 10 periodi aspettano in coda (`period_to_confirm`).
+- `canonical-event.js` legge già così dal 24 dicembre 2026, ma tiene in coda anche i periodi riconosciuti
+  (`period_to_confirm`): li lascia uscire la PR del canale che segue questa decisione. Gli incerti restano in coda.
 - Limite di B: due giornate aperte scritte come un periodo («open day: 18 ottobre - 29 novembre») sono lette
   come una mostra. Il testo non le distingue.
 - Con A i 10 eventi salvati mostrerebbero solo le due o tre date dell'elenco. Con C ogni mostra chiede una
@@ -32,5 +38,5 @@ Impact:
 - Per i casi incerti il foglio di revisione non permette ancora di rispondere «è un periodo» o «sono repliche»:
   finché non si può, i 5 restano fuori. È una domanda a parte, da fare dopo il primo giro vero.
 
-Decided by: — · Date: — · Affected components: `code-nodes/canonical-event.js`,
+Decided by: owner · Date: 24 dicembre 2026 · Affected components: `code-nodes/canonical-event.js`,
 `code-nodes/merge-duplicate-events.js`, specifica v2.5 fase 3.4, DEC-049.

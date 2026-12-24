@@ -14,6 +14,8 @@ sandbox, non una PR di B. Il resto del punto 4 resta valido. DEC-046 tiene anche
 builder, la pagina delle testate aperte trovate per un singolo fatto; il punto 1 resta com'è.
 I temi che il punto 5 aspettava sono in DEC-050 (20 novembre 2026). La regola comune e quelle per tema
 lì sono ancora una proposta, quindi il blocco qui sotto resta.
+Punto 2 superato in parte da DEC-055 (24 dicembre 2026): la regola che unisce da sola, i dubbi per la lista
+tagliata e il traguardo del 10%. Il resto del punto 2 resta valido.
 Blocks: niente per il pilota privato. Prima del lancio pubblico del blocco «Notizie» serve una
 decisione a sé su che cosa diventa un dubbio (punto 3). Una notizia che non è cronaca si pubblica
 solo dopo la regola del punto 5.
