@@ -16,3 +16,6 @@ Two rules:
    `return` is legal in CommonJS); inside the n8n Code node the same file runs its
    per-item adapter. Paste the whole file into the node, nothing less.
    Pattern established in cycle 1 (`parse-duration.js`); every future node follows it.
+
+A node that calls a model has its text in `prompts/` and gets it as an input: `news-item.js` (from a
+fact of channel B to its item) with `NOTIZIE_VOCE.md` and `NOTIZIE_VERIFICA.md`.

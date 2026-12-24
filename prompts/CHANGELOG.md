@@ -16,9 +16,33 @@ Current state — 28 August 2026:
 | Article generation | stored in n8n / Drive config | `generation_revision` = 4 | Spec v2.4, unchanged in v2.5 |
 | Channel B, schede of a record (trial) | `NOTIZIE_SCHEDA.md` | — (first characters of the text's SHA-256, below) | B-R2 |
 | Channel B, judgment of a scheda (trial) | `NOTIZIE_CONFRONTO.md` | — (as above) | B-R2 |
+| Channel B, the words of a fact (draft) | `NOTIZIE_VOCE.md` | — (first characters of the text's SHA-256, below) | B3 |
+| Channel B, second verification (draft) | `NOTIZIE_VERIFICA.md` | — (as above) | B3 |
 
 Open item blocking the editorial prompt going live: the commercial-guided-tours decision
 (`tests/golden_set_editorial.json → known_gap`, Drive decision log D-001).
+
+---
+
+## 24 December 2026 — Channel B: the prompts that write and verify a news item
+
+Files: `NOTIZIE_VOCE.md` (our title and text from the sources of a fact, text `dbcd674dfb91f876`),
+`NOTIZIE_VERIFICA.md` (the second AI of DEC-015, text `24c629a6a6ce8100`). The two codes are the first 16
+characters of the SHA-256 of the fenced block: `code-nodes/news-item.js` writes the one it used in
+`pilot.scrittura.prompt` and `pilot.verifica.prompt` of every item.
+
+What changed: both are new. The second model gets the original sources and every field of our item that
+has a value (type, development and places too), never the summary of a scheda nor the doubts of the first
+one, and answers one question at a time, without free text.
+
+PROVISIONAL, the builder's, waiting for the owner: the lengths; no name of a person at all, stricter than
+DEC-016 and DEC-108; no age, origin, home or quotation; a detail of one outlet attributed only when the
+sources are more than one.
+
+Why: the step that was missing between a fact and its item (DEC-015, DEC-042, DEC-108).
+
+Revision: none. No workflow of the repository uses them yet and what they give is a draft; which integer
+a published news item bumps is for the pull request that publishes one.
 
 ---
 
