@@ -13,7 +13,7 @@ const source = fs.readFileSync(path.join(root, 'code-nodes', 'event-review.js'),
 const today = require(path.join(root, 'code-nodes', 'event-review.js'));
 /** The same file once its filter has passed the calibration: the rest of the rules is tried on it. */
 const r = (() => { const m = { exports: {} }; new Function('module', source.replace('const FILTER_DECIDES = false;', 'const FILTER_DECIDES = true;'))(m); return m.exports; })();
-const { canonicalEvent } = require(path.join(root, 'code-nodes', 'canonical-event.js'));
+const { canonicalEvent, sourceEvents } = require(path.join(root, 'code-nodes', 'canonical-event.js'));
 const gazetteer = require(path.join(root, 'gazetteer', 'gazetteer.json'));
 
 let checks = 0; let failures = 0;
@@ -186,6 +186,18 @@ console.log('No contact of a person leaves for a model (AGENTS.md, personal data
   check('the withheld name is in none of the texts, however it is written', ['Con Nome Inventato, che', 'NOME  INVENTATO', 'di Inventato Nome.', 'Nome\nInventato'].map((t) => /inventato/i.test(step('Nome Inventato', `${t} racconta.`))), Array(4).fill(false));
   check('nor in the geography, where the text is JSON', step('Nome Inventato', 'x', { review: { calls: [], tries: {}, class: LOCAL }, geo: { needs_model: true, prompt: { system: 's', user: JSON.stringify({ description: 'Con Nome\nInventato e\nNome Inventato', location_name: 'Sala' }), schema: { properties: {} } } } }),
     JSON.stringify({ description: 'Con [nome] e\n[nome]', location_name: 'Sala' }));
+  // From the row of Facebook, through canonical-event.js, to every request and to what the event keeps.
+  const from = (row) => sourceEvents([Object.assign({ id: '1000000000000001', url: 'https://www.facebook.com/events/1000000000000001/', inputUrl: 'https://www.facebook.com/events/1000000000000001/', name: 'Letture con Nome Inventato', description: 'Un incontro sul mercato con Nome Inventato, aperto a tutti.', utcStartDate: '2026-09-25T18:00:00.000Z', location: { name: 'Biblioteca Inventata' } }, row)],
+    { discovery_strategy: 'manual_url_collection', retrieved_at: '2026-08-31T10:00:00.000Z', collected_at: '2026-08-31T10:00:00.000Z', original: 'o' }).sources[0];
+  const requests = (row) => { const s = from(row); return [['class', {}], ['zone', { class: LOCAL }], ['title', { class: LOCAL }], ['verify', { class: LOCAL, title: TITLE.title }]].map(([name, review]) => r.next(Object.assign({}, event(), s, { review: { calls: [], tries: {}, ...review } },
+    name === 'zone' ? { geo: { needs_model: true, prompt: { system: 's', user: JSON.stringify(s.geo_input), schema: { properties: {} } } } } : {}), ctx).call.body.messages[1].content); };
+  const whose = (row) => requests(row).flatMap((t) => /^Organiser: (.*)$/m.exec(t) || []).filter((_, i) => i % 2);
+  for (const [label, row] of [['no list', {}], ['an empty list', { organizators: [] }]]) {
+    const asked = requests(Object.assign({ organizedBy: 'Event by Nome Inventato' }, row));
+    check(`DEC-102: an organiser given as «Event by» and ${label} is withheld as one of the list, in the line, the title and the text of every request`, [asked.map((t) => /inventato/i.test(t)), asked.map((t) => t.split('[nome]').length - 1)], [Array(4).fill(false), [3, 2, 3, 3]]);
+  }
+  check('a place or a body given the same way stays', ['Teatro Inventato', 'Associazione Nome Inventato'].map((n) => whose({ organizedBy: `Event by ${n}` })), ['Teatro Inventato', 'Associazione Nome Inventato'].map((n) => Array(3).fill(n)));
+  check('and with no organiser at all the line is empty', whose({}), Array(3).fill(''));
   check('a name inside a longer word stays, and so does a name of one word', [step('Nome Inventato', 'Il Nome Inventatore, il Prenome Inventato.').includes('Il Nome Inventatore, il Prenome Inventato.'), step('Domenica', 'Ogni domenica.').includes('Ogni domenica.')], [true, true]);
 }
 
