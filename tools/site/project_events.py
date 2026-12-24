@@ -20,10 +20,12 @@ import glob
 import json
 import os
 import sys
+from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 ROME = ZoneInfo("Europe/Rome")
 SCHEMA_VERSION = "2.0"
+SMALL_HOURS = 6
 GAZETTEER = os.path.join(os.path.dirname(__file__), "..", "..", "gazetteer", "gazetteer.json")
 
 
@@ -39,6 +41,24 @@ def rome_date(instant):
     if not instant:
         return None
     return parse_instant(instant).astimezone(ROME).date().isoformat()
+
+
+def rome_time(instant):
+    """The time in Rome of a UTC instant ("2026-10-24T22:30:00Z" -> "00:30")."""
+    return parse_instant(instant).astimezone(ROME).strftime("%H:%M") if instant else None
+
+
+def last_rome_day(start, end):
+    """The last day of an event in Rome. One that ends at midnight belongs to the day before,
+    and one that ends in the small hours of the night it began to the day it began."""
+    if not end:
+        return None
+    last = parse_instant(end).astimezone(ROME)
+    if last.time() == dt.time(0):
+        last -= dt.timedelta(days=1)
+    elif start and last.hour < SMALL_HOURS and parse_instant(end) - parse_instant(start) < dt.timedelta(days=1):
+        return rome_date(start)
+    return max(last.date().isoformat(), rome_date(start) or "")
 
 
 def next_occurrence_end(series, occurrences):
@@ -76,22 +96,34 @@ def publishable(doc, blocking):
     return reason is None or reason not in blocking
 
 
-def project(doc):
-    """One canonical file -> one item of build_site.py's events list."""
+def channel(doc):
+    """Where a file was read: the host of its page, or the kind of its source."""
+    source = doc.get("source") or {}
+    try:
+        host = urlsplit(source.get("url") or "").hostname or ""
+    except ValueError:  # "https://[example.org/"
+        host = ""
+    return host.removeprefix("www.").removeprefix("m.") or source.get("type")
+
+
+def project(doc, copies=()):
+    """One canonical file -> one item of build_site.py's events list. `copies` are the files
+    merged into it (DEC-025): the channels that report the same event."""
     event = doc.get("event") or {}
     series = doc.get("series")
     geo = doc.get("geography") or {}
     source = doc.get("source") or {}
     # An end the source did not give is an assumption (Phase 3.3): not shown.
     exact = event.get("date_precision") == "exact"
+    first = series.get("next_occurrence") if series else event.get("start_at_utc")
+    # A source that gives only the day says so (docs/pilota/CONTRATTI.md, section 7 C).
+    day_only = "start_time_unknown" in ((doc.get("quality") or {}).get("review_flags") or [])
     if series:
         # A series is one item at its next occurrence, with that occurrence's end
         # (spec v2.5 Phase 3.4, T37; docs/WORKFLOW_FIXES.md 2.5).
-        start = rome_date(series.get("next_occurrence"))
-        end = rome_date(next_occurrence_end(series, doc.get("occurrences"))) if exact else None
+        end = last_rome_day(first, next_occurrence_end(series, doc.get("occurrences"))) if exact else None
     else:
-        start = rome_date(event.get("start_at_utc"))
-        end = rome_date(event.get("end_at_utc")) if exact else None
+        end = last_rome_day(first, event.get("end_at_utc")) if exact else None
     cost = event.get("cost_type")
     return {
         "id": doc["content_id"],
@@ -99,29 +131,33 @@ def project(doc):
         # A merged element publishes the link of the source that leads it (DEC-025 rule 1).
         "url": (doc.get("pilot") or {}).get("lead_url") or source.get("url"),
         "source": source.get("type"),
-        "start": start,
+        "start": rome_date(first),
+        "start_time": None if day_only else rome_time(first),
         "end": end,
         "venue": event.get("venue"),
+        "organizer": event.get("organizer_name"),
         "publication_zone_id": geo.get("publication_zone_id"),
         "municipality_code": geo.get("municipality_code"),
         "geo_level": geo.get("geo_level"),
         "editorial_class": (doc.get("editorial") or {}).get("editorial_class"),
         "content_type": doc.get("content_type"),
         "is_free": True if cost == "free" else False if cost == "paid" else None,
-        "reported_by": [source.get("type")] if source.get("type") else [],
+        "reported_by": sorted({channel(d) for d in (doc, *copies)} - {None}),
     }
 
 
 def build(docs, reference_date, blocking):
     """The projection, plus counts of what was left out and why."""
     events, skipped = [], {"schema_version": 0, "not_publishable": 0}
+    by_id = {doc.get("content_id"): doc for doc in docs}
     for doc in docs:
         if doc.get("schema_version") != SCHEMA_VERSION:
             skipped["schema_version"] += 1
         elif not publishable(doc, blocking):
             skipped["not_publishable"] += 1
         else:
-            events.append(project(doc))
+            copies = (doc.get("pilot") or {}).get("duplicates") or []
+            events.append(project(doc, [by_id[c] for c in copies if c in by_id]))
     events.sort(key=lambda e: (e["start"] or "9999", e["id"]))
     return {"reference_date": reference_date, "events": events}, skipped
 
