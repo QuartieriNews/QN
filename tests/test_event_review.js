@@ -125,7 +125,7 @@ console.log('Our title (Phase 4.1)');
   check('the source title copied, with other marks and capitals, is refused', title('IL MERCATO, racconta'), null);
   check('empty, too long or with an exclamation mark: none', [title(''), title('a '.repeat(80)), title('Venite al mercato!'), title('Festa al mercato 🎉')], [null, null, null, null]);
   check('nor the source title with another comma', run(event({ event_name: 'Il mercato racconta la sua storia' }), [reply(LOCAL), reply({ title: 'Il mercato, racconta la sua storia' })]).item.review.title, null);
-  for (const t of ['Mercato', 'Il mercato racconta oggi su www.esempio.it', 'Chiama il 333 1234567 per il mercato', 'Il mercato racconta alle 20', 'Il mercato racconta alle ore 20.30', 'Il mercato racconta il 25 settembre in piazza', 'Il mercato racconta il 25/9 in piazza', 'Il mercato racconta con dieci euro', 'IL MERCATO RACCONTA LA SUA STORIA', 'Il mercato racconta dalle 20.30 in piazza', 'Il mercato racconta su https://esempio.roma', 'Il mercato ci fa un bel giro di qua e di là di sera']) check(`not a title of ours: «${t.trim().slice(0, 50)}»`, title(t), null);
+  for (const t of ['Mercato', 'Il mercato racconta oggi su www.esempio.it', 'Il mercato racconta con [nome] oggi', 'Il mercato racconta ¶ la sua storia', 'Chiama il 333 1234567 per il mercato', 'Il mercato racconta alle 20', 'Il mercato racconta alle ore 20.30', 'Il mercato racconta il 25 settembre in piazza', 'Il mercato racconta il 25/9 in piazza', 'Il mercato racconta con dieci euro', 'IL MERCATO RACCONTA LA SUA STORIA', 'Il mercato racconta dalle 20.30 in piazza', 'Il mercato racconta su https://esempio.roma', 'Il mercato ci fa un bel giro di qua e di là di sera']) check(`not a title of ours: «${t.trim().slice(0, 50)}»`, title(t), null);
   for (const t of ['Corteo e letture per il 25 aprile in piazza', 'La banda del 1° maggio suona al mercato', 'Il laboratorio «Quattro passi» per 12 bambini', "L'Orchestra dei Pontili dal vivo"]) check(`a title: «${t}»`, title(t), t);
   const none = run(event(), [reply(LOCAL), reply({ title: '' })]);
   check('without a title there is no verification (canonical-event.js adds title_missing)', [none.steps, none.done.verification.passed, none.done.verification.flags], [['class', 'title'], false, ['second_verification_missing']]);
@@ -160,9 +160,19 @@ console.log('No contact of a person leaves for a model (AGENTS.md, personal data
   });
   check('telephone, email, profile: in none of the requests', asked.map((b) => [...phones, 'nome.inventato', 'nome_inventato', '1234567'].some((x) => b.includes(x))), [false, false, false]);
   check('the day, the hours and the postcode are still there', asked.map((b) => ['25/09/2026', '09.30 - 12.30', '00185 Roma'].every((x) => b.includes(x))), [true, true, true]);
-  const organiser = (url) => /^Organiser: (.*)$/m.exec(r.sourceText(event({ extra: { has_child_events: false, organizers: [{ name: 'Nome Inventato', url }] } }), ctx.now))[1];
-  check('the name of an organiser whose address is a profile, or that has none, is withheld', ['https://www.facebook.com/people/Nome-Inventato/61550000000000/', 'https://www.facebook.com/profile.php?id=61550000000000', null].map(organiser), Array(3).fill('[a profile, name withheld]'));
-  check('the name of a page is not', organiser('https://www.facebook.com/associazioneinventata'), 'Associazione Inventata');
+  const by = (name, url) => event({ extra: { has_child_events: false, organizers: [{ name, url }] } });
+  const organiser = (name, url) => /^Organiser: (.*)$/m.exec(r.sourceText(Object.assign(by(name, url), { organizer: { name } }), ctx.now))[1];
+  const F = 'https://www.facebook.com/';
+  const person = [['Nome Inventato', `${F}people/Nome-Inventato/61550000000000/`], ['Nome Inventato', `${F}profile.php?id=61550000000000`], ['Nome Inventato', null], ['Nome Inventato', `${F}nome.inventato`], ['Nome Del Cognome', `${F}nome.delcognome/`],
+    ['Nome Maria Inventato', `${F}Nome.M.Inventato?x=1`], ['nome inventato', `${F}nome.inventato.71`], ['Teatro Inventato', `${F}teatro.inventato.5`], ['Associazione Inventata', `${F}people/Associazione-Inventata/61550000000000/`]];
+  check('the name of an organiser is withheld when its address is a profile, is missing or is the name with dots', person.map((x) => organiser(...x)), person.map(() => '[a profile, name withheld]'));
+  const bodies = [['Associazione Inventata', `${F}associazione.inventata`], ['Teatro Inventato', `${F}teatro.inventato`], ['Nome Inventato', `${F}nomeinventato`], ['Nome Inventato', `${F}altro.nome`], ['INVENTATA live', `${F}inventata.live`], ['Prenome Inventato', `${F}nome.inventato`], ['Nome Di Una Sigla Inventata', `${F}nome.sigla.inventata`]];
+  check('and not the name of a page', bodies.map((x) => organiser(...x)), bodies.map(([name]) => name));
+  const step = (name, text, before) => r.next(Object.assign(by(name, null), { source_description: text }, before), ctx).call.body.messages[1].content;
+  check('the withheld name is in none of the texts, however it is written', ['Con Nome Inventato, che', 'NOME  INVENTATO', 'di Inventato Nome.', 'Nome\nInventato'].map((t) => /inventato/i.test(step('Nome Inventato', `${t} racconta.`))), Array(4).fill(false));
+  check('nor in the geography, where the text is JSON', step('Nome Inventato', 'x', { review: { calls: [], tries: {}, class: LOCAL }, geo: { needs_model: true, prompt: { system: 's', user: JSON.stringify({ description: 'Con Nome\nInventato e\nNome Inventato', location_name: 'Sala' }), schema: { properties: {} } } } }),
+    JSON.stringify({ description: 'Con [nome] e\n[nome]', location_name: 'Sala' }));
+  check('a name inside a longer word stays, and so does a name of one word', [step('Nome Inventato', 'Il Nome Inventatore, il Prenome Inventato.').includes('Il Nome Inventatore, il Prenome Inventato.'), step('Domenica', 'Ogni domenica.').includes('Ogni domenica.')], [true, true]);
 }
 
 console.log('DEC-015 — who answered');

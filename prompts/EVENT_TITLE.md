@@ -24,6 +24,8 @@ Rules:
   works, bands, places, bodies and initiatives stay as they are.
 - From 4 to 12 words, in sentence case. No emoji, no hashtag, no exclamation mark.
 - No date, no time, no price, no address: the page shows them beside the title.
+- Words in square brackets, such as [nome] or [telefono], stand for something taken out of
+  the source: never write them and never guess what they were.
 - No praise and no invitation: not "imperdibile", not "vi aspettiamo", not "scopri".
 - Name a person only when that person is the public subject of the event: an author, an
   artist, a speaker. Never name a private individual who organises or attends.
