@@ -1,171 +1,383 @@
 #!/usr/bin/env python3
-"""Throwaway prototype of the neighbourhood page, built from real events.
+"""Static build of the neighbourhood pages of the private pilot (DEC-031, DEC-048).
 
-What it demonstrates (and nothing else):
-- the page as four blocks — Eventi, Istituzionale, Notizie, Conversazione — where
-  a block can be empty without the page being empty (PROJECT_VISION.md §2);
-- the Events block as "intorno a te": the zone first, then the rest of the
-  municipality, then city-wide events, each item tagged with its own zone;
-- a 14-day window before any fixed cap; a venue with more than three dates in
-  the window collapses to one line with "vedi tutti";
-- "in evidenza" for items reported by more than one channel.
+- a page is a set of blocks, and a block can be empty without the page being empty
+  (PROJECT_VISION.md, section 2);
+- the Events block shows the zone first, then the rest of the municipality, then the
+  city, until it reaches the floor of DEC-014; every item carries its own zone label and
+  every fallback is declared (DEC-006);
+- a venue with more than three dates in the window is one line that opens;
+- "in evidenza" marks an event of the zone reported by more than one channel;
+- every page is one HTML file with its own style: it loads nothing.
 
-It decides nothing about the publishing platform: the input is a plain events
-JSON in the shape of spec v2.5 fields (publication_zone_id, municipality_code,
-geo_level, content_type, editorial_class) and the output is static HTML. Whatever
-platform is chosen later consumes the same data and the same rules.
+The page of a zone is <zone>/index.html, the address shape of DEC-018. The publishing
+platform is not decided here: input and output are plain JSON and static HTML.
 
-    python tools/site/build_site.py --events <local copy of events_2026-10.json> \
-        [--wiki <path to schedario.json>] --out site/
+    python tools/site/build_site.py --events <events.json> --pages prati,ostia --out site/
 
-The events file is not in the repository: it carries third-party titles, which
-DEC-109 keeps out (owner, 23 October 2026, DEC-022). It lives on Drive, QN Hub /
-20 Packages / Prototipo sito 2026-10, and in the private preview.
+The events file is the output of project_events.py. It is not in the repository: it
+carries third-party titles (DEC-109; DEC-022).
 """
 import argparse
 import datetime as dt
 import html
 import json
 import os
-from collections import defaultdict, Counter
+import re
+from collections import Counter
+from urllib.parse import urlsplit
 
+import look
+
+HERE = os.path.dirname(os.path.abspath(__file__))
 WINDOW_DAYS = 14
-MIN_ITEMS = 5
+EVENTS_FLOOR = 10  # DEC-014: ten future events per page, a floor and not a ceiling
 VENUE_COLLAPSE = 3
-ROMAN = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII", "XIII", "XIV", "XV"]
-MONTHS = ["gen", "feb", "mar", "apr", "mag", "giu", "lug", "ago", "set", "ott", "nov", "dic"]
+FEATURED_MAX = 3
+LEVELS = ("zone", "municipality", "city")
+MONTHS = ["gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio", "agosto",
+          "settembre", "ottobre", "novembre", "dicembre"]
+WEEKDAYS = ["lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato", "domenica"]
+COUNT = ["zero", "una", "due", "tre", "quattro", "cinque", "sei", "sette", "otto", "nove", "dieci"]
+# The note DEC-019 asks for (with DEC-015 and DEC-020): what is true today. README.md lists what it lacks.
+METHOD = (
+    "Leggiamo soprattutto fonti pubbliche e ufficiali: pagine di eventi, siti, sedute e atti. I titoli e i riassunti li "
+    "scriviamo noi, con l’aiuto dell’intelligenza artificiale. Se la fonte ha un indirizzo, il collegamento è nella voce.",
+    "Le intelligenze artificiali devono essere due, con due lavori diversi. La prima raccoglie, trova il quartiere e scrive. "
+    "La seconda torna alla fonte e ricontrolla fatti, date e luoghi. I dubbi e un campione delle voci uscite li guarda una persona.",
+    "Questo è il metodo, e lo stiamo ancora montando: oggi il secondo controllo non passa su tutte le voci, e una voce dubbia "
+    "può uscire prima che qualcuno l’abbia guardata.",
+    "Quando scopriamo un errore correggiamo la voce, senza una nota a parte. Se può fare danno, la togliamo mentre controlliamo.",
+    "Quando un quartiere ha poco in programma, la pagina si completa con il resto del Municipio e poi con Roma. È sempre "
+    "scritto, e ogni voce porta il nome del suo posto.")
+LOOK = look.load()  # the neutral look; --marchio changes it
 
 
 def esc(s):
-    return html.escape(s or "")
+    return html.escape(str(s or ""))
 
 
-def fmt(d):
-    if not d:
-        return ""
-    y, m, day = d.split("-")
-    return f"{int(day)} {MONTHS[int(m) - 1]}"
+# --- dates: always with the year, never one already past as a beginning -----------------
+
+def is_day(value):
+    try:
+        return dt.date.fromisoformat(value).isoformat() == value
+    except (TypeError, ValueError):
+        return False
+
+
+def day(d, before=""):
+    """"8 gennaio 2027", or after a preposition ("al", "dal"): "all’8 gennaio 2027"."""
+    x = dt.date.fromisoformat(d)
+    text = f"{x.day}{'°' if x.day == 1 else ''} {MONTHS[x.month - 1]} {x.year}"
+    return (before + ("l’" if x.day in (8, 11) else " ") if before else "") + text
+
+
+def weekday(d):
+    return f"{WEEKDAYS[dt.date.fromisoformat(d).weekday()]} {day(d)}"
+
+
+def tile(first, last, ref):
+    """The day in large: the first one, or the last one when the event has already begun."""
+    ongoing = first < ref
+    x = dt.date.fromisoformat(last if ongoing else first)
+    top = ("fino all’" if x.day in (8, 11) else "fino al") if ongoing else WEEKDAYS[x.weekday()][:3]
+    return (f'<time class="cal" datetime="{x.isoformat()}"><span>{top}</span> <b>{x.day}</b> '
+            f"<span>{MONTHS[x.month - 1][:3]} {x.year}</span></time>")
+
+
+def span(first, last, ref):
+    if first < ref:
+        return f"fino {day(last, 'al')}"
+    return day(first) if first == last else f"{day(first, 'dal')} {day(last, 'al')}"
+
+
+def count(n, one, many):
+    return f"1 {one}" if n == 1 else f"{n} {many}"
+
+
+# --- events -----------------------------------------------------------------------------
+
+def level_of(item, zone, municipality):
+    """Where an item stands for a page: its zone, the rest of its municipality, the city."""
+    if item.get("publication_zone_id") == zone:
+        return "zone"
+    level = item.get("geo_level")
+    if level == "city":
+        return "city"
+    if municipality and item.get("municipality_code") == municipality \
+            and level in ("neighbourhood", "zone", "municipality"):
+        return "municipality"
+    return None
+
+
+def readable(e):
+    """A source's dates are data too: one that is not a day keeps the event out, by count."""
+    return (not e["start"] or is_day(e["start"])) and (not e["end"] or is_day(e["end"]))
+
+
+def last_day(e):
+    return max(e["end"] or e["start"], e["start"])
 
 
 def in_window(e, ref, end):
-    if not e["start"]:
-        return False
-    s = e["start"]
-    t = e["end"] or e["start"]
-    return s <= end and t >= ref
+    return bool(e["start"]) and e["start"] <= end and last_day(e) >= ref
+
+
+def order(e, ref):
+    """Dated events first, day by day; the ones already begun after them, the first to close first."""
+    ongoing = e["start"] < ref
+    return (ongoing, last_day(e) if ongoing else e["start"], e.get("start_time") or "", e["title"] or "")
+
+
+def rows_of(events, ref, featured=()):
+    """The lines of one level. The collapse threshold counts every date of the venue in the
+    window, featured ones included, so taking an item into "in evidenza" cannot un-collapse
+    its venue (review cycle 1, item 4); the featured item itself is listed once, above."""
+    def place(e):  # two parishes with one name in two neighbourhoods are two venues
+        return e.get("venue"), e.get("publication_zone_id"), e.get("municipality_code")
+
+    dates = Counter(place(e) for e in events)
+    rows, by_venue = [], {}
+    for e in sorted(events, key=lambda e: order(e, ref)):
+        if e["id"] in featured:
+            continue
+        venue = e.get("venue")
+        if not venue or dates[place(e)] <= VENUE_COLLAPSE:
+            rows.append({"venue": None, "events": [e]})
+        elif place(e) in by_venue:
+            by_venue[place(e)]["events"].append(e)
+        else:
+            by_venue[place(e)] = {"venue": venue, "events": [e]}
+            rows.append(by_venue[place(e)])
+    return rows
 
 
 def events_block(zone, zones, events, ref, end):
-    """Return (featured, groups, singles, undated, levels_used) for one zone."""
-    mun = zones[zone]["primary_municipality"]
+    """(sections, undated): one section per level used, each with its featured events, its
+    rows and the number of events in the window; plus the zone's events without a date."""
+    municipality = zones[zone]["primary_municipality"]
     ok = [e for e in events if e["editorial_class"] == "local_interest"]
-    levels = []
-    picked = []
-    for level, pred in (("zona", lambda e: e["publication_zone_id"] == zone),
-                        ("municipio", lambda e: e["publication_zone_id"] != zone and e["municipality_code"] == mun and e["geo_level"] in ("neighbourhood", "zone", "municipality")),
-                        ("città", lambda e: e["geo_level"] == "city")):
-        cand = [e for e in ok if pred(e) and in_window(e, ref, end)]
-        if cand or level == "zona":
-            picked += [(level, e) for e in cand]
-            levels.append(level if cand else "zona (0)")
-        if len(picked) >= MIN_ITEMS and level != "zona":
+    found = {level: [] for level in LEVELS}
+    for e in ok:
+        level = level_of(e, zone, municipality)
+        if level and in_window(e, ref, end):
+            found[level].append(e)
+    sections, missing = [], EVENTS_FLOOR
+    for level in LEVELS:
+        if missing <= 0:
             break
-        if len(picked) >= MIN_ITEMS and level == "zona":
-            break
-    picked.sort(key=lambda le: (le[1]["start"], le[1]["title"]))
-    featured = [le for le in picked if len(le[1].get("reported_by", [])) > 1][:3]
-    fid = {le[1]["id"] for le in featured}
-    rest = [le for le in picked if le[1]["id"] not in fid]
-    # The collapse threshold counts every date of the venue in the window, featured
-    # ones included, so taking an item into "in evidenza" cannot un-collapse its
-    # venue (review cycle 1, item 4); the featured item itself is listed once, above.
-    dates_per_venue = Counter(le[1].get("venue") or "" for le in picked)
-    by_venue = defaultdict(list)
-    for le in rest:
-        by_venue[le[1].get("venue") or ""].append(le)
-    groups, singles = [], []
-    for v, les in by_venue.items():
-        if v and dates_per_venue[v] > VENUE_COLLAPSE:
-            groups.append((v, les))
-        else:
-            singles += les
-    singles.sort(key=lambda le: (le[1]["start"], le[1]["title"]))
+        if not found[level]:
+            continue
+        featured = []
+        if level == "zone":
+            featured = sorted((e for e in found[level] if len(e.get("reported_by") or []) > 1),
+                              key=lambda e: order(e, ref))[:FEATURED_MAX]
+        rows = rows_of(found[level], ref, {e["id"] for e in featured})
+        if level != "zone":
+            # A wider pool completes the section up to the floor (DEC-014), no further.
+            taken, count = [], 0
+            for row in rows:
+                if count >= missing:
+                    break
+                taken.append(row)
+                count += len(row["events"])
+            rows = taken
+        shown = len(featured) + sum(len(r["events"]) for r in rows)
+        missing -= shown
+        sections.append({"level": level, "featured": featured, "rows": rows, "shown": shown,
+                         "total": len(found[level])})
     undated = [e for e in ok if not e["start"] and e["publication_zone_id"] == zone][:5]
-    return featured, groups, singles, undated, levels
+    return sections, undated
 
 
-def li(level, e, zones, zone):
-    # Every item carries its own zone label, the current zone's items included
-    # (README: "ogni voce porta l'etichetta della propria zona"; review cycle 1, item 3).
-    zn = zones.get(e["publication_zone_id"], {}).get("name_display") if e["publication_zone_id"] else None
-    tag = f' <span class="tag">{esc(zn or ("Municipio " + e["municipality_code"] if e["municipality_code"] else "Roma"))}</span>'
-    when = fmt(e["start"]) + (f" – {fmt(e['end'])}" if e["end"] and e["end"] != e["start"] else "")
-    where = f' <span class="venue">{esc(e["venue"])}</span>' if e.get("venue") else ""
-    link = f'<a href="{esc(e["url"])}" target="_blank" rel="noopener">{esc(e["title"])}</a>' if e.get("url") else esc(e["title"])
-    return f'<li><span class="when">{when}</span> {link}{where}{tag}</li>'
+# --- pieces of HTML ---------------------------------------------------------------------
+
+def safe_url(url):
+    """Only web links: an item's url comes from a source, and a source is data."""
+    try:
+        parts = urlsplit(url or "")
+        return url if parts.scheme in ("http", "https") and parts.hostname else ""
+    except ValueError:  # "https://[example.org/"
+        return ""
 
 
-def page(zone, zones, events, wiki_threads, ref, end, out_dir):
+def link(url, text):
+    url = safe_url(url)
+    return f'<a href="{esc(url)}" target="_blank" rel="noopener noreferrer">{esc(text)}</a>' if url else esc(text)
+
+
+def host_name(url):
+    host = (urlsplit(safe_url(url)).hostname or "").lower()
+    host = host[4:] if host.startswith("www.") else host
+    return {"facebook.com": "Facebook", "m.facebook.com": "Facebook"}.get(host, host)
+
+
+def zone_tag(item, zones, zone):
+    """Every item carries its own zone label, the current zone's items included (README;
+    review cycle 1, item 3)."""
+    known = zones.get(item.get("publication_zone_id"))
+    code = item.get("municipality_code")
+    text = known["name_display"] if known else f"Municipio {code}" if code else "Roma"
+    here = " here" if item.get("publication_zone_id") == zone else ""
+    return f'<span class="tag{here}">{esc(text)}</span>'
+
+
+def credit(e):
+    """Who organises it and who says it (DEC-102)."""
+    host = host_name(e.get("url"))
+    return " · ".join(filter(None, [e.get("organizer") and f"Organizza {e['organizer']}", host and f"Fonte: {host}"]))
+
+
+def event_li(e, zones, zone, ref, featured=False):
+    facts = []
+    if e.get("start_time") and e["start"] and e["start"] >= ref:
+        facts.append(f"ore {e['start_time']}")
+    if e["start"] and e["start"] >= ref and last_day(e) != e["start"]:
+        facts.append(f"fino {day(last_day(e), 'al')}")
+    if not e["start"]:
+        facts.append("data da controllare alla fonte")
+    if e.get("venue"):
+        facts.append(e["venue"])
+    hot = f'<span class="tag hot">Ne parlano in {len(e["reported_by"])}</span>' if featured else ""
+    return ("<li>" + (tile(e["start"], last_day(e), ref) if e["start"] else '<span class="cal">data<b>?</b></span>')
+            + f'<div><h4>{link(e.get("url"), e["title"])}</h4>'
+            + (f'<p class="meta">{esc(" · ".join(facts))}</p>' if facts else "")
+            + (f'<p class="src">{esc(credit(e))}</p>' if credit(e) else "")
+            + f'<div class="tags">{zone_tag(e, zones, zone)}{hot}</div></div></li>')
+
+
+def venue_li(row, zones, zone, ref):
+    es = row["events"]
+    upcoming = [e["start"] for e in es if e["start"] >= ref]
+    first = min(upcoming) if len(upcoming) == len(es) else min(e["start"] for e in es)
+    last = max(last_day(e) for e in es)
+    inner = "".join(
+        f'<li><time datetime="{last_day(e) if e["start"] < ref else e["start"]}">{span(e["start"], last_day(e), ref)}</time>'
+        + (f", ore {esc(e['start_time'])}" if e.get("start_time") and e["start"] >= ref else "")
+        + f': {link(e.get("url"), e["title"])}' + (f'<p class="src">{esc(credit(e))}</p>' if credit(e) else "") + "</li>" for e in es)
+    return (f'<li>{tile(first, last, ref)}<div><h4>{esc(row["venue"])}</h4>'
+            f'<p class="meta">{len(es)} appuntamenti, {span(first, last, ref)}</p>'
+            f'<div class="tags">{zone_tag(es[0], zones, zone)}</div>'
+            f'<details><summary>Vedi tutti</summary><ul class="inner">{inner}</ul></details></div></li>')
+
+
+def heading(level, z):
+    return {"zone": z["name_display"], "municipality": f"Nel resto del Municipio {z['primary_municipality']}",
+            "city": "In tutta Roma"}[level]
+
+
+def block(anchor, key, sub, body):
+    return (f'<section class="block" id="{anchor}"><h2>{title(key)}</h2>'
+            f'<p class="sub">{esc(sub)}</p>{body}</section>')
+
+
+def empty(text):
+    return f'<p class="empty">{esc(text)}</p>'
+
+
+def events_html(zone, zones, events, ref, end, prefix=""):
     z = zones[zone]
-    mun = z["primary_municipality"]
-    featured, groups, singles, undated, levels = events_block(zone, zones, events, ref, end)
-    parts = [f'<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
-             f'<title>{esc(z["name_display"])} — Quartieri News</title><link rel="stylesheet" href="../site.css"></head><body>'
-             f'<header><a class="home" href="../index.html">Quartieri News</a><h1>{esc(z["name_display"])}</h1><p class="sub">Municipio {mun} · prototipo, dati reali · oggi = {fmt(ref)}</p></header><main>']
-    # --- Eventi
-    parts.append('<section class="block"><h2>Eventi intorno a te</h2>')
-    n = len(featured) + sum(len(g[1]) for g in groups) + len(singles)
-    if n == 0:
-        parts.append('<p class="empty">Nessun evento nei prossimi 14 giorni nelle fonti raccolte. Il blocco resta: gli altri blocchi riempiono la pagina.</p>')
-    else:
-        parts.append(f'<p class="hint">Prossimi {WINDOW_DAYS} giorni · raggio: {" → ".join(levels)}</p>')
-        if featured:
-            parts.append('<h3>In evidenza</h3><ul class="featured">' + "".join(li(l, e, zones, zone) for l, e in featured) + "</ul>")
-        if groups or singles:
-            parts.append("<h3>In programma</h3><ul>")
-            for v, les in sorted(groups, key=lambda g: -len(g[1])):
-                first = min(le[1]["start"] for le in les)
-                last = max(le[1]["start"] for le in les)
-                parts.append(f'<li class="group"><details><summary><span class="when">{fmt(first)} – {fmt(last)}</span> <b>{esc(v)}</b>: {len(les)} appuntamenti <span class="more">vedi tutti</span></summary><ul>'
-                             + "".join(li(l, e, zones, zone) for l, e in sorted(les, key=lambda le: le[1]["start"])) + "</ul></details></li>")
-            parts.append("".join(li(l, e, zones, zone) for l, e in singles))
-            parts.append("</ul>")
+    sections, undated = events_block(zone, zones, events, ref, end)
+    parts = []
+    if not sections or sections[0]["level"] != "zone":
+        parts.append(empty(f"Nessun appuntamento a calendario per {z['name_display']} nelle fonti che leggiamo, "
+                           f"da qui {day(end, 'al')}." + (" Intanto, qui intorno:" if sections else "")))
+    for s in sections:
+        if s["featured"]:
+            parts.append('<h3 class="hot">In evidenza</h3><ul class="items">'
+                         + "".join(event_li(e, zones, zone, ref, True) for e in s["featured"]) + "</ul>")
+        if s["rows"]:
+            parts.append(f'<h3>{esc(heading(s["level"], z))}</h3>')
+        if s["level"] != "zone":
+            of = f", {s['shown']} di {s['total']}" if s["total"] > s["shown"] else ""
+            parts.append(f'<p class="declared">Per completare la pagina: appuntamenti fuori dal quartiere{of}.</p>')
+        lis = [venue_li(r, zones, zone, ref) if len(r["events"]) > 1 else event_li(r["events"][0], zones, zone, ref)
+               for r in s["rows"]]
+        if lis:
+            parts.append(f'<ul class="items">{"".join(lis[:EVENTS_FLOOR])}</ul>')
+        if lis[EVENTS_FLOOR:]:
+            more = len(lis) - EVENTS_FLOOR
+            parts.append(f'<details><summary>{"Vedi un altro" if more == 1 else f"Vedi gli altri {more}"}</summary>'
+                         f'<ul class="items">{"".join(lis[EVENTS_FLOOR:])}</ul></details>')
     if undated:
-        parts.append('<h3>In corso, senza data precisa</h3><ul class="undated">' + "".join(li("zona", e, zones, zone) for e in undated) + "</ul>")
-    parts.append("</section>")
-    # --- Istituzionale
-    parts.append('<section class="block"><h2>Dal Municipio</h2>')
-    th = wiki_threads.get(mun, [])
-    if th:
-        parts.append('<p class="hint">Dimostrativo: questioni aperte di giugno 2026 dal wiki di contesto, Municipio ' + mun + '</p><ul>')
-        for q in th[:5]:
-            parts.append(f'<li><span class="when">{fmt(q["dal"])}{" – " + fmt(q["al"]) if q["al"] != q["dal"] else ""}</span> {esc(q["titolo"])} <span class="tag">{q["voci"]} voci</span></li>')
-        parts.append("</ul>")
-    else:
-        parts.append('<p class="empty">In preparazione.</p>')
-    parts.append("</section>")
-    parts.append('<section class="block"><h2>Notizie</h2><p class="empty">In preparazione — le fonti sono nello studio di giugno 2026 (PR #15).</p></section>')
-    parts.append('<section class="block"><h2>Se ne parla</h2><p class="empty">In preparazione — gruppi Facebook di quartiere.</p></section>')
-    parts.append('</main><footer>Prototipo da buttare: serve a guardare, non a pubblicare. Regole: finestra 14 giorni · zona → municipio → città · luoghi con più di 3 date raggruppati · in evidenza se riportato da più canali.</footer></body></html>')
-    os.makedirs(os.path.join(out_dir, "q"), exist_ok=True)
-    open(os.path.join(out_dir, "q", f"{zone}.html"), "w", encoding="utf-8").write("".join(parts))
-    return n, levels
+        parts.append('<h3>Senza una data precisa</h3><ul class="items">'
+                     + "".join(event_li(e, zones, zone, ref) for e in undated) + "</ul>")
+    return block(prefix + "eventi", "events", f"Appuntamenti {day(ref, 'dal')} {day(end, 'al')}", "".join(parts))
 
 
-CSS = """:root{--bg:#fbfaf7;--fg:#1d1d1b;--mut:#6b6a66;--acc:#8a3b12;--line:#e4e0d8;--soft:#f1ede4}
-@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#151513;--fg:#ecebe6;--mut:#a09e97;--acc:#e0875a;--line:#2d2c29;--soft:#1f1e1b}}
-:root[data-theme=dark]{--bg:#151513;--fg:#ecebe6;--mut:#a09e97;--acc:#e0875a;--line:#2d2c29;--soft:#1f1e1b}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.45 Georgia,serif;padding:0 16px 40px;max-width:760px;margin-inline:auto}
-header{padding:14px 0 6px;border-bottom:1px solid var(--line)}.home{color:var(--acc);text-decoration:none;font-size:13px;text-transform:uppercase;letter-spacing:.08em}
-h1{margin:4px 0 2px;font-size:28px}.sub{margin:0;color:var(--mut);font-size:14px}
-section.block{margin:22px 0;padding:14px;background:var(--soft);border-radius:10px}h2{margin:0 0 6px;font-size:20px}h3{margin:14px 0 4px;font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--mut)}
-.hint,.empty{color:var(--mut);font-size:14px;margin:4px 0}ul{list-style:none;padding:0;margin:0}li{padding:7px 0;border-top:1px solid var(--line)}li:first-child{border-top:0}
-.when{color:var(--mut);font-variant-numeric:tabular-nums;font-size:14px;margin-right:4px}.venue{color:var(--mut);font-size:14px}.venue::before{content:" · "}
-.tag{display:inline-block;background:var(--line);color:var(--fg);font-size:12px;padding:1px 7px;border-radius:999px;margin-left:6px}
-a{color:var(--acc)}.featured li{font-size:17px}details summary{cursor:pointer;list-style:none}.more{color:var(--acc);font-size:13px;margin-left:6px}
-li.group ul{margin-top:6px;padding-left:10px}footer{color:var(--mut);font-size:13px;border-top:1px solid var(--line);padding-top:10px;margin-top:30px}
-.grid{columns:2;column-gap:16px}.grid h3{column-span:all}.grid li{break-inside:avoid;border:0;padding:3px 0}
-"""
+def title(key, first=""):
+    """A title of the look, as markup: one piece or two. `first` is a name to put before it."""
+    pieces = [first, *LOOK["titles"][key]] if first else LOOK["titles"][key]
+    return " ".join(f'<span class="{css}">{esc(piece)}</span>' for css, piece in zip(("big", "small"), pieces) if piece)
+
+
+def drawing(kind, zone=None):
+    """A drawing of the look, if it has one: look.py has checked it."""
+    found = LOOK["drawings"].get(kind, {} if zone else "")
+    return found.get(zone, "") if zone else found
+
+
+def tint(z):
+    colour = LOOK["colours"].get(z["primary_municipality"])
+    return f"--mun:{colour};" if colour else ""
+
+
+def longest(name):
+    """The longest word of a name, for a style that sizes names on it (--n)."""
+    return max(10, *(len(w) for w in re.split(r"[\s-]", name)))
+
+
+def page_main(zone, zones, data, ref, end, others, home, how, prefix=""):
+    """The body of one page. `others` is [(name, address)]; `home` and `how` are the addresses
+    of the first page and of its note on how QN works (DEC-019)."""
+    z = zones[zone]
+    name, municipality = z["name_display"], z["primary_municipality"]
+    jump = "".join(f'<a href="#{prefix}{anchor}">{esc(" ".join(LOOK["titles"][key]))}</a>'
+                   for anchor, key in (("eventi", "events"), ("municipio", "administration"), ("notizie", "news")))
+    nav = "".join(f'<li><a href="{esc(url)}">{esc(n)}</a></li>' for n, url in others)
+    return (
+        f'<div class="page" style="{tint(z)}"><header class="band"><div class="in">'
+        f'<a class="site big" href="{esc(home)}">{drawing("name")}Quartieri News</a>'
+        f'<div class="hero"><div><h1 style="--n:{longest(name)}">{title("page", name)}</h1>'
+        f'<p>Municipio {municipality}. Aggiornata a {weekday(ref)}.</p></div>'
+        + drawing("pages", zone)
+        + f'<nav class="jump" aria-label="In questa pagina">{jump}</nav></div></div></header>'
+        f'<main class="in" id="{prefix}contenuto">'
+        + events_html(zone, zones, data["events"], ref, end, prefix)
+        + block(prefix + "municipio", "administration", f"Sedute e atti del Municipio {municipality}",
+                empty(f"Non abbiamo ancora niente di controllato da raccontare sul Municipio {municipality}."))
+        + block(prefix + "notizie", "news", "Le notizie del quartiere, con chi le ha date",
+                empty(f"Non abbiamo ancora notizie controllate su {name}. Non vuol dire che non sia successo niente."))
+        + f'</main><footer><nav class="in" aria-label="Altre pagine"><ul><li><a href="{esc(home)}">Tutti i quartieri</a></li>{nav}<li><a href="{esc(how)}">{esc(" ".join(LOOK["titles"]["method"]))}</a></li></ul></nav></footer></div>')
+
+
+def home_main(pages, zones, address, ref, notes):
+    """The first page: which neighbourhoods there are. `address` maps a zone to its page."""
+    many = COUNT[len(pages)] if len(pages) < len(COUNT) else len(pages)
+    cards = "".join(
+        f'<li><a class="band" style="{tint(zones[p])}--n:{longest(zones[p]["name_display"])}" href="{esc(address(p))}"><span>'
+        f'<span class="big">{esc(zones[p]["name_display"])}</span>Municipio {zones[p]["primary_municipality"]}<br>{esc(notes[p])}</span>'
+        + drawing("cards", p) + "</a></li>" for p in pages)
+    return (
+        '<div class="page home"><header class="top"><div class="in">'
+        f'<p class="site big">{drawing("name")}Quartieri News</p><div class="hero"><div><h1>{title("home")}</h1>'
+        f'<p>{esc(LOOK["intro"])} Per ora le pagine sono {many}.</p></div>' + drawing("home")
+        + f'</div></div></header><main class="in" id="contenuto"><section class="block"><h2>{title("pages")}</h2>'
+        f'<p class="sub">Aggiornate a {weekday(ref)}</p><ul class="pages">{cards}</ul></section>'
+        f'<section class="block" id="metodo"><h2>{title("method")}</h2><div class="how">'
+        + "".join(f"<p>{line}</p>" for line in METHOD) + '</div></section></main><footer><p class="in">Quartieri News</p></footer></div>')
+
+
+# --- documents and files ------------------------------------------------------------------
+
+def document(title, body, css):
+    """One page, whole. The pilot is private (DEC-031): no search engine indexes it."""
+    return ('<!doctype html>\n<html lang="it"><head><meta charset="utf-8">'
+            '<meta name="viewport" content="width=device-width,initial-scale=1">'
+            '<meta name="robots" content="noindex,nofollow,noarchive"><meta name="referrer" content="no-referrer">'
+            f"<title>{esc(title)}</title><style>{css}</style></head><body>"
+            f'<a class="skip" href="#contenuto">Vai al contenuto</a>{body}</body></html>\n')
 
 
 def select_pages(zones, wanted):
@@ -179,25 +391,35 @@ def select_pages(zones, wanted):
     return list(dict.fromkeys(wanted))
 
 
-def clear_pages(out_dir):
-    """Remove the pages of an earlier build, so a subset build leaves only its own
-    pages behind (DEC-031: the rest does not enter the pilot)."""
-    q = os.path.join(out_dir, "q")
-    if os.path.isdir(q):
-        for name in os.listdir(q):
-            if name.endswith(".html"):
-                os.remove(os.path.join(q, name))
+def clear_pages(out_dir, zones):
+    """Remove the pages of an earlier build, so a subset build leaves only its own pages
+    behind (DEC-031): <zone>/index.html, and the q/<zone>.html of builds before DEC-018."""
+    for zone in zones:
+        for folder, name in ((zone, "index.html"), ("q", f"{zone}.html")):
+            path = os.path.join(out_dir, folder, name)
+            if os.path.isfile(path):
+                os.remove(path)
+                if not os.listdir(os.path.dirname(path)):
+                    os.rmdir(os.path.dirname(path))
+
+
+def write(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8", errors="replace") as f:
+        f.write(text)
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--events", required=True)
-    ap.add_argument("--gazetteer", default="gazetteer/gazetteer.json")
-    ap.add_argument("--wiki", default=None, help="schedario.json of the context wiki (optional)")
+    ap.add_argument("--gazetteer", default=os.path.join(HERE, "..", "..", "gazetteer", "gazetteer.json"))
     ap.add_argument("--out", default="site")
     ap.add_argument("--pages", default="", help="comma-separated zone ids to build (default: every page)")
+    ap.add_argument("--marchio", help="folder of a look, outside the repository (README.md, L'aspetto)")
     a = ap.parse_args()
     data = json.load(open(a.events, encoding="utf-8"))
+    found = len(data["events"])
+    data["events"] = [e for e in data["events"] if readable(e)]
     ref = data["reference_date"]
     end = (dt.date.fromisoformat(ref) + dt.timedelta(days=WINDOW_DAYS)).isoformat()
     g = json.load(open(a.gazetteer, encoding="utf-8"))
@@ -208,37 +430,28 @@ def main():
         pages = select_pages(zones, [p.strip() for p in a.pages.split(",") if p.strip()])
     except ValueError as e:
         raise SystemExit(str(e))
-    wiki_threads = defaultdict(list)
-    if a.wiki and os.path.exists(a.wiki):
-        for q in json.load(open(a.wiki, encoding="utf-8"))["questioni"]:
-            if q["stato"] == "aperta" and q.get("coerenza") == "alta" and q["municipio"]:
-                wiki_threads[q["municipio"]].append(q)
-    os.makedirs(a.out, exist_ok=True)
-    clear_pages(a.out)
-    open(os.path.join(a.out, "site.css"), "w", encoding="utf-8").write(CSS)
-    counts = {}
-    for zid in pages:
-        counts[zid] = page(zid, zones, data["events"], wiki_threads, ref, end, a.out)
-    by_mun = defaultdict(list)
-    for zid in pages:
-        by_mun[zones[zid]["primary_municipality"]].append(zid)
-    idx = ['<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Quartieri News — prototipo</title><link rel="stylesheet" href="site.css"></head><body>',
-           f'<header><h1>Quartieri News</h1><p class="sub">Prototipo della pagina di quartiere con {len(data["events"])} eventi reali. Oggi = {fmt(ref)}. Niente è pubblicato: è una cosa da guardare.</p></header><main>',
-           '<section class="block"><h2>Come leggerlo</h2><p class="hint">Ogni pagina ha quattro blocchi. Il blocco eventi mostra prima la zona, poi il resto del municipio, poi la città, finché non ci sono almeno 5 cose nei prossimi 14 giorni; ogni voce porta il nome della sua zona. I luoghi con più di tre date si raggruppano. "In evidenza" = riportato da più canali. Il blocco "Dal Municipio" usa le questioni di giugno dal wiki, solo per far vedere la forma.</p></section>',
-           f'<section class="block"><h2>Le {len(pages)} pagine</h2>']
-    for m in ROMAN:
-        if not by_mun.get(m):
-            continue
-        idx.append(f'<h3>Municipio {m}</h3><ul class="grid">')
-        for zid in sorted(by_mun.get(m, []), key=lambda z: zones[z]["name_display"]):
-            n, levels = counts[zid]
-            idx.append(f'<li><a href="q/{zid}.html">{esc(zones[zid]["name_display"])}</a> <span class="tag">{n} eventi</span></li>')
-        idx.append("</ul>")
-    idx.append("</section></main></body></html>")
-    open(os.path.join(a.out, "index.html"), "w", encoding="utf-8").write("".join(idx))
-    dist = Counter("0" if n == 0 else "1-4" if n < 5 else "5-15" if n <= 15 else ">15" for n, _ in counts.values())
-    lv = Counter(" → ".join(l) for _, l in counts.values())
-    print(f"{len(pages)} pagine → {a.out}; eventi per pagina: {dict(dist)}; raggio usato: {dict(lv)}")
+    try:
+        LOOK.update(look.load(a.marchio, zones))
+    except (ValueError, OSError) as e:
+        raise SystemExit(f"--marchio {a.marchio}: {e}")
+    css, notes, files, dist = LOOK["css"], {}, {}, Counter()
+    for p in pages:
+        sections, _ = events_block(p, zones, data["events"], ref, end)
+        own = sum(s["total"] for s in sections if s["level"] == "zone")
+        notes[p] = count(own, "appuntamento", "appuntamenti") if own else "Niente in programma, per ora"
+        dist[" → ".join(s["level"] for s in sections) or "none"] += 1
+        # index.html is spelled out so that the pages also open from a folder on disk.
+        near = [o for o in pages if o != p and (len(pages) <= 12 or zones[o]["primary_municipality"] == zones[p]["primary_municipality"])]
+        others = [(zones[o]["name_display"], f"../{o}/index.html") for o in near]
+        body = page_main(p, zones, data, ref, end, others, "../index.html", "../index.html#metodo")
+        files[os.path.join(p, "index.html")] = document(" ".join([zones[p]["name_display"], *LOOK["titles"]["page"]]) + " | Quartieri News", body, css)
+    home = home_main(pages, zones, lambda p: f"{p}/index.html", ref, notes)
+    files["index.html"] = document("Quartieri News", home, css)
+    clear_pages(a.out, zones)  # only now: an error above leaves the earlier build whole
+    for path, text in files.items():
+        write(os.path.join(a.out, path), text)
+    print(f"{len(pages)} pages in {a.out}; events come from: {dict(dist)}; "
+          f"{found - len(data['events'])} left out for a date that is not a day")
 
 
 if __name__ == "__main__":
