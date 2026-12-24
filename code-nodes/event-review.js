@@ -179,17 +179,16 @@ const maskContacts = (() => {
     String.raw`(?!0\d.\d\d\s\d\d\s\d\d)(?:[01]?\d|2[0-4])[.:][0-5]\d(?!\d|[.:]\d|\s\d{6})`,
     String.raw`\d{1,3}(?:\.\d{3}){0,4}(?:,\d\d?)?\s?(?:€|(?:di )?euro\b)|(?:€|\beuro)\s?\d{1,3}(?:\.\d{3}){0,4}(?!\d)`,
     String.raw`0(?:0[01]\d\d|[1-4]100)(?!\d)`].join('|');
-  const SEP = String.raw`[\s.\/()\u2010-\u2014-]`;
-  const D = String.raw`(?:${SEP}{0,3}\d)`;
-  const MORE = String.raw`(?:(?!\s*\n|${SEP}{1,3}(?:${PLAIN}|0\d${D}{5}|3\d\d${D}{6}))${D})`;
-  const PHONE = [String.raw`(?:\+|00)\s?\d{1,3}(?!${SEP}{0,3}(?:${PLAIN}))${D}{7}${MORE}{0,4}`, String.raw`\(?0\d{1,3}${D}{5}${MORE}{0,3}`,
-    String.raw`3\d\d${D}{6}${MORE}?`, String.raw`8(?:0[03]|4\d|9\d)${D}{6}`,
+  const SEP = String.raw`[\s.\/()_*|·•\u2010-\u2014-]`, D = String.raw`(?:${SEP}{0,4}\d)`;
+  const MORE = String.raw`(?:(?!\s*\n|${SEP}{1,4}(?:${PLAIN}|0\d${D}{5}|3\d\d${D}{6}))${D})`;
+  const PHONE = [String.raw`(?:\+|00)\s?\d{1,3}(?!${SEP}{0,4}(?:${PLAIN}))${D}{7}${MORE}{0,4}`, String.raw`\(?0\d{1,3}${D}{5}${MORE}{0,3}`,
+    String.raw`(?:39)?3\d\d${D}{6}${MORE}?|3\d(?:[ .\/-]\d\d){4}`, String.raw`8(?:0[03]|4\d|9\d)${D}{6}`,
     String.raw`(?<=\b(?:tel|telefono|cell|cellulare|whats\s?app|infoline|fax|phone|mobile)[\s.:]{0,4}(?:(?:al|n|numero)[\s.:]{1,3})?)\d${D}{4,11}`].join('|');
   const all = [[EMAIL, 'gu', '[email]'], [LINK, 'gu', '[link]'], [String.raw`(?<![\p{L}\p{N}])@[\p{L}\p{N}_](?:[\p{L}\p{N}_.]*[\p{L}\p{N}_])`, 'gu', '[profilo]'],
     [String.raw`(?<![\p{L}\p{N}])(?:IT\s?\d\d\s?[A-Z](?:\s?\d){10}(?:\s?[\dA-Z]){12}|\d{16})(?![\p{L}\p{N}])`, 'giu', '[conto]'],
     [String.raw`(?<!\d|\d[.:](?=00))(?:(${PLAIN})|(?:${PHONE})(?!\d))`, 'giu', '[telefono]']].map(([what, flags, by]) => [new RegExp(what, flags), by]);
   return (value) => all.reduce((t, [what, by]) => t.replace(what, (m, plain) => (typeof plain === 'string' ? m : by)),
-    (typeof value === 'string' ? value : '').replace(/[\u{1D7CE}-\u{1D7FF}\uFF10-\uFF19]/gu, (d) => d.normalize('NFKC')).replace(/(?<=\d)[\uFE0E\uFE0F\u20E3]+|[\u200B\u200C\u200E\u200F\u2060]/g, ''));
+    (typeof value === 'string' ? value : '').replace(/[\u{1D7CE}-\u{1D7FF}\uFF10-\uFF19\uFF20]/gu, (d) => d.normalize('NFKC')).replace(/(?<=\d)[\uFE0E\uFE0F\u20E3]+|[\u00AD\u200B\u200C\u200E\u200F\u2060]/g, ''));
 })();
 
 /* ----- end of contacts ------------------------------------------------------- */
