@@ -30,6 +30,7 @@ vincono su questa pagina, che contiene solo i rimandi e le poche aggiunte del pi
 |---|---|---|
 | Forma comune ai quattro blocchi | `gazetteer/gazetteer.json` → `editorial.cross_block_contract`; `docs/PROJECT_VISION.md` | un livello geografico, un campo di freschezza, una classificazione editoriale con valori propri del blocco |
 | Geografia | `gazetteer/gazetteer.json` → `resolution.store`, `geo_basis_values`, `verification_status_values`; `prompts/PROMPT_GEO_BLOCK.md` | `publication_zone_id`; `neighbourhood_id` quando è noto in modo deterministico; `geo_level`; `municipality_code` (sempre, quando noto: è l'unica chiave a livello di municipio); `geo_basis`; `geo_verification_status`, dove `human_verified` ferma ogni ricalcolo |
+| Risoluzione geografica | `code-nodes/geo-resolve.js`; `prompts/PROMPT_GEO_BLOCK.md` | un solo nodo per A, B e C: scrive `geography` e `geo`. Finché `geo.needs_model` è `true`, `geography` è `null`: l'elemento non è deciso e non si scrive nel file canonico. `geo.reject_reason` va in `quality.reject_reason`; `geo.clue` è un indizio per chi rivede, mai una zona da scrivere. Una zona che contraddice il Municipio dato dalla fonte, o scritto nei suoi luoghi, esce con `zone_unknown` e l'avviso `municipality_mismatch`: non si pubblica e va in revisione, salvo quando la zona viene da una persona o dal registro dei luoghi (lettura provvisoria del coordinatore, che l'owner deve confermare). Chi prepara l'ingresso non ci mette la sede di una seduta, che non è un luogo del fatto (DEC-106): il nodo non può accorgersene |
 | Classificazione editoriale | `gazetteer/gazetteer.json` → `editorial`; `prompts/EDITORIAL_FILTER.md` | `editorial_class` per ogni blocco delle pagine; per gli eventi anche `editorial_basis` e `content_type`. I valori per `institutional`, `news` e `conversation` sono un'estensione per blocco: si aggiungono con una PR del coordinatore prima che quel blocco abbia elementi. I record dello storico non hanno classificazione editoriale (qui sotto, «Lo storico») |
 | Scarti e coda di revisione | `gazetteer/gazetteer.json` → `reject_reasons`, `review`; `docs/REVIEW_QUEUE.md` | `reject_reason` con i codici canonici e la loro regola `blocks_publication`. Quali elementi entrano nella coda di lavoro e quali vanno direttamente nell'archivio con `decision = auto_excluded` lo stabilisce `docs/REVIEW_QUEUE.md`; il pilota non lo ridefinisce |
 | Eventi | specifica v2.5, fasi 1–2 (Drive, `QN Hub / 10 Specifications`); `code-nodes/` | `source_event_id` valido per DEC-027; `start_at_utc`, `end_at_utc`, `date_precision`; `source_hash` (`code-nodes/compute-source-hash.js`) |
@@ -68,6 +69,8 @@ contratto canonico non li ha.
 | `attribuzioni` | le testate e le fonti citate, ciascuna con un link (DEC-108) |
 | `nomi` | le persone nominate, ognuna con la decisione che lo consente: DEC-105 per le fonti amministrative ufficiali, DEC-108 per la stampa (sezione 6) |
 | `costo` | servizio, unità (minuti, eventi, token) ed euro, quando c'è una spesa |
+| `verifica` | in `pilot`, in ogni canale: l'esito della seconda verifica di DEC-042, scritto dal passo che la fa. `stato` è `verificato` o `bozza non verificata`; negli eventi conta anche i codici che bloccano (sezione 7 C). Le altre chiavi le fissa la PR che porta la verifica di ogni canale. Se manca, l'elemento è una bozza |
+| `pubblicazione` | in `pilot`: se le regole del canale lasciano uscire l'elemento, `pubblicabile` `true` o `false`. È un dato diverso dalla verifica: su una pagina va solo un elemento verificato **e** pubblicabile. Nelle notizie dice solo che cosa permettono le fonti, e l'elemento esce se lo permette anche il raggruppamento (`groupingAllows`, sezione 7 B): dove si scrive quell'esito lo fissa la PR B-R2, e finché non c'è, nessuna notizia esce. Per le sedute decide l'owner in DEC-052: finché è aperta nessun fatto esce. Per gli atti la regola la porta la PR del canale. Finché il campo manca, l'elemento non esce. Gli eventi non hanno il campo: lo ricava la proiezione (sezione 7 C, «Che cosa esce») |
 
 `title` e il testo pubblicabile sono sempre scritti da noi. L'`excerpt` della fonte e gli
 originali restano nello staging su Drive (sezione 3).
@@ -321,6 +324,12 @@ si applicano.
   YouTube, con due eccezioni alla regola dei siti: per gli host dell'API e dei media di RomaTV,
   e per il canale YouTube del Municipio I, di cui l'elenco, l'audio e, in ultima riserva, i
   sottotitoli arrivano da Actor di Apify; come si leggono, sezione 7, «A · Amministrazione».
+- **Testi mandati ai modelli**, in ogni canale: prima si tolgono telefoni, email, indirizzi web,
+  profili, IBAN e codici fiscali di persona nelle forme che `maskContacts`
+  (`code-nodes/geo-resolve.js`) riconosce. Ogni nodo che prepara una richiesta deve portare la
+  stessa copia: T-GEO-19 confronta le copie che ci sono, ma non trova un nodo che non ce l'ha, e
+  lo controlla la PR del canale. I nomi delle persone dentro il testo restano: `maskContacts` non
+  li toglie. Scelta provvisoria del coordinatore, che l'owner deve confermare.
 
 ## 7. I canali aperti
 
@@ -368,7 +377,7 @@ sono, il canale non scrive elementi: la raccolta salva gli originali e le sue le
 | File | un JSON per fatto in `B Notizie/`, `roma__nws__<chiave>[-f<n>].json`. Le chiavi di primo livello sono quelle degli eventi, con `news` al posto di `event`: `schema_version` (`pilot-news-0.1`), `content_id`, `content_type` e `stream` (`news`), `source`, `news`, `geography`, `editorial`, `quality`, `lifecycle`, `pilot` |
 | Identità | `content_id` = `qn:roma:nws:<chiave>`, con la chiave dai primi 16 caratteri dello SHA-256 dell'URL canonico del record che ha aperto il fatto, con le regole di `web-event-identity.js`. Se quel record contiene più fatti, si aggiunge `-f<n>`, con `n` il posto del fatto nel record (un intero da 1), fissato alla prima divisione. La calcola `code-nodes/news-identity.js`, con i test in `tests/test_news_identity.js` |
 | `source_hash` | lo SHA-256 di titolo, testo, ora di pubblicazione e luogo dichiarato del record che ha aperto il fatto, normalizzati (`news-identity.js`). Se la fonte dà solo il giorno, l'ora è il giorno, con `date_precision: day` |
-| Capofila | quella di DEC-034, R-C02. La sceglie `code-nodes/news-fact.js` fra i record del fatto, in ordine di pubblicazione: per giorno di Roma; nello stesso giorno prima i record con l'ora, in ordine di ora, poi quelli che hanno il solo giorno (DEC-041); un record senza data viene dopo tutti gli altri, e a parità vale l'ordine di arrivo. Il giorno solo lo legge e lo ordina una PR di B su `news-parse.js`: finché non è unita, `news-fact.js` accetta un istante o nessuna data, e ferma un fatto con un record che ha il giorno solo. Un fatto visto solo su testate chiuse non ha capofila. Il `source_hash` si calcola sul record che ha aperto il fatto |
+| Capofila | quella di DEC-034, R-C02. La sceglie `code-nodes/news-fact.js` fra i record del fatto, in ordine di pubblicazione: per giorno di Roma; nello stesso giorno prima i record con l'ora, in ordine di ora, poi quelli che hanno il solo giorno (DEC-041); un record senza data viene dopo tutti gli altri, e a parità vale l'ordine di arrivo. Il giorno solo lo dà la Questura: lo legge `news-parse.js` dall'elenco, senza chiedere altro alla fonte; una voce senza giorno resta senza data, e il registro della raccolta ne scrive il numero (`undated`). I record raccolti prima restano senza. Un fatto visto solo su testate chiuse non ha capofila. Il `source_hash` si calcola sul record che ha aperto il fatto |
 | Colonne della coda | `block = news`; `source_channel` è `news_official` (Questura, Carabinieri), `news_press` (testata aperta) o `news_index` (solo titolo, link e ora di una testata chiusa, da un indice terzo) |
 | Pubblicabile | lo decidono DEC-108 e, per la soglia della stampa in cronaca, DEC-046, punti 1 e 3 (le notizie che non sono cronaca: DEC-050); come si contano gli editori lo dicono DEC-046, punto 1, e R-C02 (`docs/sources/CRONACA_PROCESSO_2026-10.md`, sezione 3). Lo applica `code-nodes/news-fact.js`, con i test in `tests/test_news_fact.js`. Ogni fatto ha una categoria: `ufficiale`, `stampa_tre_fonti` (la stampa che raggiunge la soglia di DEC-046), `stampa_due_fonti` (almeno due editori e una testata aperta, sotto la soglia: nella prova di giugno si pubblicava, ora no), `stampa_una_fonte`, `chiuse_due_fonti` o `chiuse_una_fonte`; tranne `stampa_tre_fonti` sono i nomi della prova di giugno. Si pubblicano solo le prime due. Due letture del builder, che l'owner deve ancora confermare (DEC-049, punto 2): per la soglia ogni editore deve avere una testata sua, quindi una testata con il suo articolo e un lancio d'agenzia ne vale uno, anche se `editori` li elenca tutti e due; il lancio di un'agenzia che DEC-108 legge solo come metadati può contare fra gli editori, ma non è un testo da cui scrivere. Le fonti ufficiali non sono editori; per le testate dello stesso gruppo e le riprese d'agenzia valgono le stesse due regole, e l'elenco dei gruppi sta in `news-fact.js`. Nel file, in `pilot`: le `attribuzioni` (sezione 2), una per fonte con il suo primo record, testate chiuse comprese (DEC-108: contano e si linkano); `pubblicazione`, con categoria, pubblicabile, editori e capofila. Un fatto che il raggruppamento ha lasciato in dubbio (`in_dubbio`) non si pubblica, qualunque sia la sua categoria (DEC-039, punto 3); nemmeno un fatto unito a un altro (`unito`: `docs/pilota/B_RAGGRUPPAMENTO.md`, sezione 5, «Due fatti che diventano uno»), e nel pilota nessuno scioglie i dubbi, quindi nessun fatto lo diventa. Lo applica `groupingAllows` di `code-nodes/news-group.js`, sopra a `news-fact.js`, e i dubbi di un giorno li elenca `doubtsOfDay` (riga «Raggruppamento»). Niente si pubblica finché il canale non scrive elementi (apertura di questa sezione) |
 | Raggruppamento | quali record raccontano lo stesso fatto. Il progetto è `docs/pilota/B_RAGGRUPPAMENTO.md`, le scelte dell'owner sono in DEC-039, in DEC-040 e in DEC-043. I passi del codice (la preparazione dei record, i candidati, la verifica e il posto di ogni scheda) e il controllo delle risposte del modello li fa `code-nodes/news-group.js`, con i test in `tests/test_news_group.js`. Il nodo e i test sono quelli di B-R1 (`docs/pilota/B_RAGGRUPPAMENTO.md`, sezione 9), unita con le PR #61, #63 e #66; il modello e il flusso arrivano con B-R2. La forma delle schede e dei giudizi, la riga di un fatto e le chiavi delle risposte salvate sono quelle che il nodo controlla: i prompt e il flusso (PR B-R2) le prendono da lì. Gli elenchi di `case_status` e di `persone` e le famiglie di tipo sono proposte del builder, dette come tali nel nodo: la prova in staging vede le fusioni e i dubbi che le famiglie danno, non le coppie che tengono lontane (progetto, sezione 8, punto 5); i due elenchi li fissano le PR del filtro e della coda, che li usano, e la PR che cambia un elenco dice che cosa succede alle schede già salvate. I nomi sono quelli degli eventi («La fusione dei doppioni»), e B usa solo questi tre: i segnali `duplicate_doubt` e `requires_review` per un fatto in dubbio, il collegamento `duplicate_of` per un fatto unito a un altro. Che cosa ne segue in B lo dice DEC-039, punto 3, non la fusione degli eventi: nel pilota un fatto in dubbio non si pubblica (riga «Pubblicabile») e sta nell'elenco del giorno, non nella coda, che arriva con la decisione di quel punto. Finché il canale non scrive elementi il raggruppamento scrive solo nelle Data table `staging_B_schede` e `staging_B_fatti`, e nella prova anche in `staging_B_fatti_confronto` per la regola di confronto, da cui non si pubblica niente (sezione 3; progetto, sezione 8), i rapporti delle prove in `B Notizie/prove/` e le spese in `B Notizie/costi/` (riga «Costi») |
@@ -388,6 +397,10 @@ sono, il canale non scrive elementi: la raccolta salva gli originali e le sue le
 | `content_id`, `source_hash` | specifica, fasi 2.1 e 2.2; `code-nodes/compute-source-hash.js` |
 | Colonne della coda | `source_channel = fb_event`; le altre come in `docs/REVIEW_QUEUE.md` |
 | Aggiunte del pilota | un oggetto `pilot` al primo livello del file, con `workstream` (`C`), `registro_id` quando c'è, `costo`, `source_title`, il nome dell'evento alla fonte (`event_name` dell'evento sorgente) su cui lavora la fusione dei doppioni (DEC-025, regola 1), e `first_written_at`, l'ora UTC della prima scrittura del file, che poi non cambia (regola 3). Le chiavi della specifica non cambiano |
+| Verifica | `pilot.verifica` (sezione 2) ha `stato` e `passed`, sempre presenti; le altre chiavi sono quelle che dà la PR della verifica. `stato` è `verificato` solo se la verifica è passata e nessun codice che blocca ferma l'evento. Un evento fuso è verificato solo se lo sono anche la copia che comanda (`pilot.lead`) e quelle che gli hanno dato un campo (`pilot.filled_from`) |
+| Che cosa esce | un evento verificato, attivo e senza un codice che blocca, che nessuno deve prima guardare (DEC-042, regola 1: nel dubbio va in coda). Nel pilota un `requires_review` lo tiene quindi fuori dalle pagine, mentre nel modello operativo della specifica non ferma la pubblicazione: per un elemento necessario ambiguo è DEC-015; per ogni altro segnale (per esempio `reactivated`, `occurrence_cancelled`) è una lettura provvisoria del coordinatore, che l'owner deve confermare. Fanno eccezione i casi in cui le sole ragioni sono un `reject_reason` con `blocks_publication: false` nel gazetteer o `duplicate_doubt`, perché due eventi pubblicati entrambi sono un difetto minore di uno nascosto (DEC-025, regola 4): scelta provvisoria, la domanda è aperta in DEC-053. I segnali che l'evento aveva già prima che la fusione chiedesse la revisione (`pilot.merge_review.flags`) e `merge_deferred`, che è un'attesa, non sono ragioni. Non esce finché ha `pilot.geo_recompute`, né finché ha `pilot.review_pending`, salvo quando le sole ragioni sono quelle due. Lo applica `tools/site/project_events.py` con la PR del sito: finché non è unita, la proiezione non guarda `verifica`, `requires_review` né `geo_recompute` |
+| Eventi trovati leggendo una pagina Facebook del registro | non si scrivono in `C Eventi/`: arrivano all'owner come elenco (DEC-024, punto 3), e uno entra nel canale quando l'owner ne raccoglie l'indirizzo (DEC-102). Se un file viene lo stesso da lì (`source.discovery_strategy` = `registry_page`), `pilot.da_approvare` è `true`, porta un codice che blocca e `owner_url_required` in `quality.review_flags`, e non entra nelle pagine né nella fusione. `da_approvare` è `false` per un evento raccolto dall'owner. Se manca, il file non prova come è stato raccolto: per ora la fusione lo tratta come raccolto dall'owner, scelta provvisoria del coordinatore che l'owner deve confermare. Una lettura di pagina che riscrive un file senza il segno mette `true`, una raccolta dell'owner `false`. Non riguarda `web_event` |
+| Originale | `pilot.originale` è il nome del file in `C Eventi/originali/` da cui viene l'ultima lettura che ha riscritto l'evento, o `null` |
 | Fusione dei doppioni | con il canale `web_event`, qui sotto, «La fusione dei doppioni» |
 | URL delle fonti | raccolti a mano (DEC-102) |
 | Proiezione per il prototipo | `tools/site/project_events.py`, con i test in `tests/test_project_events.py` |
@@ -426,6 +439,12 @@ della fusione quando l'elemento ha nella coda una riga non ancora decisa. Un fil
 `source_title` o senza `first_written_at` ferma la fusione con il suo `content_id`. Il `title`
 dell'articolo non entra mai nel confronto.
 
+Un file con `pilot.da_approvare` presente e diverso da `false` e `null`, o con
+`source.discovery_strategy` = `registry_page`, resta fuori dal confronto: non dà campi né link,
+non nasconde altri elementi e non ferma la fusione (DEC-024, punto 3). Un elemento che una corsa
+precedente aveva legato a uno di questi perde i collegamenti e i campi presi dalla fusione, anche
+con `review_pending`: è la sola eccezione per un elemento con `review_pending`.
+
 **Lo stesso evento.** I criteri partono da quelli stretti del foglio di ottobre
 (`tools/fonti/lavoro-2026-10/doppioni.py`, PR #21):
 - titoli normalizzati: scomposizione Unicode NFKD, via i caratteri non ASCII, minuscole, ogni
@@ -460,22 +479,23 @@ altre due. Una fonte senza grado nell'ordine di DEC-025 non si fonde mai: è un 
 previsto e va in coda. Ogni elemento che va in coda per la fusione riceve `duplicate_doubt` in
 `quality.review_flags` e `requires_review`.
 
-**Corse ripetute.** I collegamenti (`duplicate_of`, `duplicates`, `lead`, `lead_url`) e i
-segnali della fusione (`duplicate_suspected`, `duplicate_doubt`, `merge_deferred`,
-`geo_verified_conflict`) si ricalcolano a ogni corsa: un collegamento non sopravvive al
-confronto che l'ha creato. Lo stesso vale per i campi presi: quando la fusione riempie o
-sostituisce un campo, conserva il valore proprio dell'elemento in `pilot.native` e quello
-che ha messo in `pilot.derived`; la corsa dopo rimette il valore proprio solo se il campo
-vale ancora quello messo dalla fusione (altrimenti l'ha riscritto la fonte dell'elemento, e
-resta); i campi che vanno insieme (inizio e fine, latitudine e longitudine) si giudicano e si
-rimettono insieme, e riprende i campi dalle fonti come sono allora, così un valore cambiato alla
-fonte arriva e un campo preso da una coppia che non c'è più se ne va. Un elemento con
-`review_pending` non cambia, come il suo gruppo («La coda»). Quando è la fusione a mettere `requires_review`, segna in
-`pilot.merge_review` le ragioni che c'erano in quel momento; la corsa dopo lo toglie solo se
-la ragione della fusione non c'è più e nessun'altra fase ne ha aggiunta una. L'ordine di `first_written_at` si confronta come istante, non
-come testo. `filled_from` conserva le voci delle corse precedenti, perché i valori presi restano
-nel file. `source_title` vuoto o fatto di soli spazi, o `first_written_at` che non è un istante
-UTC vero (niente 30 febbraio), fermano la fusione.
+**Corse ripetute.** I collegamenti (`duplicate_of`, `duplicates`, `lead`, `lead_url`) e i segnali
+della fusione (`duplicate_suspected`, `duplicate_doubt`, `merge_deferred`,
+`geo_verified_conflict`) si ricalcolano a ogni corsa: un collegamento non sopravvive al confronto
+che l'ha creato. Lo stesso vale per i campi presi: quando la fusione riempie o sostituisce un
+campo, conserva il valore proprio dell'elemento in `pilot.native` e quello che ha messo in
+`pilot.derived`; la corsa dopo rimette il valore proprio solo se il campo vale ancora quello messo
+dalla fusione (altrimenti l'ha riscritto la fonte dell'elemento, e resta); i campi che vanno
+insieme (inizio e fine, latitudine e longitudine) si giudicano e si rimettono insieme, e riprende
+i campi dalle fonti come sono allora, così un valore cambiato alla fonte arriva e un campo preso
+da una coppia che non c'è più se ne va. Un elemento con `review_pending` non cambia («La coda»).
+Quando è la fusione a mettere `requires_review`, segna in `pilot.merge_review` le ragioni che
+c'erano in quel momento; la corsa dopo lo toglie solo se la ragione della fusione non c'è più e
+nessun'altra fase ne ha aggiunta una. L'ordine di `first_written_at` si confronta come istante,
+non come testo. `filled_from`, `native` e `derived` si riscrivono a ogni corsa della fusione. Una
+lettura nuova della fonte (`canonical-event.js`) ne toglie le voci dei campi che la fonte dà e, se
+il luogo è cambiato, quelle del luogo. `source_title` vuoto o fatto di soli spazi, o `first_written_at` che non è un
+istante UTC vero (niente 30 febbraio), fermano la fusione.
 
 **Chi comanda e chi resta.** Nel gruppo comanda la fonte di grado più alto (DEC-025, regola
 1); a parità di grado comanda la pagina propria dell'evento rispetto a un elenco
@@ -485,21 +505,34 @@ UTC vero (niente 30 febbraio), fermano la fusione.
 riceve `duplicate_of` e `duplicate_suspected` in `quality.review_flags`, e non si pubblica da
 sola (`tools/site/project_events.py`).
 
-**I campi.** L'elemento che resta prende da chi comanda le date, il luogo, il link di
-prenotazione e il nome alla fonte, e pubblica il link di chi comanda (`pilot.lead_url`, che la
-proiezione usa al posto di `source.url`): l'elemento tiene il suo `content_id` e il suo
-`source`, che dice da dove viene il file. Da Roma Today, anche quando comanda, si prendono
-solo nome, ora e link; un campo che gli manca ancora lo prende dalla prima fonte successiva che lo ha, mai da
-Roma Today. Inizio, fine e precisione della data si prendono sempre insieme da una fonte, e
-così latitudine e longitudine. `pilot.filled_from` dice, per ogni campo preso così, il suo
-percorso e il `content_id` da cui viene. La geografia non si copia: un luogo cambiato porta
-`geo_recompute`, e il gazetteer ricalcola zona e municipio. Una geografia `human_verified`
-non prende prove del luogo né si ricalcola; se le prove del luogo di una qualunque copia del
-gruppo sono diverse, l'elemento riceve `geo_verified_conflict` e va in coda.
+**I campi.** L'elemento che resta prende da chi comanda le date, il luogo, il link di prenotazione
+e il nome alla fonte, e pubblica il link di chi comanda (`pilot.lead_url`, che la proiezione usa
+al posto di `source.url`): l'elemento tiene il suo `content_id` e il suo `source`, che dice da
+dove viene il file. Da Roma Today, anche quando comanda, si prendono solo nome, ora e link; un
+campo che gli manca ancora lo prende dalla prima fonte successiva che lo ha, mai da Roma Today.
+Inizio, fine e precisione della data si prendono sempre insieme da una fonte, e così latitudine e
+longitudine. `pilot.filled_from` dice, per ogni campo preso così, il suo percorso e il
+`content_id` da cui viene. La geografia non si copia: un luogo cambiato porta `geo_recompute`, il
+luogo per cui la zona del file fu calcolata (`venue`, `address`, `latitude`, `longitude`), e il
+gazetteer ricalcola zona e municipio. Lo toglie la fusione, se quel luogo torna o se una persona
+ha verificato la zona, oppure chi scrive una zona nuova (`canonical-event.js`). Se però, dopo la
+nuova lettura, una parte del luogo resta quella presa da una copia, il segno resta, con il luogo
+letto alla fonte. Oggi nessun flusso
+ricalcola la zona dopo la fusione: finché non c'è, un evento con il segno non esce. Una geografia
+`human_verified` non prende prove del luogo né si ricalcola; se le prove del luogo di una
+qualunque copia del gruppo sono diverse, l'elemento riceve `geo_verified_conflict` e va in coda.
 
 **La coda.** La fusione non scrive nella coda, che si scrive solo in aggiunta
-(`docs/REVIEW_QUEUE.md`). Un elemento con `review_pending` resta com'è, campi e collegamenti
-compresi, e un gruppo con un elemento in coda aspetta tutto: nessun campo si muove e nessuna
-copia si nasconde fino alla decisione, ogni elemento del gruppo riceve `merge_deferred`, e la
-prima corsa dopo la decisione fonde il gruppo. Una riga che una copia ha già in coda si decide
-`discard` con `fix_target = none`, perché l'evento vive nell'elemento che resta.
+(`docs/REVIEW_QUEUE.md`). Per la fusione è in coda un elemento con `review_pending`, e anche uno
+che una persona deve guardare per ragioni non della fusione: un codice che blocca,
+`requires_review` con un segnale suo o senza una ragione scritta, o un `requires_review` che
+manca. Un codice che segnala soltanto (`blocks_publication: false`), se è la sola ragione, non
+tiene fermo il gruppo. Tenere fermo il gruppo anche senza `review_pending` è una scelta
+provvisoria del coordinatore, che l'owner deve confermare. Un elemento con `review_pending` resta
+com'è, campi e collegamenti compresi. Un elemento in coda per un'altra ragione, come gli altri
+elementi del gruppo, perde invece a inizio corsa i collegamenti e i campi presi dalla fusione e
+torna ai valori suoi. Un gruppo con un elemento in coda non si fonde: nessun campo si prende e
+nessuna copia nuova si nasconde fino alla decisione, ogni elemento del gruppo riceve
+`merge_deferred`, e la prima corsa dopo la decisione fonde il gruppo. Una riga che una copia ha
+già in coda si decide `discard` con `fix_target = none`, perché l'evento vive nell'elemento che
+resta.
