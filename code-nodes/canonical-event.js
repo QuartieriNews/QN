@@ -46,12 +46,16 @@ const DAY_MS = 86400000;
  *  like. */
 const PERIOD = { max_dates: 3, min_days_apart: 28, min_hours: 6 };
 /** The words of an event that comes back, and of a date by which one signs up or buys, not of a closing. A
- *  word too many costs a look at the queue; one too few makes of two dates one period. */
+ *  word too many costs a look at the queue; one too few makes of two dates one period. The days on which
+ *  an exhibition is closed come back too, and say nothing. */
 const DAY_NAME = '(?:luned|marted|mercoled|gioved|venerd|sabat|domenic)';
-const COMES_BACK = new RegExp([`\\b(?:ogni|tutt[ei]\\s+(?:le|i))\\s+(?:\\d|i{1,3}\\b|iv\\b|prim|second|terz|quart|ultim|mese|week-?end|fine\\s+settimana|${DAY_NAME})`,
-  `\\b(?:(?:prim|second|terz|quart|ultim)[oaie]|i{2,3}|iv|[1-4]\\s?[ªº°])\\s+${DAY_NAME}`, '\\b(?:al|del)\\s+mese\\b', '\\b(?:mensil|settimanal|cadenza\\b|repliche\\b|appuntament|mercatin)',
+const COUNT = '(?:[2-9]|due|tre|quattro|cinque|sei|sette|otto|nove|dieci|undici|dodici)';
+const COMES_BACK = new RegExp(`(?<!\\bchius[^.,;!?\\n]{0,16})(?:${[`\\b(?:ogni|tutt[ei]\\s+(?:le|i))\\s+(?:\\d|${COUNT}\\b|i{1,3}\\b|iv\\b|prim|second|terz|quart|ultim|mese|week[\\s-]?end|${DAY_NAME})`,
+  `\\b(?:(?:prim|second|terz|quart|ultim)[oaie]|i{2,3}|iv|[1-4]\\s?[ªº°])\\s+${DAY_NAME}`, '\\b(?:al|del)\\s+mese\\b', '\\b(?:mensil|settiman|cadenza\\b|replic(?:a|he)\\b|altern[aei]\\b|mercatin)',
+  `\\bappuntamenti\\b|\\b(?:${COUNT}|doppio|(?:prim|second|terz|quart|ultim)o)\\s+appuntamento\\b`,
   '\\b(?:le|seguenti|prossime|nuove|altre)\\s+date\\b', `\\bedizioni\\s+di\\s+(?:gennaio|febbraio|marzo|aprile|maggio|giugno|luglio|agosto|settembre|ottobre|novembre|dicembre)`,
-  `\\b(?:due|tre|2|3)\\s+(?:date\\b|incontr|giornat|serat|spettacol|edizion|${DAY_NAME})`].join('|'), 'i');
+  `\\b${COUNT}\\s+(?:date\\b|incontr|giornat|serat|spettacol|edizion|${DAY_NAME})`].join('|')})`, 'i');
+const EXTENDED = /prorog|prolung|estes|posticip|nuova\s+(?:data\s+di\s+)?chiusura/i;
 const SIGN_UP = /(?:iscri|prevend|prenot|bigliett|scont|promozion|offert|candidat|domand|adesion)[^.!?\n]{0,40}$/i;
 const MONTHS = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'];
 /** `gazetteer.json → reject_reasons`, `no_description`. */
@@ -263,18 +267,27 @@ function closingDays(source) {
   }));
 }
 
+/** Whether the text writes this day, with its month. */
+function writes(all, day) {
+  const [, m, d] = day.split('-').map(Number);
+  return new RegExp(`(?<!\\d)0?${d}[°º]?(?:\\s+(?:${MONTHS[m - 1]}|${MONTHS[m - 1].slice(0, 3)}\\b)|[/.]0?${m}(?!\\d))`, 'i').test(all);
+}
+
 /** What the dates of the source are: `repeats`, as Phase 3.4 reads them; a `period`, when the
  *  announcement says it and closes it on the last date; `unclear`, when they only look like one, when
- *  the announcement also speaks of an event that comes back, or when one of the dates is cancelled. */
+ *  the announcement also speaks of an event that comes back, or when one of the dates is cancelled. Of three
+ *  dates the one in the middle is the old closing: written without a word of an extension, it is a repeat. */
 function datesOf(source, ownEnd = null) {
   const dates = (source.start_at_utc && occurrencesOf(source, ownEnd, null, 0)) || [];
   const day = (o) => rome(o.start_at_utc).date;
   if (dates.length < 2 || dates.length > PERIOD.max_dates || (Date.parse(day(dates[1])) - Date.parse(day(dates[0]))) / DAY_MS < PERIOD.min_days_apart) return { reading: 'repeats' };
   const long = dates.map((o) => Date.parse(o.end_at_utc) - Date.parse(o.start_at_utc) >= PERIOD.min_hours * 3600000);
   const last = dates[dates.length - 1];
+  const all = written(source);
   const said = [...closingDays(source)];
   const closes = said.length > 0 && said.every((d) => day(last).endsWith(d));
-  if (closes && last.end_at_utc && long.some(Boolean) && !COMES_BACK.test(written(source)) && !source.is_cancelled_source_flag) return { reading: 'period', start_at_utc: dates[0].start_at_utc, end_at_utc: last.end_at_utc };
+  const comesBack = COMES_BACK.test(all) || (dates.length === 3 && writes(all, day(dates[1])) && !EXTENDED.test(all));
+  if (closes && last.end_at_utc && long.some(Boolean) && !comesBack && !source.is_cancelled_source_flag) return { reading: 'period', start_at_utc: dates[0].start_at_utc, end_at_utc: last.end_at_utc };
   return { reading: closes || long.every(Boolean) ? 'unclear' : 'repeats' };
 }
 
