@@ -1072,6 +1072,18 @@ console.log('T-B-R2-13 what the prompt forbids in a synthesis, seen by the code;
   const daysOf = (record) => ['2026-11-10', '2026-11-09'].map((d) => one(record, { data_fatto: d }).data_fatto);
   check('T-B-R2-40 …and the day of a release that gives no hour (DEC-041), not the one of a release with its hour, nor of an article',
     [daysOf(alone(listed)), daysOf(rec('cara', 'b', '2026-11-10T07:00:00Z')), daysOf(alone(r))], [[null, '2026-11-09'], ['2026-11-10', '2026-11-09'], ['2026-11-10', '2026-11-09']]);
+  const dayOf = (record, x) => g.withRecord(one(record, Object.assign({ luoghi: [VIA('via Comete')], dettagli: [ETA(41), PERS(2)] }, x)), record, 1);
+  const release = (d, x) => dayOf(alone(listed), Object.assign({ data_fatto: d }, x));
+  const press = (d, pub) => dayOf(rec('faro', 'c', `${pub || d}T07:00:00Z`), { data_fatto: d });
+  const joins = (s, t) => ['esercizio', 'confronto'].map((rule) => g.proofHolds(s, t, { scheda_id: t.scheda_id, luogo: 'via Comete', dettagli: s.dettagli }, rule));
+  const NO = [false, false];
+  const YES = [true, true];
+  check('T-B-R2-48 the day of a release that gives no hour is kept aside: it can hold a union back, on both sides', [release('2026-11-10').data_letta, joins(release('2026-11-10'), press('2026-11-04')), joins(press('2026-11-04'), release('2026-11-10'))], ['2026-11-10', NO, NO]);
+  check('T-B-R2-48 …near the other day it holds nothing back, and a release that says no day keeps its week', [joins(release('2026-11-10'), press('2026-11-08')), joins(release(null), press('2026-11-04'))], [YES, YES]);
+  check('T-B-R2-48 …it makes none: what is not in place without it stays so', [joins(release('2026-11-10'), press('2026-11-12', '2026-11-20')), joins(release('2026-11-10'), press(null, '2026-11-18'))], [YES, NO]);
+  check('T-B-R2-48 …nor does an update join a fact of another day', [joins(release('2026-11-10', { aggiornamento: 'indagini' }), press('2026-11-04')), joins(release(null, { aggiornamento: 'indagini' }), press('2026-11-04')),
+    joins(release('2026-11-10', { aggiornamento: 'indagini' }), press('2026-11-12'))], [NO, YES, NO]);
+  check('T-B-R2-48 a day of years ago is kept aside too', [joins(dayOf(r, { data_fatto: '2020-11-10' }), press('2026-11-10')), 'data_letta' in get({ data_fatto: '2026-11-10' }), 'data_letta' in get({ data_fatto: null })], [NO, false, false]);
   const many = (n) => g.checkSchede({ schede: Array(n).fill(BASE) }, r);
   check('T-B-R2-13 an answer with too many schede is out of form', [many(30).ok, many(31).motivo], [true, 'troppe_schede']);
 
@@ -1086,13 +1098,17 @@ console.log('T-B-R2-39 the counts of the report (section 8, point 2)');
   const put = (r, x, ruolo, lista) => Object.assign(one(r, x), { ruolo, lista: seen(lista) });
   const day = (src, slug, d) => rec(src, slug, `2026-11-${d}T07:00:00Z`);
   const doubt = (scheda, ...motivi) => ({ stato: 'in_dubbio', dubbio: { motivi: motivi.map((motivo) => ({ content_id: null, motivo })), candidati: [] }, schede: [scheda] });
+  const bridge = (slug, ids, motivi) => ({ content_id: slug, stato: 'in_dubbio', dubbio: { motivi: ids.map((content_id, i) => ({ content_id, motivo: motivi[i] })), candidati: ids }, schede: [put(day('faro', slug, 10), X, 'apre')] });
+  const bridges = [bridge('in dubbio per i nomi', ['fatto'], ['nomi']), bridge('p', ['fatto', 'in dubbio per i nomi'], ['certa', 'certa']), bridge('q', ['fatto', 'altro'], ['certa', 'nomi']), bridge('forse', ['fatto'], ['forse']),
+    bridge('r', ['altro', 'forse'], ['certa', 'forse'])];
+  check('T-B-R2-39 a bridge with names is one between two facts of which one is in doubt for the names, whatever its own motives', g.counts(bridges).dubbi, { ufficiali: 0, aggiornamenti: 0, ponti: 3, ponti_con_nomi: 1 });
   const c = g.counts([
     doubt(put(day('quest', 'a', 10), X, 'apre', { esclusi: 3, tagliata: true, solo_luogo: 2, solo_tabella: 1 }), 'certa', 'nomi'),
     doubt(put(day('faro', 'b', 10), Object.assign({ aggiornamento: 'indagini' }, X), 'apre', { solo_tabella: 4 }), 'certa'),
     { stato: 'aperto', dubbio: null, schede: [put(day('faro', 'c', 10), X, 'apre', { solo_luogo: 5 }), put(day('abit', 'd', 11), X, 'stesso_fatto', { esclusi: 2 }),
       put(day('abit', 'e', 15), Object.assign({ aggiornamento: 'indagini' }, X, { luoghi: [{ testo: 'Parco X', livello: 'luogo' }] }), 'aggiornamento')] },
   ]);
-  check('T-B-R2-39 the doubts of a release, of an update, the bridges and those with names', c.dubbi, { ufficiali: 1, aggiornamenti: 1, ponti: 1, ponti_con_nomi: 1 });
+  check('T-B-R2-39 the doubts of a release, of an update, the bridges and those with names', c.dubbi, { ufficiali: 1, aggiornamenti: 1, ponti: 2, ponti_con_nomi: 0 });
   check('T-B-R2-39 the merges on a street, and not those on another place', c.unioni_su_via, 1);
   check('T-B-R2-39 the lists cut, and how many were certain anyway; what only a place or only the table found, and what stayed in doubt', c.liste,
     { tagliate: 2, tagliate_certe: 1, solo_luogo: 7, solo_luogo_in_dubbio: 2, solo_tabella: 5, solo_tabella_in_dubbio: 5 });
