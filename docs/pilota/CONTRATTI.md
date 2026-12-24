@@ -323,6 +323,11 @@ si applicano.
   YouTube, con due eccezioni alla regola dei siti: per gli host dell'API e dei media di RomaTV,
   e per il canale YouTube del Municipio I, di cui l'elenco, l'audio e, in ultima riserva, i
   sottotitoli arrivano da Actor di Apify; come si leggono, sezione 7, «A · Amministrazione».
+- **Testi mandati ai modelli**, in ogni canale: prima si tolgono telefoni, email, indirizzi web,
+  profili e IBAN nelle forme che `maskContacts` (`code-nodes/geo-resolve.js`) riconosce; ogni nodo
+  che prepara una richiesta porta la stessa copia, e un test le confronta. I nomi delle persone
+  dentro il testo restano: nessuna regola li toglie. Scelta provvisoria del coordinatore, che
+  l'owner deve confermare.
 
 ## 7. I canali aperti
 
@@ -481,8 +486,8 @@ che ha messo in `pilot.derived`; la corsa dopo rimette il valore proprio solo se
 vale ancora quello messo dalla fusione (altrimenti l'ha riscritto la fonte dell'elemento, e
 resta); i campi che vanno insieme (inizio e fine, latitudine e longitudine) si giudicano e si
 rimettono insieme, e riprende i campi dalle fonti come sono allora, così un valore cambiato alla
-fonte arriva e un campo preso da una coppia che non c'è più se ne va. Un elemento con
-`review_pending` non cambia, come il suo gruppo («La coda»). Quando è la fusione a mettere `requires_review`, segna in
+fonte arriva e un campo preso da una coppia che non c'è più se ne va. Un elemento
+in coda non cambia, come il suo gruppo («La coda»). Quando è la fusione a mettere `requires_review`, segna in
 `pilot.merge_review` le ragioni che c'erano in quel momento; la corsa dopo lo toglie solo se
 la ragione della fusione non c'è più e nessun'altra fase ne ha aggiunta una. L'ordine di `first_written_at` si confronta come istante, non
 come testo. `filled_from` conserva le voci delle corse precedenti, perché i valori presi restano
@@ -505,13 +510,16 @@ solo nome, ora e link; un campo che gli manca ancora lo prende dalla prima fonte
 Roma Today. Inizio, fine e precisione della data si prendono sempre insieme da una fonte, e
 così latitudine e longitudine. `pilot.filled_from` dice, per ogni campo preso così, il suo
 percorso e il `content_id` da cui viene. La geografia non si copia: un luogo cambiato porta
-`geo_recompute`, e il gazetteer ricalcola zona e municipio. Una geografia `human_verified`
-non prende prove del luogo né si ricalcola; se le prove del luogo di una qualunque copia del
+`geo_recompute`, il luogo per cui la zona del file fu calcolata (`venue`, `address`, `latitude`,
+`longitude`), e il gazetteer ricalcola zona e municipio. Lo toglie la fusione se quel luogo torna,
+o chi ricalcola la zona. Una geografia `human_verified` non prende prove del luogo né si ricalcola; se le prove del luogo di una qualunque copia del
 gruppo sono diverse, l'elemento riceve `geo_verified_conflict` e va in coda.
 
 **La coda.** La fusione non scrive nella coda, che si scrive solo in aggiunta
-(`docs/REVIEW_QUEUE.md`). Un elemento con `review_pending` resta com'è, campi e collegamenti
-compresi, e un gruppo con un elemento in coda aspetta tutto: nessun campo si muove e nessuna
-copia si nasconde fino alla decisione, ogni elemento del gruppo riceve `merge_deferred`, e la
+(`docs/REVIEW_QUEUE.md`). Per la fusione è in coda un elemento con `review_pending`, e anche uno che
+una persona deve guardare per ragioni non della fusione: un codice che blocca, o `requires_review`
+con un segnale suo. Un codice che segnala soltanto (`blocks_publication: false`) non tiene fermo il
+gruppo. Un elemento in coda resta com'è, campi e collegamenti compresi, e un gruppo con un elemento
+in coda aspetta tutto: nessun campo si muove e nessuna copia si nasconde fino alla decisione, ogni elemento del gruppo riceve `merge_deferred`, e la
 prima corsa dopo la decisione fonde il gruppo. Una riga che una copia ha già in coda si decide
 `discard` con `fix_target = none`, perché l'evento vive nell'elemento che resta.
