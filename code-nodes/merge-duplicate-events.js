@@ -276,6 +276,27 @@ function addFlag(doc, flag) {
 const toApprove = (doc) => ![undefined, null, false].includes((doc.pilot || {}).da_approvare) ||
   (doc.source || {}).discovery_strategy === 'registry_page';
 
+/** Codes that only flag (gazetteer.json → reject_reasons, `blocks_publication` false). */
+const FLAG_ONLY = new Set(['no_image', 'duplicate_suspected']);
+
+/** An element a person has to look at for reasons that are not the merge's (CONTRATTI.md section 7, «La
+ *  coda»): the rule of free_of_doubt() in tools/site/project_events.py, read once the merge has taken
+ *  back its own flags. */
+function inReview(doc) {
+  const { requires_review: asked, reject_reason: reason = null, review_flags: flags } = doc.quality || {};
+  if ((doc.pilot || {}).review_pending || (reason !== null && !FLAG_ONLY.has(reason))) return true;
+  if (asked === false) return false;
+  return asked !== true || !Array.isArray(flags) || flags.length > 0 || reason === null;
+}
+
+/** What the zone was resolved from. */
+const place = (doc) => Object.fromEntries([...LOCATION].map((p) => [p.slice(6), empty(get(doc, p)) ? null : get(doc, p)]));
+const humanZone = (doc) => ((doc.geography || {}).geo_verification_status) === 'human_verified';
+
+/** The same JSON whatever the order of the keys: a run that changes nothing leaves the file as it was. */
+const sorted = (v) => (v === null || typeof v !== 'object' ? v : Array.isArray(v) ? v.map(sorted) : Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted(v[k])])));
+const equal = (a, b) => JSON.stringify(sorted(a)) === JSON.stringify(sorted(b));
+
 function mergeDuplicateEvents(docs) {
   const out = docs.map((d) => JSON.parse(JSON.stringify(d)));
   const waits = out.map(toApprove);
@@ -306,7 +327,8 @@ function mergeDuplicateEvents(docs) {
       for (const u of units(Object.keys(d.pilot.filled_from).filter((p) => p !== 'pilot.lead_url'))) {
         const stillDerived = u.every((p) => !Object.prototype.hasOwnProperty.call(derived, p) ||
           value(p) === JSON.stringify(derived[p]));
-        if (!stillDerived) continue;
+        // A person verified the zone of the place the merge had put there: that place is now the element's own.
+        if (!stillDerived || (humanZone(d) && u.some((p) => LOCATION.has(p)))) continue;
         for (const p of u) {
           if (Object.prototype.hasOwnProperty.call(native, p)) set(d, p, native[p]); else set(d, p, null);
         }
@@ -325,6 +347,7 @@ function mergeDuplicateEvents(docs) {
     delete d.pilot.merge_review;
   }
   const feats = out.map((d, i) => (waits[i] ? null : features(d)));
+  const queued = out.map(inReview);
   const parent = out.map((_, i) => i);
   const find = (x) => { while (parent[x] !== x) { parent[x] = parent[parent[x]]; x = parent[x]; } return x; };
   const verdict = new Map();
@@ -353,9 +376,9 @@ function mergeDuplicateEvents(docs) {
     // or the whole group waits.
     const pairs = members.flatMap((a, x) => members.slice(x + 1).map((b) => verdict.get(`${Math.min(a, b)},${Math.max(a, b)}`)));
     if (!pairs.every((c) => c === 'same')) { members.forEach(doubt); continue; }
-    // A group with a member still in the queue waits as a whole: no field moves and no copy
+    // A group with a member in the queue waits as a whole: no field moves and no copy
     // is hidden until the decision; the first run after it merges the group.
-    if (members.some((k) => out[k].pilot && out[k].pilot.review_pending)) {
+    if (members.some((k) => queued[k])) {
       members.forEach((k) => addFlag(out[k], 'merge_deferred'));
       continue;
     }
@@ -370,10 +393,9 @@ function mergeDuplicateEvents(docs) {
     const filled = Object.assign({}, element.pilot.filled_from);
     const native = Object.assign({}, element.pilot.native);
     const derived = Object.assign({}, element.pilot.derived);
-    let moved = false;
     // DEC-025 rule 2: a human_verified geography is never recalculated, so no location
     // evidence moves into it; different evidence sends the element to the queue instead.
-    const verified = ((element.geography || {}).geo_verification_status) === 'human_verified';
+    const verified = humanZone(element);
     // Every copy's place evidence is checked against a verified geography, not only the
     // fields that would be filled: different evidence goes to the queue.
     if (verified && members.some((k) => k !== keep && [...LOCATION].some((p) => {
@@ -395,7 +417,6 @@ function mergeDuplicateEvents(docs) {
         set(element, p, get(out[from], p)); filled[p] = out[from].content_id;
         derived[p] = empty(get(out[from], p)) ? null : get(out[from], p);
       }
-      if (u.some((p) => LOCATION.has(p))) moved = true;
     };
     if (keep !== lead) {
       const leadNoFill = NO_FILL.has(out[lead].source && out[lead].source.type);
@@ -421,14 +442,23 @@ function mergeDuplicateEvents(docs) {
       filled_from: filled,
     });
     if (Object.keys(native).length) { element.pilot.native = native; element.pilot.derived = derived; }
-    if (moved) element.pilot.geo_recompute = true; // the gazetteer resolves the new place
     for (const k of members) {
       if (k === keep) continue;
       out[k].pilot = Object.assign({}, out[k].pilot, { duplicate_of: element.content_id });
       addFlag(out[k], 'duplicate_suspected');
     }
   }
-  return out;
+  // The zone of a file goes with the place in it: when this run leaves another place, the gazetteer
+  // resolves it again (DEC-025 rule 2). The mark is the place the zone was resolved for, so it goes
+  // away when that place comes back; who resolves the zone takes it away too.
+  return out.map((d, i) => {
+    if (d.pilot) {
+      const resolvedFor = (docs[i].pilot || {}).geo_recompute || place(docs[i]);
+      delete d.pilot.geo_recompute;
+      if (!humanZone(d) && !equal(resolvedFor, place(d))) d.pilot.geo_recompute = resolvedFor;
+    }
+    return equal(d, docs[i]) ? JSON.parse(JSON.stringify(docs[i])) : d;
+  });
 }
 
 /* ----- context switch: module under plain Node, adapter inside n8n ------- */
@@ -436,7 +466,7 @@ function mergeDuplicateEvents(docs) {
 if (typeof $input === 'undefined') {
   module.exports = {
     PRECEDENCE, FILLABLE, NO_FILL, LEAD_FIELDS, ratio, tokens, identifiers, similarity, features, compare,
-    mergeDuplicateEvents,
+    FLAG_ONLY, inReview, mergeDuplicateEvents,
   };
   return;
 }
