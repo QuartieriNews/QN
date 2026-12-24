@@ -515,6 +515,116 @@ check('the download keeps the run_limit the reading passes', runLimit({ run_limi
   check('avviso: its own successful runs are not kept', AV.settings.saveDataSuccessExecution === 'none');
 }
 
+// T-A3-16: staging_A_testo, the recordings with the platform's text (WORKSTREAM_A, sections 4 and 5;
+// CONTRATTI section 7 A, rows Testo and «Confine della seduta»). The steps are in text-run.js and its
+// test; here, how the workflow wires them.
+{
+  const T = load('staging_A_testo');
+  const E = load('staging_A_elenco');
+  const node = (name) => T.nodes.find((n) => n.name === name);
+  const out = (name, o) => (((T.connections[name] || {}).main || [])[o || 0] || []).map((x) => x.node);
+  const into = (name) => Object.entries(T.connections)
+    .filter(([, v]) => (v.main || []).some((br) => (br || []).some((x) => x.node === name))).map(([k]) => k);
+  const val = (nm, field) => (node(nm).parameters.assignments.assignments.find((a) => a.name === field) || {}).value;
+  const y = (nm) => node(nm).position[1];
+  const before = (parent, first, second) => out(parent).includes(first) && out(parent).includes(second) && y(first) < y(second);
+  // Every node a branch reaches from `from`, itself included.
+  const reach = (from, o) => {
+    const seen = new Set();
+    const todo = o === undefined ? [from] : out(from, o).slice();
+    while (todo.length) {
+      const nm = todo.pop();
+      if (seen.has(nm)) continue;
+      seen.add(nm);
+      for (const br of ((T.connections[nm] || {}).main || [])) for (const x of br || []) todo.push(x.node);
+    }
+    return seen;
+  };
+  const st = T.settings;
+  check('T-A3-16 testo: n8n keeps no data of its runs, whatever their end', st.saveDataSuccessExecution === 'none' && st.saveDataErrorExecution === 'none' &&
+    st.saveManualExecutions === false && st.saveExecutionProgress === false);
+  check('T-A3-16 testo: a run ends within 300 seconds, in order, and its error reaches staging_A_avviso', st.executionTimeout === 300 && st.executionOrder === 'v1' &&
+    st.errorWorkflow === load('staging_A_avviso').id && st.timezone === 'Europe/Rome');
+  const drives = T.nodes.filter((n) => n.type === 'n8n-nodes-base.googleDrive');
+  const deletes = drives.filter((n) => /delete/i.test(n.parameters.operation || ''));
+  check('T-A3-16 testo: what is deleted is deleted for ever, and only from temporanei/', deletes.map((n) => n.name).sort().join() === 'Cancella testo,Cancella vecchio' &&
+    deletes.every((n) => n.parameters.options.deletePermanently === true) &&
+    ['Elenca suoi testi', 'Elenca temporanei'].every((nm) => node(nm).parameters.queryString.includes('folders.temporanei')) &&
+    into('Cancella vecchio').join() === 'Da cancellare' && into('Da cancellare').join() === 'Pulizia' && into('Cancella testo').join() === 'Un testo' && into('Un testo').join() === 'Testi da cancellare');
+  check('testo: every Drive node carries the credential', drives.length > 0 && drives.every((n) => ((n.credentials || {}).googleDriveOAuth2Api || {}).id === '7nJkjb7aldPHyXv4'));
+  check('testo: it calls no model and no other flow, and asks the sources only through source-guard.js', !T.nodes.some((n) => /openAi|langchain|httpRequest|webhook|executeWorkflow|apify/i.test(n.type)) &&
+    T.nodes.filter((n) => n.type === 'n8n-nodes-base.code').every((n) => n.parameters.mode === 'runOnceForEachItem' &&
+      ['text-run.js', 'recording-text.js', 'session-boundary.js', 'source-guard.js', 'recording-state.js'].some((f) => n.parameters.jsCode === fs.readFileSync(path.join(CODE, f), 'utf8'))));
+  // The lease, the hosts and the renewal are the nodes of staging_A_elenco: the same parameters,
+  // but the text asks as 'text', which does not wait (WORKSTREAM_A, section 4, «La presa»).
+  const shared = ['Presa', 'Prendi?', 'Si prende?', 'Campi presa', 'Scrivi presa', 'Rileggi presa', 'Prepara mia', 'Mia?', 'Presa mia?', 'Rinnova presa', 'Rinnova: prende?', 'Rinnova: si prende?',
+    'Rinnova: campi', 'Rinnova: scrivi', 'Rinnova: rileggi', 'Rinnova: prepara mia', 'Rinnova: mia?', 'Rinnova: tenuta?', 'Presa persa', 'Esito host', 'Campi host', 'Riga host', 'Righe host', 'Stato host', 'Prepara may',
+    'Si legge?', 'Da controllare?', 'Prepara robots', 'Controlla robots', 'Saltato?', 'Prepara regole', 'Regole', 'Host fatto', 'Lascia presa', 'Prepara lascia', 'Lascia', 'Campi lascia', 'Scrivi lascia'];
+  const plain = (n) => JSON.stringify(n.parameters, (k, v) => (k === 'id' && typeof v === 'string' ? undefined : v));
+  const other = shared.filter((nm) => !node(nm) || plain(node(nm)) !== plain(E.nodes.find((n) => n.name === nm)));
+  check('testo: the lease and the hosts are those of staging_A_elenco', other.length === 0, other.join());
+  check('testo: it takes the lease as the text, and without it does nothing', val('Prepara presa', 'who') === 'text' && val('Rinnova: prepara', 'who') === 'text' &&
+    out('Si prende?', 1).length === 0 && out('Presa mia?', 1).length === 0 && out('Presa mia?', 0).join() === 'Righe');
+  check('testo: the lease is renewed before every request, and a host that stops is written first', before('Prepara testo', 'Rinnova presa', 'Guardia testo') && before('Prepara robots', 'Rinnova presa', 'Controlla robots') &&
+    before('Guardia testo', 'Esito host', 'Prepara forma') && before('Regole', 'Esito host', 'Host fatto'));
+  check('testo: only the hosts of the platform\'s text are checked', val('Inizio', 'hosts') === '={{ ["ac104mp.streamcloud.it", "streaming.comune.roma.it"] }}');
+
+  // The whole text: only temporanei/, before the boundary; originali/ gets the open sitting alone.
+  const uploads = drives.filter((n) => n.parameters.folderId);
+  const folder = (nm) => (/folders\.([a-z]+)/.exec(node(nm).parameters.folderId.value) || [])[1];
+  check('T-A3-12 testo: the whole text is written in temporanei/ alone, the open sitting in originali/ alone', uploads.map((n) => `${n.name}:${folder(n.name)}`).sort().join() ===
+    ['Salva avviso host:letture', 'Salva avviso testi:letture', 'Salva registro:letture', 'Salva seduta:originali', 'Salva temporaneo:temporanei'].join() &&
+    val('Testo seduta', 'text') === '={{ $json.sitting }}' && out('Seduta aperta?', 0).join() === 'Testo seduta' && out('Seduta aperta?', 1).join() === 'Esito seduta');
+  check('T-A3-15 testo: the register and the alerts come from text-run.js and source-guard.js, not from a text', into('Testo registro').join() === 'Registro corsa' && into('Testo avviso testi').join() === 'Avviso testi?');
+  check('testo: the file, then the row; the texts of a recording go before its row says it is done', before('Completo', 'Cambio stato', 'Confine') && into('Prepara completo').join() === 'Salva temporaneo' && before('Testo letto?', 'Campi in corso', 'Testo temporaneo') &&
+    before('Esito', 'Elenca suoi testi', 'Cambio stato') && before('Esito', 'Cambio stato', 'Prossima') && into('Scrivi riga').join() === 'Campi riga' && reach("Scheda c'è?", 0).has('Scrivi riga'));
+  check('testo: an error is in the row before its record is read, so that a record nobody can read does not hold the queue', before('Cambio stato', 'In errore?', "Scheda c'è?") && out('In errore?', 0).join() === 'Campi errore' && out('In errore?', 1).length === 0 && out('Campi errore').join() === 'Riga in errore');
+  check('T-A3-21 testo: an open sitting already in originali/ asks nothing and makes no boundary: its texts go, and its row moves', out('Confine già fatto?', 0).join() === 'Esito ripresa' &&
+    out('Esito ripresa').join() === 'Esito' && val('Esito ripresa', 'to') === 'confini_fissati' && node('Cerca file').parameters.queryString.includes('folders.originali'));
+  check('testo: a text already in temporanei/ is read from there: the source is not asked again', out('Testo già preso?', 0).join() === 'Scarica testo' && out('Testo già preso?', 1).join() === 'Passo' &&
+    into('Testo già preso?').sort().join() === ['Con precedente', 'Da sola'].join() && out('Testo ripreso').join() === 'Già completo?' && out('Già completo?', 0).join() === 'Confine' && out('Già completo?', 1).join() === 'Completo' && node('Cerca file').parameters.queryString.includes('folders.temporanei') &&
+    node('File trovati').parameters.jsonOutput.includes('json.names.text)'));
+  const yes = (nm, a, b) => out(nm, 0).join() === a && out(nm, 1).join() === b;
+  check('testo: a source that stops gives the attempt back and ends the run, one already stopped goes on to the next recording, as a failed attempt does', yes('Fonte ferma?', 'Attesa', 'Esito fallito') &&
+    before('Attesa', 'Campi attesa', 'Fine corsa?') && yes('Fine corsa?', 'Fine', 'Prossima') && val('Esito fallito', 'to') === 'fallito' && out('Esito fallito').join() === 'Esito');
+  check('testo: the attempt is written before any work on the recording, and past the third there is none', out('File trovati').join() === 'Troppi tentativi?' && out('Troppi tentativi?', 0).join() === 'Esito troppi' &&
+    out('Troppi tentativi?', 1).join() === ['Campi tentativo', 'Confine già fatto?'].join() && y('Campi tentativo') < y('Confine già fatto?') && out('Esito troppi').join() === 'Esito' && val('Esito troppi', 'to') === 'fallito');
+  check('testo: the alert of a recording in error is written before its texts go and its row says so', into('Avviso testi?').join() === 'Esito' && before('Esito', 'Avviso testi?', 'Elenca suoi testi') && reach('Avviso testi?', 0).has('Salva avviso testi'));
+  // What chooses what is deleted, asked or resumed, word for word: a change here is a change of rule.
+  const said = (nm) => { const q = node(nm).parameters; return q.queryString || q.jsonOutput || (q.conditions ? q.conditions.conditions.map((c) => c.leftValue).join(' | ') : null); };
+  const words = {
+    'Elenca suoi testi': `={{ "'" + $('Inizio').first().json.folders.temporanei + "' in parents and trashed = false and name = '" + $json.names.text + "'" }}`,
+    'Elenca temporanei': `={{ "'" + $('Inizio').first().json.folders.temporanei + "' in parents and trashed = false" }}`,
+    'Testi da cancellare': "={{ JSON.stringify({ remove: [...new Set($('Elenca suoi testi').all().map(f => f.json.id).concat([$('Esito').first().json.temp_id]).filter(id => !!id))] }) }}",
+    'Fonte ferma?': "={{ $json.step === 'stop' || $json.step === 'wait' }}", 'Fine corsa?': "={{ $json.step === 'stop' }}", 'Seduta aperta?': '={{ !!$json.sitting }}', 'Confine già fatto?': '={{ !!$json.files.sitting }}',
+    'Testo già preso?': '={{ !!$json.files.text }}', 'Già completo?': "={{ $json.row.stato === 'testo_completo' }}", 'Troppi tentativi?': '={{ $json.over === true }}', 'Testo letto?': "={{ $json.step === 'text' }}",
+    'Con precedente': "={{ JSON.stringify(Object.assign({}, $('File trovati').first().json, { start_state: $json.data.confine.stato_finale })) }}",
+    'Campi riga': "={{ JSON.stringify($('Cambio stato').first().json.fields) }}", 'Campi tentativo': '={{ JSON.stringify($json.fields) }}', 'Campi in corso': '={{ JSON.stringify($json.fields) }}', 'Campi attesa': '={{ JSON.stringify($json.fields) }}', 'Campi errore': '={{ JSON.stringify($json.fields) }}', 'In errore?': "={{ $json.stato === 'errore' }}",
+    Fine: '={{ JSON.stringify({ done: $json.done || [], left: ($json.waiting || []).concat($json.left || []), stopped: $json.stopped || null, robots: $json.robots_log || [] }) }}',
+  };
+  const changed = Object.keys(words).filter((nm) => said(nm) !== words[nm]);
+  check('T-A3-18 testo: what is deleted, asked again or resumed is chosen by these expressions', changed.length === 0, changed.join());
+  check('T-A3-18 testo: the cleaning sees every file and every row; the state of a host goes back with its recording', val('Prepara pulizia', 'files') === "={{ $('Elenca temporanei').all().map(i => i.json) }}" &&
+    ['Prepara pulizia', 'Prepara coda'].every((nm) => val(nm, 'rows') === "={{ $('Righe').all().map(i => i.json).filter(r => r.ref) }}") && val('Prepara forma', 'host_states') === '={{ Object.assign({}, $json.host_states, { [$json.host]: $json.host_state }) }}');
+  check('T-A3-12 testo: a recording ends after its sitting is saved, or when no act opens one', into('Esito seduta').sort().join() === ['Salva seduta', 'Seduta aperta?'].join() && !out('Seduta aperta?', 0).includes('Esito seduta') && out('Testo seduta').join() === 'File seduta' && out('File seduta').join() === 'Salva seduta');
+  const folders = (wf) => JSON.parse(/\{\{ (.*) \}\}/.exec(wf.nodes.find((n) => n.name === 'Inizio').parameters.assignments.assignments.find((a) => a.name === 'folders').value)[1]);
+  const [mine, theirs] = [folders(T), folders(E)];
+  check('testo: four folders, all different; three are those of staging_A_elenco', Object.keys(mine).sort().join() === 'letture,originali,registrazioni,temporanei' && new Set(Object.values(mine)).size === 4 &&
+    ['letture', 'originali', 'registrazioni'].every((k) => mine[k] === theirs[k]));
+  check('testo: every end leaves the lease and writes the register', ["C'è lavoro?", "C'è una registrazione?"].every((nm) => out(nm, 1).join() === 'Fine') && reach('Fine').has('Scrivi lascia') && reach('Fine').has('Salva registro'));
+  const carried = node('Prossima').parameters.includeFields.split(',');
+  check('testo: no text goes from a recording to the next', node('Prossima').parameters.include === 'selected' && !carried.some((k) => ['text', 'testo', 'sitting', 'answer', 'row'].includes(k)));
+  const rowWrites = { 'Scrivi riga': 'Cambio stato', 'Conta tentativo': 'Scelta', 'Riga in corso': 'Passo', 'Riga attesa': 'Attesa', 'Riga in errore': 'Cambio stato' };
+  check('testo: a row is written on its ref alone, with the fields of text-run.js', node('Righe').parameters.returnAll === true && Object.entries(rowWrites).every(([nm, from]) => {
+    const q = node(nm).parameters;
+    return q.operation === 'update' && q.matchType === 'allConditions' && q.filters.conditions.length === 1 && q.filters.conditions[0].keyName === 'ref' && q.filters.conditions[0].condition === 'eq' &&
+      q.filters.conditions[0].keyValue === `={{ $('${from}').first().json.${from === 'Cambio stato' ? '' : 'row.'}ref }}` && into(nm).every((x) => /^Campi /.test(x));
+  }));
+  check('testo: the export carries no trial: no deadline and no chosen recording', val('Inizio', 'prova_fino') === '' && val('Inizio', 'only') === '={{ [] }}');
+  const trig = T.nodes.filter((n) => /Trigger$/.test(n.type));
+  check('testo: one schedule, after the list\'s', trig.length === 1 && trig[0].parameters.rule.interval[0].expression === '20 7-21/2 * * *');
+}
+
 // The canonical write of channel C (code-nodes/canonical-write.js; workflows/README.md, «The
 // canonical write»): the write and the update are one flow under two webhooks, a call reserves
 // before any canonical write, and every call that reserved writes its outcome and answers with it.
