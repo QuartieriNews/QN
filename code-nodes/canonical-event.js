@@ -324,12 +324,16 @@ function effectiveEnd(source, end, occurrences) {
   return ends.length === 0 ? end || source.start_at_utc : ends.reduce((a, b) => (a > b ? a : b));
 }
 
-/** When an event is on: a period has a start and an end, as a single event has, and no repeats. */
+/** When an event is on: a period has a start and an end, as a single event has, and no repeats. A date
+ *  still listed that only the file knows to be cancelled (T38) makes it uncertain, as one the source says. */
 function calendar(item, old, now) {
   const end = object(item.event).end_at_utc || null;
   const dates = datesOf(item, end);
-  if (dates.reading === 'period') return { reading: dates.reading, start: dates.start_at_utc, end: dates.end_at_utc, occurrences: null };
-  return { reading: dates.reading, start: item.start_at_utc, end, occurrences: occurrencesOf(item, end, old.occurrences, now) };
+  const occurrences = occurrencesOf(item, end, old.occurrences, now);
+  const listed = [item, ...(object(item.extra).child_events || [])].map((d) => d.start_at_utc);
+  const off = (occurrences || []).some((o) => o.status === 'cancelled' && listed.includes(o.start_at_utc));
+  if (dates.reading === 'period' && !off) return { reading: dates.reading, start: dates.start_at_utc, end: dates.end_at_utc, occurrences: null };
+  return { reading: dates.reading === 'period' ? 'unclear' : dates.reading, start: item.start_at_utc, end, occurrences };
 }
 
 /** The file the event already has, `{}` when there is none. Anything else is not «no file»: taken as
