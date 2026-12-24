@@ -26,8 +26,10 @@ Che cosa fa vedere (`docs/PROJECT_VISION.md`, sezione 2; specifica v2.5, fase 2)
 - nel blocco Notizie i fatti con tutte le testate nominate (DEC-108): quelli del quartiere e
   quelli del Municipio intero, mai di tutta Roma (DEC-050, punto 3) né di un altro quartiere;
 - nella pagina iniziale «Metodo», la nota di DEC-019. Dice che il secondo controllo non passa
-  ancora su tutte le voci (DEC-042). **Le manca** l'indirizzo per segnalare un errore o
-  chiedere una rimozione (DEC-020, DEC-102): lo dà l'owner, prima che altri vedano le pagine.
+  ancora su tutte le voci (DEC-042);
+- nella stessa nota e in fondo a ogni pagina, l'indirizzo per segnalare un errore o chiedere
+  una rimozione (DEC-020, DEC-102): lo ha dato l'owner il 24 dicembre 2026, ed è la costante
+  `CONTACT` di `build_site.py`. Le pagine non promettono un tempo di risposta (DEC-020).
 
 **Solo le voci controllate e pubblicabili.** Sono due cose diverse: `stato` è `verificato` se è
 passato il secondo controllo (DEC-042), `pubblicabile` è `true` se le regole del canale la
