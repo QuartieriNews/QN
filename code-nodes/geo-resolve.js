@@ -14,7 +14,7 @@
 'use strict';
 
 /** prompts/CHANGELOG.md, current state: the integer both geography passes run under. */
-const GEO_LOGIC_REVISION = 5;
+const GEO_LOGIC_REVISION = 6;
 
 const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII', 'XIII', 'XIV', 'XV'];
 
@@ -327,17 +327,27 @@ function lookup(value, geo) {
 }
 
 /** Every Municipio a gazetteer row lies in. */
-const municipiOf = (row) => [row.municipality_code || row.primary_municipality, ...text(row.spans_municipalities).split(';')].filter(Boolean);
+const municipiOf = (row) => [...new Set([row.municipality_code || row.primary_municipality, ...text(row.spans_municipalities).split(';')].filter(Boolean))];
+
+/** gazetteer.json → resolution.store.municipality_code (DEC-054): the one the source gives, else the one of the
+ *  place, else none, with the Municipi of the zone beside it. */
+function municipio(ctx, given, code, zone) {
+  const candidates = municipiOf(zone);
+  if (given || code || !candidates.length) return { municipality_code: given || code || null };
+  ctx.warnings.push('municipality_undetermined');
+  return { municipality_code: null, municipality_candidates: candidates };
+}
 
 function placeOf(zoneId, row, geo) {
   const zone = geo.zones.get(zoneId);
   const hood = row && row.resolvable ? row : null;
+  const only = [hood, zone].filter(Boolean).map(municipiOf).find((codes) => codes.length === 1);
   return {
     ambiguous: false,
     zone_id: zoneId,
     neighbourhood_id: hood ? hood.neighbourhood_id : null,
     matched_neighbourhood_id: row ? row.neighbourhood_id : null,
-    municipality_code: (hood && hood.municipality_code) || zone.primary_municipality || null,
+    municipality_code: only ? only[0] : null,
     municipi: municipiOf(hood || zone),
     published: zone.is_page === true && !(row && row.publishable === false),
   };
@@ -524,7 +534,8 @@ const maskContacts = (() => {
 /** The messages of one pass, the same for both: neither sees the other's answer, and neither sees
  *  `isOnline`, the coordinates, `location.id` (gazetteer.json → resolution) or a contact of the source. */
 function modelInput(ctx, geo) {
-  const cut = (s, max) => [...maskContacts(s).trim().slice(0, 2 * max)].slice(0, max).join('');
+  // Square brackets are only our marks («[telefono]»): the source's own become round.
+  const cut = (s, max) => [...maskContacts(s.replace(/[[［]/g, '(').replace(/[\]］]/g, ')')).trim().slice(0, 2 * max)].slice(0, max).join('');
   const field = (v) => cut(text(v), MAX_FIELD);
   const record = {
     title: cut(ctx.title, MAX_TEXT),
@@ -631,7 +642,7 @@ function contradicts(ctx, municipi) {
 }
 
 /** An item the registry or the gazetteer placed, with the check of step 4b. */
-function placed(ctx, hit, status, basis) {
+function placed(ctx, hit, status, basis, geo) {
   const contrary = contradicts(ctx, hit.municipi);
   // A registry hit is known (gazetteer.json → resolution.precedence): its zone and Municipio stay, with the warning.
   if (contrary && status !== 'deterministic_venue') {
@@ -642,7 +653,7 @@ function placed(ctx, hit, status, basis) {
     publication_zone_id: hit.published ? hit.zone_id : '',
     neighbourhood_id: hit.neighbourhood_id,
     geo_level: hit.neighbourhood_id ? 'neighbourhood' : 'zone',
-    municipality_code: (!contrary && ctx.municipality) || hit.municipality_code,
+    ...municipio(ctx, !contrary && ctx.municipality, hit.municipality_code, geo.zones.get(hit.zone_id)),
     geo_basis: basis,
     geo_verification_status: status,
   }, {
@@ -686,10 +697,13 @@ function humanVerified(ctx, stored, geo) {
   const conflict = Boolean(hit && hit.zone_id && hit.zone_id !== zoneId);
   const hood = geo.hoods.get(stored.neighbourhood_id);
   const known = stored.geo_level === 'city' ? { municipality_code: null } : {};
-  if (zone) Object.assign(known, { geo_level: empty(stored.neighbourhood_id) ? 'zone' : 'neighbourhood',
-    municipality_code: placeOf(zoneId, hood && hood.publication_zone_id === zoneId ? hood : null, geo).municipality_code });
   // With a zone these two follow from it: a null is what an unresolved run left, not a decision.
   if (zone) for (const k of ['geo_level', 'municipality_code']) if (stored[k] === null) delete stored[k];
+  if (zone) {
+    const place = placeOf(zoneId, hood && hood.publication_zone_id === zoneId ? hood : null, geo);
+    known.geo_level = empty(stored.neighbourhood_id) ? 'zone' : 'neighbourhood';
+    if (!stored.municipality_code) Object.assign(known, municipio(ctx, place.municipi.includes(ctx.municipality) && ctx.municipality, place.municipality_code, zone));
+  }
   const out = result(ctx, known, { reject_reason: reject });
   out.geography = Object.assign(out.geography, stored, { geo_conflict: conflict || stored.geo_conflict === true,
     geo_logic_revision: GEO_LOGIC_REVISION });
@@ -715,14 +729,14 @@ function resolveGeography(item, geo, answers) {
   const tierA = guardTierA(ctx, geo);
   if (tierA) return result(ctx, {}, { reject_reason: tierA });
   const venue = venueLookup(ctx, geo);
-  if (venue) return placed(ctx, venue, 'deterministic_venue', 'explicit_address');
+  if (venue) return placed(ctx, venue, 'deterministic_venue', 'explicit_address', geo);
   const tierB = guardTierB(ctx, geo);
   if (tierB) return result(ctx, {}, { reject_reason: tierB });
   const hit = aliasLookup(ctx, geo);
   if (hit && hit.ambiguous) {
     return result(ctx, {}, { reject_reason: 'ambiguous_alias', clue: { tier: 'exact', zone_ids: hit.zone_ids } });
   }
-  if (hit && !hit.several && !ctx.elsewhere) return placed(ctx, hit, 'deterministic_alias', 'explicit_zone');
+  if (hit && !hit.several && !ctx.elsewhere) return placed(ctx, hit, 'deterministic_alias', 'explicit_zone', geo);
 
   const clue = hit ? { tier: 'exact', zone_ids: hit.several || [hit.zone_id] } : matchTiers(ctx, geo);
   if (!ctx.stated && !ctx.elsewhere && !clue && levelAbove(ctx) && !textNamesPlace(ctx, geo)) return unresolved(ctx, {});
@@ -739,7 +753,7 @@ function resolveGeography(item, geo, answers) {
   return result(ctx, {
     publication_zone_id: ai.publication_zone_id,
     geo_level: 'zone',
-    municipality_code: ctx.municipality || zone.primary_municipality,
+    ...municipio(ctx, ctx.municipality, placeOf(ai.publication_zone_id, null, geo).municipality_code, zone),
     geo_basis: ai.geo_basis,
     geo_verification_status: twice ? 'ai_agreement' : 'ai_single_pass',
   }, { clue, ai_zone: ai.ai_zone });

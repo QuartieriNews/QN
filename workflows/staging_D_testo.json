@@ -1,0 +1,1378 @@
+{
+  "name": "staging_D_testo",
+  "nodes": [
+    {
+      "id": "e53fe2d4-b5af-5d5b-a617-2b02cbf002c7",
+      "name": "Dopo la lettura",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "47,57 3 * * *"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "6e6d9e9d-b29b-56d5-96c0-10d4c69881ec",
+      "name": "Inizio",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        200,
+        0
+      ],
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "9a4bacc5-acc3-5306-bf3f-b6427da2d129",
+              "name": "started_at",
+              "value": "={{ $now.toUTC().toISO() }}",
+              "type": "string"
+            },
+            {
+              "id": "1f8e2043-9ffa-52bd-ad4a-1686c46dc6b0",
+              "name": "workflow",
+              "value": "staging_D_testo",
+              "type": "string"
+            },
+            {
+              "id": "edf35dd8-a7ee-571d-aee4-d0b2abde04d6",
+              "name": "workflow_version",
+              "value": "2026-12-24.5",
+              "type": "string"
+            },
+            {
+              "id": "26c4a5bb-0a00-5ab7-b689-31e0efc8ca15",
+              "name": "extraction",
+              "value": "1",
+              "type": "number"
+            },
+            {
+              "id": "297d9727-c9bb-57aa-a054-7e950e96dfbe",
+              "name": "limit",
+              "value": "60",
+              "type": "number"
+            },
+            {
+              "id": "397a75f8-460f-540c-a0a3-c8b124aa6fd9",
+              "name": "budget_ms",
+              "value": "225000",
+              "type": "number"
+            }
+          ]
+        },
+        "includeOtherFields": false,
+        "options": {}
+      }
+    },
+    {
+      "id": "4609a1c0-a444-5618-a41e-dc54db1daff4",
+      "name": "Record",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "alwaysOutputData": true,
+      "retryOnFail": true,
+      "maxTries": 5,
+      "waitBetweenTries": 5000,
+      "position": [
+        400,
+        0
+      ],
+      "parameters": {
+        "resource": "fileFolder",
+        "searchMethod": "query",
+        "queryString": "'1-xG1DHDqxt_W1jnAmztM7nnzXG6HpXRh' in parents and mimeType != 'application/vnd.google-apps.folder' and trashed = false",
+        "returnAll": true,
+        "filter": {
+          "driveId": {
+            "__rl": true,
+            "mode": "list",
+            "value": "My Drive"
+          }
+        },
+        "options": {
+          "fields": [
+            "id",
+            "name"
+          ]
+        }
+      },
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "7nJkjb7aldPHyXv4",
+          "name": "Google Drive account"
+        }
+      }
+    },
+    {
+      "id": "e131cfe3-12f6-5b19-9f35-a6ce656f626c",
+      "name": "Nomi record",
+      "type": "n8n-nodes-base.aggregate",
+      "typeVersion": 1,
+      "position": [
+        600,
+        0
+      ],
+      "parameters": {
+        "fieldsToAggregate": {
+          "fieldToAggregate": [
+            {
+              "fieldToAggregate": "name",
+              "renameField": true,
+              "outputFieldName": "record_names"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "f762edbb-3104-5ea9-a041-523bcfa6c370",
+      "name": "Originali",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "alwaysOutputData": true,
+      "retryOnFail": true,
+      "maxTries": 5,
+      "waitBetweenTries": 5000,
+      "position": [
+        800,
+        0
+      ],
+      "parameters": {
+        "resource": "fileFolder",
+        "searchMethod": "query",
+        "queryString": "'1Ymbk2vKPQOXvmkQfRF2fvPFtDsa9Pa9F' in parents and name contains 'roma__arc__' and trashed = false",
+        "returnAll": true,
+        "filter": {
+          "driveId": {
+            "__rl": true,
+            "mode": "list",
+            "value": "My Drive"
+          }
+        },
+        "options": {
+          "fields": [
+            "id",
+            "name",
+            "size"
+          ]
+        }
+      },
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "7nJkjb7aldPHyXv4",
+          "name": "Google Drive account"
+        }
+      }
+    },
+    {
+      "id": "ebf8cda5-3702-502d-892d-94fb45c22cc4",
+      "name": "Elenco originali",
+      "type": "n8n-nodes-base.aggregate",
+      "typeVersion": 1,
+      "position": [
+        1000,
+        0
+      ],
+      "parameters": {
+        "aggregate": "aggregateAllItemData",
+        "destinationFieldName": "originals",
+        "options": {}
+      }
+    },
+    {
+      "id": "5fb165b2-e5bb-518d-8f4c-b9e2e67ad4ca",
+      "name": "Testi",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "alwaysOutputData": true,
+      "retryOnFail": true,
+      "maxTries": 5,
+      "waitBetweenTries": 5000,
+      "position": [
+        1200,
+        0
+      ],
+      "parameters": {
+        "resource": "fileFolder",
+        "searchMethod": "query",
+        "queryString": "'1IDKA7iRqgRTa3WRIT4nAtaP9qLvnWbQd' in parents and trashed = false",
+        "returnAll": true,
+        "filter": {
+          "driveId": {
+            "__rl": true,
+            "mode": "list",
+            "value": "My Drive"
+          }
+        },
+        "options": {
+          "fields": [
+            "id",
+            "name"
+          ]
+        }
+      },
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "7nJkjb7aldPHyXv4",
+          "name": "Google Drive account"
+        }
+      }
+    },
+    {
+      "id": "8d8bef38-91cc-56ea-92d8-f6a56c503e28",
+      "name": "Nomi testi",
+      "type": "n8n-nodes-base.aggregate",
+      "typeVersion": 1,
+      "position": [
+        1400,
+        0
+      ],
+      "parameters": {
+        "fieldsToAggregate": {
+          "fieldToAggregate": [
+            {
+              "fieldToAggregate": "name",
+              "renameField": true,
+              "outputFieldName": "text_names"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "b42fb822-8517-5c3a-a314-69457058d5b6",
+      "name": "Prepara scelta",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1600,
+        0
+      ],
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "820ca4f5-b6a6-5751-bb4f-38d86f5a3dd8",
+              "name": "stage",
+              "value": "select",
+              "type": "string"
+            },
+            {
+              "id": "8de2d0fc-39f6-5758-bfc8-b5d2d53a0e78",
+              "name": "limit",
+              "value": "={{ $('Inizio').first().json.limit }}",
+              "type": "number"
+            },
+            {
+              "id": "fd6d9607-6cfa-5f45-b35d-cfe7fe31ef23",
+              "name": "started_at",
+              "value": "={{ $('Inizio').first().json.started_at }}",
+              "type": "string"
+            },
+            {
+              "id": "47c5874d-1756-5f4d-ac06-461830f20fe5",
+              "name": "extraction",
+              "value": "={{ $('Inizio').first().json.extraction }}",
+              "type": "number"
+            },
+            {
+              "id": "f717c050-6dcd-5a49-91ec-94754f2994f2",
+              "name": "record_names",
+              "value": "={{ $('Nomi record').first().json.record_names }}",
+              "type": "array"
+            },
+            {
+              "id": "9e0a54dd-8836-5c43-b670-040f4af58ec0",
+              "name": "originals",
+              "value": "={{ $('Elenco originali').first().json.originals }}",
+              "type": "array"
+            },
+            {
+              "id": "df56a90f-b1d4-591d-83c1-adbcde71c071",
+              "name": "text_names",
+              "value": "={{ $json.text_names }}",
+              "type": "array"
+            }
+          ]
+        },
+        "includeOtherFields": false,
+        "options": {}
+      }
+    },
+    {
+      "id": "f55a00d7-3d63-5d2d-b356-dfd1bfa99fac",
+      "name": "Scelta",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1800,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "/**\n * archive-text.js — workstream D: the text of an original PDF of the private history archive, with\n * no model and no OCR. The text is a file of its own in testi/, tied to the original by `archive_id`\n * and `originale_sha256` (DEC-051; docs/pilota/CONTRATTI.md, «Lo storico»): the record does not change.\n * Acceptance: tests/test_archive_text.js (T-D-testo-*).\n *\n * ONE SOURCE, TWO CONTEXTS (code-nodes/README.md): under plain Node `$input` is undefined, so the\n * tail exports and stops; inside the n8n Code node (\"Run Once for Each Item\") the same file runs\n * its adapter. The extraction itself is n8n's own «Extract from File» node, page by page. `stage`\n * on the item says which step it takes:\n *   - 'select': the originals of recorded documents that have no text file yet, within the limit;\n *   - 'text': the answer of the extraction becomes the file to write in testi/;\n *   - 'log': the outcomes of a run become its register, which never carries a text.\n */\n\n'use strict';\n\nconst crypto = require('crypto');\n\nconst TOOL = 'n8n Extract from File (pdf.js)';\n/** The version of `normalizePage` and `classify`: a change of either raises it. A new `classify` reads\n *  the `testo` a file already holds; a new tool or a new `normalizePage` needs the PDF again, because\n *  what the older one left out is not in the file: a higher `extraction` in «Inizio», and every\n *  original gets a second file beside the first; `currentTexts` says which one counts. */\nconst RULES_VERSION = '2';\n/** A page with fewer letters than this has no text of its own. In the 798 texts of 24 December 2026 a\n *  page with only a footer, a stamp or signatures has at most 111, the shortest page with a text 138. */\nconst MIN_LETTERS = 120;\n/** A page whose readable share is lower is glyphs without their characters, not a text. The lowest\n *  share in 468 of those texts is 0.983. */\nconst MIN_READABLE = 0.9;\n/** An original past this size is not opened: it could bring the run down, and it is counted. */\nconst MAX_BYTES = 20 * 1024 * 1024;\n/** After so many failed readings an original is left where it is, and counted. */\nconst MAX_TRIES = 3;\n/** A file testi/ always holds: a listing without it is a reading that failed, not an empty folder. */\nconst FOLDER_MARK = 'testi_LEGGIMI.json';\n/** The errors of the run, not of the PDF: once the bytes are proved to be those of the original, any\n *  other error is the PDF's own and would come back at every reading. */\nconst RUN_ERROR = /memory|heap|allocation failed|typed array length|time[d ]?-? ?out|\\b(?:ECONN\\w+|ENOTFOUND|ENOENT|ENOSPC|ENOMEM|EMFILE|ENFILE|EPIPE|EAI_AGAIN)\\b|connection|socket|network|abort|cancell?ed|worker|task runner|no binary/i;\n\nconst sha256 = (text) => crypto.createHash('sha256').update(text, 'utf8').digest('hex');\n/** An instant as the names of the registers carry it: 20261224T010000Z. */\nconst compact = (at) => `${at.slice(0, 19).replace(/[-:]/g, '')}Z`;\nconst isSha256 = (v) => typeof v === 'string' && /^[0-9a-f]{64}$/.test(v);\nconst isInstant = (v) => typeof v === 'string' && /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?Z$/.test(v) && !Number.isNaN(Date.parse(v));\n\n/** The name code-nodes/archive-record.js gives an original (`originale`), read back:\n *  `<stem>__<first 16 of its SHA-256>.pdf`; null for any other file of originali/. */\nfunction parseOriginalName(name) {\n  const mm = typeof name === 'string' && /^(roma__arc__.+)__([0-9a-f]{16})\\.pdf$/.exec(name);\n  if (!mm) return null;\n  return { stem: mm[1], sha16: mm[2], archive_id: `qn:${mm[1].split('__').join(':')}` };\n}\n\n/** What the name of a file of testi/ says of its `esito`, from what counts least; a text says nothing.\n *  (The one scan written before this rule has the plain name; its `esito` is in the file.) */\nconst ESITI = ['illeggibile', 'scansione', 'testo'];\n\n/** The names in testi/, `n` being the extraction of the run that wrote them: a text is\n *  `<stem>__<sha16>__t<n>.json`, an original without one `<stem>__<sha16>__t<n>_scansione.json` or\n *  `..._illeggibile.json`, the mark of a reading that failed `<stem>__<sha16>__t<n>_errore_<instant>.json`.\n *  Never `__v`, which names the versions of a record. */\nfunction textFileName(stem, sha16, extraction, esito, at) {\n  if (!Number.isSafeInteger(extraction) || extraction < 1) throw new Error('extraction must be a whole number from 1');\n  const tail = { testo: '', scansione: '_scansione', illeggibile: '_illeggibile', errore: `_errore_${compact(at || '')}` }[esito];\n  return `${stem}__${sha16}__t${extraction}${tail}.json`;\n}\n\n/** One name of testi/, read back; null for any other file. */\nfunction parseTextName(name) {\n  const mm = typeof name === 'string' && /^(roma__arc__.+__[0-9a-f]{16})__t([1-9][0-9]*)(?:_(scansione|illeggibile)|_(errore)_\\d{8}T\\d{6}Z)?\\.json$/.exec(name);\n  return mm ? { original: mm[1], extraction: Number(mm[2]), esito: mm[3] || mm[4] || 'testo' } : null;\n}\n\n/** The file that counts for each original, `<stem>__<sha16>` -> its name: the text of the highest\n *  extraction; without any text the highest scan, then the highest `illeggibile`; never a mark. So a\n *  later reading that finds no text does not hide the text an earlier one wrote. Whoever reads\n *  testi/ takes its files from here. */\nfunction currentTexts(names) {\n  const best = new Map();\n  const order = (a, b) => ESITI.indexOf(a.esito) - ESITI.indexOf(b.esito) || a.extraction - b.extraction;\n  for (const name of names) {\n    const t = parseTextName(name);\n    if (!t || t.esito === 'errore') continue;\n    const other = best.get(t.original);\n    if (!other || order(t, parseTextName(other)) > 0) best.set(t.original, name);\n  }\n  return best;\n}\n\n/** Stage 'select': the originals to read, those that no run of this `extraction` or a higher one read.\n *  An original counts once however many copies of it Drive holds (a download stopped between the PDF\n *  and its record is repeated the next day), and only when its document has a record; the name of a\n *  record does not say of which original it is, so a second original of a recorded document is read.\n *  The originals never tried come first, from a point that changes with the start of the run: one\n *  that brings a run down does not stop the others for ever. Those that failed come after, the fewest\n *  failures first, up to MAX_TRIES. An original Drive gives no size for is not opened, and is counted. */\nfunction selectOriginals({ record_names, originals, text_names, limit, started_at, extraction }) {\n  if (!Array.isArray(record_names) || !Array.isArray(originals) || !Array.isArray(text_names)) {\n    throw new Error('record_names, originals and text_names must be lists ([] for none)');\n  }\n  if (!Number.isSafeInteger(limit) || limit < 1) throw new Error('limit must be a whole number from 1');\n  if (!Number.isSafeInteger(extraction) || extraction < 1) throw new Error('extraction must be a whole number from 1');\n  if (!isInstant(started_at)) throw new Error('started_at must be a UTC instant');\n  const recorded = new Set();\n  for (const n of record_names) {\n    const mm = typeof n === 'string' && /^(.+)__v[1-9][0-9]*\\.json$/.exec(n);\n    if (mm) recorded.add(mm[1]);\n  }\n  // An empty listing of the records with originals in the folder is a reading that failed.\n  if (recorded.size === 0 && originals.length > 0) throw new Error('no record in D Storico/: the listing did not read');\n  if (!text_names.includes(FOLDER_MARK)) throw new Error(`no ${FOLDER_MARK} in testi/: the listing did not read`);\n  const done = new Set();\n  const tries = new Map();\n  for (const t of text_names.map(parseTextName)) {\n    if (!t || t.extraction < extraction) continue; // an older reading is done again\n    if (t.esito === 'errore') tries.set(t.original, (tries.get(t.original) || 0) + 1);\n    else done.add(t.original);\n  }\n  const seen = new Set();\n  const fresh = [];\n  const again = [];\n  const n = { already_read: 0, without_record: 0, copies: 0, no_size: 0, too_large: 0, given_up: 0 };\n  for (const f of originals) {\n    const o = f && parseOriginalName(f.name);\n    if (!o) continue;\n    const key = `${o.stem}__${o.sha16}`;\n    if (seen.has(key)) { n.copies += 1; continue; }\n    seen.add(key);\n    if (!recorded.has(o.stem)) { n.without_record += 1; continue; }\n    if (done.has(key)) { n.already_read += 1; continue; }\n    if (typeof f.id !== 'string' || !f.id) throw new Error(`original ${f.name} without its Drive id`);\n    const size = Number(f.size);\n    if (!(size > 0)) { n.no_size += 1; continue; }\n    if (size > MAX_BYTES) { n.too_large += 1; continue; }\n    const failed = tries.get(key) || 0;\n    if (failed >= MAX_TRIES) { n.given_up += 1; continue; }\n    (failed ? again : fresh).push({ file_id: f.id, original_name: f.name, archive_id: o.archive_id, failed });\n  }\n  const byName = (a, b) => (a.original_name < b.original_name ? -1 : 1);\n  fresh.sort(byName);\n  again.sort((a, b) => a.failed - b.failed || byName(a, b));\n  const from = fresh.length ? parseInt(sha256(started_at).slice(0, 8), 16) % fresh.length : 0;\n  const queue = [...fresh.slice(from), ...fresh.slice(0, from), ...again];\n  return Object.assign(n, { work: queue.slice(0, limit), to_read: queue.length, failed_before: again.length, originals: seen.size });\n}\n\n/** One page as pdf.js gives it, as plain text: NFC, the Latin ligatures as letters, no soft hyphen or\n *  zero-width character, one space between words, no spaces at the ends of a line, at most one empty\n *  line in a row. Every control character that breaks a line is a line break, any other becomes\n *  U+FFFD, a glyph the document gives no character for, and counts as unreadable. Words and their\n *  order stay as the document has them. */\nfunction normalizePage(page) {\n  return String(page === null || page === undefined ? '' : page)\n    .replace(/[\\uFB00-\\uFB06]/g, (c) => c.normalize('NFKC'))\n    .normalize('NFC')\n    .replace(/\\r\\n?|[\\u000B\\u000C\\u0085\\u2028\\u2029]/g, '\\n')\n    .replace(/[\\u00AD\\u200B-\\u200F\\u2060\\uFEFF]/g, '')\n    .replace(/[\\u0000-\\u0008\\u000E-\\u001F\\u007F-\\u009F]/g, '\\uFFFD')\n    .replace(/[^\\S\\n]+/g, ' ')\n    .replace(/ ?\\n ?/g, '\\n')\n    .replace(/\\n{3,}/g, '\\n\\n')\n    .trim();\n}\n\n/** What a `testo` is, from the text alone (its pages are kept apart by a form feed): the letters and\n *  the readable share of each page, the pages without a text of their own, and `testo` or `scansione`\n *  (no page holds a text: it would take an OCR). A file whose `testo` comes from this `normalizePage`\n *  is classified again from here when only these rules change. */\nfunction classify(testo) {\n  const pagine = testo.split('\\f').map((p) => {\n    const visible = (p.match(/\\S/gu) || []).length;\n    const readable = (p.match(/[\\p{L}\\p{M}\\p{N}\\p{P}\\p{Sc}\\p{Sm}]/gu) || []).length;\n    return { lettere: (p.match(/\\p{L}/gu) || []).length, leggibile: visible ? Math.floor((readable / visible) * 1000) / 1000 : null };\n  });\n  const pagine_senza_testo = pagine.map((p, i) => (p.lettere >= MIN_LETTERS && p.leggibile >= MIN_READABLE ? 0 : i + 1)).filter(Boolean);\n  return { esito: pagine_senza_testo.length === pagine.length ? 'scansione' : 'testo', pagine_senza_testo, pagine_misure: pagine };\n}\n\n/** Stage 'text': the answer of «Extract from File» for one downloaded original becomes its file of\n *  testi/. `esito` is `testo` or `scansione` (`classify`), `illeggibile` (the bytes are those of the\n *  original and the tool cannot read them, so another time would end the same way) or `errore` (the\n *  original did not download, its bytes are not those its name says, or the run failed). An `errore`\n *  writes a mark without a text, and the original is read again (`selectOriginals`). */\nfunction textRecord({ original_name, sha256: sha, pages, numpages, tool_version, error, extraction, extracted_at, workflow, workflow_version }) {\n  const o = parseOriginalName(original_name);\n  if (!o) throw new Error(`not the name of an original: ${JSON.stringify(original_name)}`);\n  const why = typeof error === 'string' && error.trim() !== '' ? error.trim().slice(0, 200) : null;\n  if (!isSha256(sha) && !(why && !sha)) throw new Error('sha256 must be the 64 hex digits of the downloaded file');\n  if (!isInstant(extracted_at)) throw new Error('extracted_at must be a UTC instant');\n  if (typeof workflow !== 'string' || !workflow.startsWith('staging_')) throw new Error('workflow must name the staging_ workflow');\n  if (typeof workflow_version !== 'string' || !workflow_version.trim()) throw new Error('workflow_version must name the version');\n  const base = { archive_id: o.archive_id, originale: `originali/${original_name}` };\n  const provenienza = { estratto_at: extracted_at, workflow, workflow_version };\n  const failed = (reason) => ({ archive_id: o.archive_id, esito: 'errore', reason, text_file_name: textFileName(o.stem, o.sha16, extraction, 'errore', extracted_at),\n    text_record: Object.assign({}, base, { esito: 'errore', errore: reason, provenienza }) });\n  if (!sha) return failed(`the original did not download: ${why}`.slice(0, 200));\n  if (sha.slice(0, 16) !== o.sha16) return failed('the bytes are not those of the original');\n  if (why && RUN_ERROR.test(error)) return failed(why);\n  if (!why && !(Array.isArray(pages) && pages.length > 0 && pages.length === numpages)) return failed('the extraction did not give every page');\n  const testo = why ? '' : pages.map(normalizePage).join('\\f');\n  const c = why ? { esito: 'illeggibile', pagine_senza_testo: [], pagine_misure: [] } : classify(testo);\n  return {\n    archive_id: o.archive_id,\n    esito: c.esito,\n    reason: why,\n    text_file_name: textFileName(o.stem, o.sha16, extraction, c.esito),\n    text_record: Object.assign(base, {\n      originale_sha256: sha,\n      estrazione: extraction,\n      esito: c.esito,\n      errore: why,\n      pagine: why ? null : pages.length,\n      pagine_senza_testo: c.pagine_senza_testo,\n      pagine_misure: c.pagine_misure,\n      caratteri: testo.split('\\f').reduce((k, p) => k + [...p].length, 0),\n      testo,\n      testo_sha256: sha256(testo),\n      strumento: TOOL,\n      strumento_versione: tool_version === undefined || tool_version === null ? null : String(tool_version),\n      regole: RULES_VERSION,\n      provenienza,\n      costo: null,\n    }),\n  };\n}\n\n/** Stage 'log': the register of one run, `letture/attiweb_testi_<start>.json`: how many originals\n *  had a text, were scans, could not be read or failed, and how many are left. */\nfunction textLog({ started_at, finished_at, workflow, workflow_version, execution_id, selection, outcomes }) {\n  if (!isInstant(started_at) || !isInstant(finished_at)) throw new Error('started_at and finished_at must be UTC instants');\n  if (!Array.isArray(outcomes)) throw new Error('outcomes must list the originals of the run');\n  const s = selection || {};\n  if (!Number.isSafeInteger(s.to_read)) throw new Error('selection must be the counts of the stage select');\n  const count = (esito) => outcomes.filter((o) => o && o.esito === esito).length;\n  const written = count('testo') + count('scansione') + count('illeggibile');\n  return {\n    name: `attiweb_testi_${compact(started_at)}.json`,\n    log: {\n      started_at, finished_at, workflow, workflow_version, execution_id: execution_id || null,\n      strumento: TOOL, regole: RULES_VERSION,\n      originali: s.originals, gia_letti: s.already_read, senza_record: s.without_record, copie: s.copies,\n      senza_dimensione: s.no_size, troppo_grandi: s.too_large, lasciati: s.given_up, da_leggere: s.to_read, da_riprovare: s.failed_before,\n      scritti: written, testo: count('testo'), scansione: count('scansione'), illeggibile: count('illeggibile'),\n      errore: count('errore'), non_letti: count('non_letto'), rimasti: s.to_read - written,\n      documenti: outcomes.filter((o) => o && o.esito !== 'non_letto').map((o) => ({ archive_id: o.archive_id, esito: o.esito,\n        pagine: o.pagine === undefined ? null : o.pagine, senza_testo: o.senza_testo === undefined ? null : o.senza_testo,\n        caratteri: o.caratteri === undefined ? null : o.caratteri, motivo: o.reason || null })),\n    },\n  };\n}\n\n/* ----- context switch: module under plain Node, adapter inside n8n ------- */\n\nif (typeof $input === 'undefined') {\n  module.exports = { TOOL, RULES_VERSION, MIN_LETTERS, MIN_READABLE, MAX_BYTES, MAX_TRIES, FOLDER_MARK, parseOriginalName, textFileName,\n    currentTexts, selectOriginals, normalizePage, classify, textRecord, textLog };\n  return;\n}\n\n/* n8n Code node, \"Run Once for Each Item\" — the per-item adapter (see the header). A Drive search\n * that finds nothing gives one empty item, so its names are filtered here. */\nif ($json.stage === 'select') {\n  $json.selection = selectOriginals({ record_names: ($json.record_names || []).filter(Boolean),\n    originals: ($json.originals || []).filter((f) => f && f.name), text_names: ($json.text_names || []).filter(Boolean),\n    limit: $json.limit, started_at: $json.started_at, extraction: $json.extraction });\n  $json.work = $json.selection.work;\n  delete $json.selection.work;\n  delete $json.record_names;\n  delete $json.originals;\n  delete $json.text_names;\n} else if ($json.stage === 'text') {\n  Object.assign($json, textRecord($json));\n  delete $json.pages;\n} else if ($json.stage === 'log') {\n  Object.assign($json, textLog($json));\n  delete $json.outcomes;\n} else {\n  throw new Error(`stage ${JSON.stringify($json.stage)} is not a step of archive-text.js`);\n}\nreturn $input.item;\n"
+      }
+    },
+    {
+      "id": "96d6d96a-5c34-51c6-9663-1c723d69082f",
+      "name": "C'è da leggere?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2000,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "1194cb0b-882e-5033-8747-ca5f957d7141",
+              "leftValue": "={{ $json.work.length > 0 }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "392d983c-0fc0-5364-b8ec-6e7ab4716c50",
+      "name": "Resta indietro qualcosa?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2200,
+        -400
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "67feb5b5-ac55-5470-be8e-bb860ad8fe51",
+              "leftValue": "={{ $json.selection.given_up + $json.selection.too_large + $json.selection.no_size > 0 }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "82455148-8864-5147-9fd4-493ad85ad661",
+      "name": "Da leggere",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        2200,
+        0
+      ],
+      "parameters": {
+        "fieldToSplitOut": "work",
+        "include": "noOtherFields",
+        "options": {}
+      }
+    },
+    {
+      "id": "9294f690-8254-510a-bb79-110d71cc0b2f",
+      "name": "Documenti",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        2400,
+        0
+      ],
+      "parameters": {
+        "batchSize": 1,
+        "options": {}
+      }
+    },
+    {
+      "id": "447243a1-48b9-52c8-a7d4-75ddb3b06a7b",
+      "name": "Entro il tempo?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2600,
+        200
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "ffa8003e-99a3-5390-8a04-274cbd2d13d4",
+              "leftValue": "={{ $now.toMillis() - DateTime.fromISO($('Inizio').first().json.started_at).toMillis() < $('Inizio').first().json.budget_ms }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "68538130-3fed-5f1f-97b7-a73738efca5f",
+      "name": "Scarica PDF",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "retryOnFail": true,
+      "maxTries": 5,
+      "waitBetweenTries": 5000,
+      "onError": "continueErrorOutput",
+      "position": [
+        2800,
+        200
+      ],
+      "parameters": {
+        "operation": "download",
+        "fileId": {
+          "__rl": true,
+          "value": "={{ $json.file_id }}",
+          "mode": "id"
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "7nJkjb7aldPHyXv4",
+          "name": "Google Drive account"
+        }
+      }
+    },
+    {
+      "id": "470b4cf0-59a7-5a1e-8d1d-0e24dbbd1ed7",
+      "name": "Impronta",
+      "type": "n8n-nodes-base.crypto",
+      "typeVersion": 1,
+      "position": [
+        3000,
+        100
+      ],
+      "parameters": {
+        "action": "hash",
+        "type": "SHA256",
+        "binaryData": true,
+        "binaryPropertyName": "data",
+        "dataPropertyName": "sha256",
+        "encoding": "hex"
+      }
+    },
+    {
+      "id": "f7c43301-e1d1-5b54-9b8c-fc38c9948861",
+      "name": "Estrai testo",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "onError": "continueRegularOutput",
+      "position": [
+        3000,
+        300
+      ],
+      "parameters": {
+        "operation": "pdf",
+        "binaryPropertyName": "data",
+        "options": {
+          "joinPages": false
+        }
+      }
+    },
+    {
+      "id": "2a88faf0-f34f-556d-b9dd-ccaa5c395c5e",
+      "name": "Unisci",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [
+        3200,
+        200
+      ],
+      "parameters": {
+        "mode": "combine",
+        "combineBy": "combineByPosition",
+        "options": {}
+      }
+    },
+    {
+      "id": "810b7643-2254-5f56-b999-8964a8e71acc",
+      "name": "Prepara testo",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        3400,
+        200
+      ],
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "8910d9c5-0986-5d6a-9b5b-2b4ce0df83ed",
+              "name": "stage",
+              "value": "text",
+              "type": "string"
+            },
+            {
+              "id": "eea29c0b-809e-5fc7-903b-0b6e651b20d9",
+              "name": "original_name",
+              "value": "={{ $('Documenti').first().json.original_name }}",
+              "type": "string"
+            },
+            {
+              "id": "3d913719-8db5-58ed-a45d-4f9f31cadf52",
+              "name": "sha256",
+              "value": "={{ $json.sha256 || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "8336076f-5d81-5d9b-932b-9cb919334b55",
+              "name": "pages",
+              "value": "={{ Array.isArray($json.text) ? $json.text : [] }}",
+              "type": "array"
+            },
+            {
+              "id": "94e29a4c-d406-51df-9262-db3999cc0949",
+              "name": "numpages",
+              "value": "={{ $json.numpages || 0 }}",
+              "type": "number"
+            },
+            {
+              "id": "4cff732a-6859-571f-bc80-20f5506c3dcf",
+              "name": "tool_version",
+              "value": "={{ $json.version || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "d4433d1c-da72-5e15-b8ff-e57c6b9379b5",
+              "name": "error",
+              "value": "={{ $json.error ? String($json.error.message || $json.error) : '' }}",
+              "type": "string"
+            },
+            {
+              "id": "fe295268-7794-535e-a3bf-78d7a6eb15b6",
+              "name": "extraction",
+              "value": "={{ $('Inizio').first().json.extraction }}",
+              "type": "number"
+            },
+            {
+              "id": "69428129-fb30-57e7-847e-460e5d742d01",
+              "name": "extracted_at",
+              "value": "={{ $now.toUTC().toISO() }}",
+              "type": "string"
+            },
+            {
+              "id": "e756a24d-8026-5ebe-8a60-723f0919dbe0",
+              "name": "workflow",
+              "value": "={{ $('Inizio').first().json.workflow }}",
+              "type": "string"
+            },
+            {
+              "id": "7b301998-f895-5b04-b768-44404d374e08",
+              "name": "workflow_version",
+              "value": "={{ $('Inizio').first().json.workflow_version }}",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": false,
+        "options": {}
+      }
+    },
+    {
+      "id": "316001d7-281f-5d49-bd87-cd48676f8ede",
+      "name": "Testo",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3600,
+        200
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "/**\n * archive-text.js — workstream D: the text of an original PDF of the private history archive, with\n * no model and no OCR. The text is a file of its own in testi/, tied to the original by `archive_id`\n * and `originale_sha256` (DEC-051; docs/pilota/CONTRATTI.md, «Lo storico»): the record does not change.\n * Acceptance: tests/test_archive_text.js (T-D-testo-*).\n *\n * ONE SOURCE, TWO CONTEXTS (code-nodes/README.md): under plain Node `$input` is undefined, so the\n * tail exports and stops; inside the n8n Code node (\"Run Once for Each Item\") the same file runs\n * its adapter. The extraction itself is n8n's own «Extract from File» node, page by page. `stage`\n * on the item says which step it takes:\n *   - 'select': the originals of recorded documents that have no text file yet, within the limit;\n *   - 'text': the answer of the extraction becomes the file to write in testi/;\n *   - 'log': the outcomes of a run become its register, which never carries a text.\n */\n\n'use strict';\n\nconst crypto = require('crypto');\n\nconst TOOL = 'n8n Extract from File (pdf.js)';\n/** The version of `normalizePage` and `classify`: a change of either raises it. A new `classify` reads\n *  the `testo` a file already holds; a new tool or a new `normalizePage` needs the PDF again, because\n *  what the older one left out is not in the file: a higher `extraction` in «Inizio», and every\n *  original gets a second file beside the first; `currentTexts` says which one counts. */\nconst RULES_VERSION = '2';\n/** A page with fewer letters than this has no text of its own. In the 798 texts of 24 December 2026 a\n *  page with only a footer, a stamp or signatures has at most 111, the shortest page with a text 138. */\nconst MIN_LETTERS = 120;\n/** A page whose readable share is lower is glyphs without their characters, not a text. The lowest\n *  share in 468 of those texts is 0.983. */\nconst MIN_READABLE = 0.9;\n/** An original past this size is not opened: it could bring the run down, and it is counted. */\nconst MAX_BYTES = 20 * 1024 * 1024;\n/** After so many failed readings an original is left where it is, and counted. */\nconst MAX_TRIES = 3;\n/** A file testi/ always holds: a listing without it is a reading that failed, not an empty folder. */\nconst FOLDER_MARK = 'testi_LEGGIMI.json';\n/** The errors of the run, not of the PDF: once the bytes are proved to be those of the original, any\n *  other error is the PDF's own and would come back at every reading. */\nconst RUN_ERROR = /memory|heap|allocation failed|typed array length|time[d ]?-? ?out|\\b(?:ECONN\\w+|ENOTFOUND|ENOENT|ENOSPC|ENOMEM|EMFILE|ENFILE|EPIPE|EAI_AGAIN)\\b|connection|socket|network|abort|cancell?ed|worker|task runner|no binary/i;\n\nconst sha256 = (text) => crypto.createHash('sha256').update(text, 'utf8').digest('hex');\n/** An instant as the names of the registers carry it: 20261224T010000Z. */\nconst compact = (at) => `${at.slice(0, 19).replace(/[-:]/g, '')}Z`;\nconst isSha256 = (v) => typeof v === 'string' && /^[0-9a-f]{64}$/.test(v);\nconst isInstant = (v) => typeof v === 'string' && /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?Z$/.test(v) && !Number.isNaN(Date.parse(v));\n\n/** The name code-nodes/archive-record.js gives an original (`originale`), read back:\n *  `<stem>__<first 16 of its SHA-256>.pdf`; null for any other file of originali/. */\nfunction parseOriginalName(name) {\n  const mm = typeof name === 'string' && /^(roma__arc__.+)__([0-9a-f]{16})\\.pdf$/.exec(name);\n  if (!mm) return null;\n  return { stem: mm[1], sha16: mm[2], archive_id: `qn:${mm[1].split('__').join(':')}` };\n}\n\n/** What the name of a file of testi/ says of its `esito`, from what counts least; a text says nothing.\n *  (The one scan written before this rule has the plain name; its `esito` is in the file.) */\nconst ESITI = ['illeggibile', 'scansione', 'testo'];\n\n/** The names in testi/, `n` being the extraction of the run that wrote them: a text is\n *  `<stem>__<sha16>__t<n>.json`, an original without one `<stem>__<sha16>__t<n>_scansione.json` or\n *  `..._illeggibile.json`, the mark of a reading that failed `<stem>__<sha16>__t<n>_errore_<instant>.json`.\n *  Never `__v`, which names the versions of a record. */\nfunction textFileName(stem, sha16, extraction, esito, at) {\n  if (!Number.isSafeInteger(extraction) || extraction < 1) throw new Error('extraction must be a whole number from 1');\n  const tail = { testo: '', scansione: '_scansione', illeggibile: '_illeggibile', errore: `_errore_${compact(at || '')}` }[esito];\n  return `${stem}__${sha16}__t${extraction}${tail}.json`;\n}\n\n/** One name of testi/, read back; null for any other file. */\nfunction parseTextName(name) {\n  const mm = typeof name === 'string' && /^(roma__arc__.+__[0-9a-f]{16})__t([1-9][0-9]*)(?:_(scansione|illeggibile)|_(errore)_\\d{8}T\\d{6}Z)?\\.json$/.exec(name);\n  return mm ? { original: mm[1], extraction: Number(mm[2]), esito: mm[3] || mm[4] || 'testo' } : null;\n}\n\n/** The file that counts for each original, `<stem>__<sha16>` -> its name: the text of the highest\n *  extraction; without any text the highest scan, then the highest `illeggibile`; never a mark. So a\n *  later reading that finds no text does not hide the text an earlier one wrote. Whoever reads\n *  testi/ takes its files from here. */\nfunction currentTexts(names) {\n  const best = new Map();\n  const order = (a, b) => ESITI.indexOf(a.esito) - ESITI.indexOf(b.esito) || a.extraction - b.extraction;\n  for (const name of names) {\n    const t = parseTextName(name);\n    if (!t || t.esito === 'errore') continue;\n    const other = best.get(t.original);\n    if (!other || order(t, parseTextName(other)) > 0) best.set(t.original, name);\n  }\n  return best;\n}\n\n/** Stage 'select': the originals to read, those that no run of this `extraction` or a higher one read.\n *  An original counts once however many copies of it Drive holds (a download stopped between the PDF\n *  and its record is repeated the next day), and only when its document has a record; the name of a\n *  record does not say of which original it is, so a second original of a recorded document is read.\n *  The originals never tried come first, from a point that changes with the start of the run: one\n *  that brings a run down does not stop the others for ever. Those that failed come after, the fewest\n *  failures first, up to MAX_TRIES. An original Drive gives no size for is not opened, and is counted. */\nfunction selectOriginals({ record_names, originals, text_names, limit, started_at, extraction }) {\n  if (!Array.isArray(record_names) || !Array.isArray(originals) || !Array.isArray(text_names)) {\n    throw new Error('record_names, originals and text_names must be lists ([] for none)');\n  }\n  if (!Number.isSafeInteger(limit) || limit < 1) throw new Error('limit must be a whole number from 1');\n  if (!Number.isSafeInteger(extraction) || extraction < 1) throw new Error('extraction must be a whole number from 1');\n  if (!isInstant(started_at)) throw new Error('started_at must be a UTC instant');\n  const recorded = new Set();\n  for (const n of record_names) {\n    const mm = typeof n === 'string' && /^(.+)__v[1-9][0-9]*\\.json$/.exec(n);\n    if (mm) recorded.add(mm[1]);\n  }\n  // An empty listing of the records with originals in the folder is a reading that failed.\n  if (recorded.size === 0 && originals.length > 0) throw new Error('no record in D Storico/: the listing did not read');\n  if (!text_names.includes(FOLDER_MARK)) throw new Error(`no ${FOLDER_MARK} in testi/: the listing did not read`);\n  const done = new Set();\n  const tries = new Map();\n  for (const t of text_names.map(parseTextName)) {\n    if (!t || t.extraction < extraction) continue; // an older reading is done again\n    if (t.esito === 'errore') tries.set(t.original, (tries.get(t.original) || 0) + 1);\n    else done.add(t.original);\n  }\n  const seen = new Set();\n  const fresh = [];\n  const again = [];\n  const n = { already_read: 0, without_record: 0, copies: 0, no_size: 0, too_large: 0, given_up: 0 };\n  for (const f of originals) {\n    const o = f && parseOriginalName(f.name);\n    if (!o) continue;\n    const key = `${o.stem}__${o.sha16}`;\n    if (seen.has(key)) { n.copies += 1; continue; }\n    seen.add(key);\n    if (!recorded.has(o.stem)) { n.without_record += 1; continue; }\n    if (done.has(key)) { n.already_read += 1; continue; }\n    if (typeof f.id !== 'string' || !f.id) throw new Error(`original ${f.name} without its Drive id`);\n    const size = Number(f.size);\n    if (!(size > 0)) { n.no_size += 1; continue; }\n    if (size > MAX_BYTES) { n.too_large += 1; continue; }\n    const failed = tries.get(key) || 0;\n    if (failed >= MAX_TRIES) { n.given_up += 1; continue; }\n    (failed ? again : fresh).push({ file_id: f.id, original_name: f.name, archive_id: o.archive_id, failed });\n  }\n  const byName = (a, b) => (a.original_name < b.original_name ? -1 : 1);\n  fresh.sort(byName);\n  again.sort((a, b) => a.failed - b.failed || byName(a, b));\n  const from = fresh.length ? parseInt(sha256(started_at).slice(0, 8), 16) % fresh.length : 0;\n  const queue = [...fresh.slice(from), ...fresh.slice(0, from), ...again];\n  return Object.assign(n, { work: queue.slice(0, limit), to_read: queue.length, failed_before: again.length, originals: seen.size });\n}\n\n/** One page as pdf.js gives it, as plain text: NFC, the Latin ligatures as letters, no soft hyphen or\n *  zero-width character, one space between words, no spaces at the ends of a line, at most one empty\n *  line in a row. Every control character that breaks a line is a line break, any other becomes\n *  U+FFFD, a glyph the document gives no character for, and counts as unreadable. Words and their\n *  order stay as the document has them. */\nfunction normalizePage(page) {\n  return String(page === null || page === undefined ? '' : page)\n    .replace(/[\\uFB00-\\uFB06]/g, (c) => c.normalize('NFKC'))\n    .normalize('NFC')\n    .replace(/\\r\\n?|[\\u000B\\u000C\\u0085\\u2028\\u2029]/g, '\\n')\n    .replace(/[\\u00AD\\u200B-\\u200F\\u2060\\uFEFF]/g, '')\n    .replace(/[\\u0000-\\u0008\\u000E-\\u001F\\u007F-\\u009F]/g, '\\uFFFD')\n    .replace(/[^\\S\\n]+/g, ' ')\n    .replace(/ ?\\n ?/g, '\\n')\n    .replace(/\\n{3,}/g, '\\n\\n')\n    .trim();\n}\n\n/** What a `testo` is, from the text alone (its pages are kept apart by a form feed): the letters and\n *  the readable share of each page, the pages without a text of their own, and `testo` or `scansione`\n *  (no page holds a text: it would take an OCR). A file whose `testo` comes from this `normalizePage`\n *  is classified again from here when only these rules change. */\nfunction classify(testo) {\n  const pagine = testo.split('\\f').map((p) => {\n    const visible = (p.match(/\\S/gu) || []).length;\n    const readable = (p.match(/[\\p{L}\\p{M}\\p{N}\\p{P}\\p{Sc}\\p{Sm}]/gu) || []).length;\n    return { lettere: (p.match(/\\p{L}/gu) || []).length, leggibile: visible ? Math.floor((readable / visible) * 1000) / 1000 : null };\n  });\n  const pagine_senza_testo = pagine.map((p, i) => (p.lettere >= MIN_LETTERS && p.leggibile >= MIN_READABLE ? 0 : i + 1)).filter(Boolean);\n  return { esito: pagine_senza_testo.length === pagine.length ? 'scansione' : 'testo', pagine_senza_testo, pagine_misure: pagine };\n}\n\n/** Stage 'text': the answer of «Extract from File» for one downloaded original becomes its file of\n *  testi/. `esito` is `testo` or `scansione` (`classify`), `illeggibile` (the bytes are those of the\n *  original and the tool cannot read them, so another time would end the same way) or `errore` (the\n *  original did not download, its bytes are not those its name says, or the run failed). An `errore`\n *  writes a mark without a text, and the original is read again (`selectOriginals`). */\nfunction textRecord({ original_name, sha256: sha, pages, numpages, tool_version, error, extraction, extracted_at, workflow, workflow_version }) {\n  const o = parseOriginalName(original_name);\n  if (!o) throw new Error(`not the name of an original: ${JSON.stringify(original_name)}`);\n  const why = typeof error === 'string' && error.trim() !== '' ? error.trim().slice(0, 200) : null;\n  if (!isSha256(sha) && !(why && !sha)) throw new Error('sha256 must be the 64 hex digits of the downloaded file');\n  if (!isInstant(extracted_at)) throw new Error('extracted_at must be a UTC instant');\n  if (typeof workflow !== 'string' || !workflow.startsWith('staging_')) throw new Error('workflow must name the staging_ workflow');\n  if (typeof workflow_version !== 'string' || !workflow_version.trim()) throw new Error('workflow_version must name the version');\n  const base = { archive_id: o.archive_id, originale: `originali/${original_name}` };\n  const provenienza = { estratto_at: extracted_at, workflow, workflow_version };\n  const failed = (reason) => ({ archive_id: o.archive_id, esito: 'errore', reason, text_file_name: textFileName(o.stem, o.sha16, extraction, 'errore', extracted_at),\n    text_record: Object.assign({}, base, { esito: 'errore', errore: reason, provenienza }) });\n  if (!sha) return failed(`the original did not download: ${why}`.slice(0, 200));\n  if (sha.slice(0, 16) !== o.sha16) return failed('the bytes are not those of the original');\n  if (why && RUN_ERROR.test(error)) return failed(why);\n  if (!why && !(Array.isArray(pages) && pages.length > 0 && pages.length === numpages)) return failed('the extraction did not give every page');\n  const testo = why ? '' : pages.map(normalizePage).join('\\f');\n  const c = why ? { esito: 'illeggibile', pagine_senza_testo: [], pagine_misure: [] } : classify(testo);\n  return {\n    archive_id: o.archive_id,\n    esito: c.esito,\n    reason: why,\n    text_file_name: textFileName(o.stem, o.sha16, extraction, c.esito),\n    text_record: Object.assign(base, {\n      originale_sha256: sha,\n      estrazione: extraction,\n      esito: c.esito,\n      errore: why,\n      pagine: why ? null : pages.length,\n      pagine_senza_testo: c.pagine_senza_testo,\n      pagine_misure: c.pagine_misure,\n      caratteri: testo.split('\\f').reduce((k, p) => k + [...p].length, 0),\n      testo,\n      testo_sha256: sha256(testo),\n      strumento: TOOL,\n      strumento_versione: tool_version === undefined || tool_version === null ? null : String(tool_version),\n      regole: RULES_VERSION,\n      provenienza,\n      costo: null,\n    }),\n  };\n}\n\n/** Stage 'log': the register of one run, `letture/attiweb_testi_<start>.json`: how many originals\n *  had a text, were scans, could not be read or failed, and how many are left. */\nfunction textLog({ started_at, finished_at, workflow, workflow_version, execution_id, selection, outcomes }) {\n  if (!isInstant(started_at) || !isInstant(finished_at)) throw new Error('started_at and finished_at must be UTC instants');\n  if (!Array.isArray(outcomes)) throw new Error('outcomes must list the originals of the run');\n  const s = selection || {};\n  if (!Number.isSafeInteger(s.to_read)) throw new Error('selection must be the counts of the stage select');\n  const count = (esito) => outcomes.filter((o) => o && o.esito === esito).length;\n  const written = count('testo') + count('scansione') + count('illeggibile');\n  return {\n    name: `attiweb_testi_${compact(started_at)}.json`,\n    log: {\n      started_at, finished_at, workflow, workflow_version, execution_id: execution_id || null,\n      strumento: TOOL, regole: RULES_VERSION,\n      originali: s.originals, gia_letti: s.already_read, senza_record: s.without_record, copie: s.copies,\n      senza_dimensione: s.no_size, troppo_grandi: s.too_large, lasciati: s.given_up, da_leggere: s.to_read, da_riprovare: s.failed_before,\n      scritti: written, testo: count('testo'), scansione: count('scansione'), illeggibile: count('illeggibile'),\n      errore: count('errore'), non_letti: count('non_letto'), rimasti: s.to_read - written,\n      documenti: outcomes.filter((o) => o && o.esito !== 'non_letto').map((o) => ({ archive_id: o.archive_id, esito: o.esito,\n        pagine: o.pagine === undefined ? null : o.pagine, senza_testo: o.senza_testo === undefined ? null : o.senza_testo,\n        caratteri: o.caratteri === undefined ? null : o.caratteri, motivo: o.reason || null })),\n    },\n  };\n}\n\n/* ----- context switch: module under plain Node, adapter inside n8n ------- */\n\nif (typeof $input === 'undefined') {\n  module.exports = { TOOL, RULES_VERSION, MIN_LETTERS, MIN_READABLE, MAX_BYTES, MAX_TRIES, FOLDER_MARK, parseOriginalName, textFileName,\n    currentTexts, selectOriginals, normalizePage, classify, textRecord, textLog };\n  return;\n}\n\n/* n8n Code node, \"Run Once for Each Item\" — the per-item adapter (see the header). A Drive search\n * that finds nothing gives one empty item, so its names are filtered here. */\nif ($json.stage === 'select') {\n  $json.selection = selectOriginals({ record_names: ($json.record_names || []).filter(Boolean),\n    originals: ($json.originals || []).filter((f) => f && f.name), text_names: ($json.text_names || []).filter(Boolean),\n    limit: $json.limit, started_at: $json.started_at, extraction: $json.extraction });\n  $json.work = $json.selection.work;\n  delete $json.selection.work;\n  delete $json.record_names;\n  delete $json.originals;\n  delete $json.text_names;\n} else if ($json.stage === 'text') {\n  Object.assign($json, textRecord($json));\n  delete $json.pages;\n} else if ($json.stage === 'log') {\n  Object.assign($json, textLog($json));\n  delete $json.outcomes;\n} else {\n  throw new Error(`stage ${JSON.stringify($json.stage)} is not a step of archive-text.js`);\n}\nreturn $input.item;\n"
+      }
+    },
+    {
+      "id": "c2ebf328-d4c8-589e-814e-da97c6c29a97",
+      "name": "Contenuto testo",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        3800,
+        200
+      ],
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "f0ee1259-be3e-5296-8589-7bd1e15f3bba",
+              "name": "name",
+              "value": "={{ $json.text_file_name }}",
+              "type": "string"
+            },
+            {
+              "id": "385c51d7-ed49-5ab6-ae26-301e84584a16",
+              "name": "text",
+              "value": "={{ JSON.stringify($json.text_record, null, 1) }}",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": false,
+        "options": {}
+      }
+    },
+    {
+      "id": "d73c0c24-9ed7-5ddd-9cfc-eb18a1b6dc0c",
+      "name": "File testo",
+      "type": "n8n-nodes-base.convertToFile",
+      "typeVersion": 1.1,
+      "position": [
+        4000,
+        200
+      ],
+      "parameters": {
+        "operation": "toText",
+        "sourceProperty": "text",
+        "options": {
+          "fileName": "={{ $json.name }}"
+        }
+      }
+    },
+    {
+      "id": "9b2b10ee-883c-5a27-abbf-252757f17d4c",
+      "name": "Salva testo",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "retryOnFail": true,
+      "maxTries": 5,
+      "waitBetweenTries": 5000,
+      "position": [
+        4200,
+        200
+      ],
+      "parameters": {
+        "name": "={{ $binary.data.fileName }}",
+        "driveId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "My Drive"
+        },
+        "folderId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "1IDKA7iRqgRTa3WRIT4nAtaP9qLvnWbQd"
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "7nJkjb7aldPHyXv4",
+          "name": "Google Drive account"
+        }
+      }
+    },
+    {
+      "id": "97ae14e0-d250-59d2-9b1b-77295a63609c",
+      "name": "Scritto",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        4400,
+        200
+      ],
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "2585af35-9306-555c-8f6e-12038e7fc1f8",
+              "name": "archive_id",
+              "value": "={{ $('Testo').item.json.archive_id }}",
+              "type": "string"
+            },
+            {
+              "id": "6332b7c6-1451-5f54-961b-2fc6ff722c3b",
+              "name": "esito",
+              "value": "={{ $('Testo').item.json.esito }}",
+              "type": "string"
+            },
+            {
+              "id": "5890dd20-a285-5d23-add1-a493ae4dde3b",
+              "name": "reason",
+              "value": "={{ $('Testo').item.json.reason || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "c4c5325b-b27a-5c5c-b0c8-dbdec1560abc",
+              "name": "pagine",
+              "value": "={{ $('Testo').item.json.text_record.pagine || 0 }}",
+              "type": "number"
+            },
+            {
+              "id": "0febedca-fbcb-52f8-8ed5-d43ff14bec2c",
+              "name": "senza_testo",
+              "value": "={{ ($('Testo').item.json.text_record.pagine_senza_testo || []).length }}",
+              "type": "number"
+            },
+            {
+              "id": "6d8cce3c-4a03-5e4d-8dd5-612be1d14a4b",
+              "name": "caratteri",
+              "value": "={{ $('Testo').item.json.text_record.caratteri || 0 }}",
+              "type": "number"
+            }
+          ]
+        },
+        "includeOtherFields": false,
+        "options": {}
+      }
+    },
+    {
+      "id": "e503971d-2254-55a7-b406-2808ab634c8b",
+      "name": "Non letto",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2800,
+        500
+      ],
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "44c58930-0d3a-535c-88ff-7bb2774405e5",
+              "name": "archive_id",
+              "value": "={{ $json.archive_id }}",
+              "type": "string"
+            },
+            {
+              "id": "df830beb-5397-57d3-bc59-c6464a7ef260",
+              "name": "esito",
+              "value": "non_letto",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": false,
+        "options": {}
+      }
+    },
+    {
+      "id": "3c996ab5-dcb2-55d3-8f74-9ccd3d35a643",
+      "name": "Esiti",
+      "type": "n8n-nodes-base.aggregate",
+      "typeVersion": 1,
+      "position": [
+        2600,
+        -200
+      ],
+      "parameters": {
+        "aggregate": "aggregateAllItemData",
+        "destinationFieldName": "outcomes",
+        "options": {}
+      }
+    },
+    {
+      "id": "1c0272c9-5bd5-5dff-abd2-106466560426",
+      "name": "Prepara registro",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2800,
+        -200
+      ],
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "18093ea0-30b2-5f8f-bfb2-ab27a760ff5c",
+              "name": "stage",
+              "value": "log",
+              "type": "string"
+            },
+            {
+              "id": "8348b704-8f90-5159-87c2-ef5dc07fd341",
+              "name": "started_at",
+              "value": "={{ $('Inizio').first().json.started_at }}",
+              "type": "string"
+            },
+            {
+              "id": "11af1301-6e03-5352-9d74-04a4fe01fc5d",
+              "name": "finished_at",
+              "value": "={{ $now.toUTC().toISO() }}",
+              "type": "string"
+            },
+            {
+              "id": "5b2cca27-4aba-55d2-9102-7f0e69a06256",
+              "name": "workflow",
+              "value": "={{ $('Inizio').first().json.workflow }}",
+              "type": "string"
+            },
+            {
+              "id": "af907a3d-56f9-533d-9cae-2debb0322170",
+              "name": "workflow_version",
+              "value": "={{ $('Inizio').first().json.workflow_version }}",
+              "type": "string"
+            },
+            {
+              "id": "95a9b44d-d8af-5d25-9ffd-80a68d18c0e1",
+              "name": "execution_id",
+              "value": "={{ $execution.id }}",
+              "type": "string"
+            },
+            {
+              "id": "b10d9ec1-dc8f-56f5-87e3-14b44ee5a185",
+              "name": "selection",
+              "value": "={{ $('Scelta').first().json.selection }}",
+              "type": "object"
+            },
+            {
+              "id": "8a0d8ef9-3e85-5bd7-9396-2abb2d5275e7",
+              "name": "outcomes",
+              "value": "={{ $json.outcomes || [] }}",
+              "type": "array"
+            }
+          ]
+        },
+        "includeOtherFields": false,
+        "options": {}
+      }
+    },
+    {
+      "id": "4ed44c3e-f6f6-5633-91e1-4f33db7be728",
+      "name": "Registro",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3000,
+        -200
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "/**\n * archive-text.js — workstream D: the text of an original PDF of the private history archive, with\n * no model and no OCR. The text is a file of its own in testi/, tied to the original by `archive_id`\n * and `originale_sha256` (DEC-051; docs/pilota/CONTRATTI.md, «Lo storico»): the record does not change.\n * Acceptance: tests/test_archive_text.js (T-D-testo-*).\n *\n * ONE SOURCE, TWO CONTEXTS (code-nodes/README.md): under plain Node `$input` is undefined, so the\n * tail exports and stops; inside the n8n Code node (\"Run Once for Each Item\") the same file runs\n * its adapter. The extraction itself is n8n's own «Extract from File» node, page by page. `stage`\n * on the item says which step it takes:\n *   - 'select': the originals of recorded documents that have no text file yet, within the limit;\n *   - 'text': the answer of the extraction becomes the file to write in testi/;\n *   - 'log': the outcomes of a run become its register, which never carries a text.\n */\n\n'use strict';\n\nconst crypto = require('crypto');\n\nconst TOOL = 'n8n Extract from File (pdf.js)';\n/** The version of `normalizePage` and `classify`: a change of either raises it. A new `classify` reads\n *  the `testo` a file already holds; a new tool or a new `normalizePage` needs the PDF again, because\n *  what the older one left out is not in the file: a higher `extraction` in «Inizio», and every\n *  original gets a second file beside the first; `currentTexts` says which one counts. */\nconst RULES_VERSION = '2';\n/** A page with fewer letters than this has no text of its own. In the 798 texts of 24 December 2026 a\n *  page with only a footer, a stamp or signatures has at most 111, the shortest page with a text 138. */\nconst MIN_LETTERS = 120;\n/** A page whose readable share is lower is glyphs without their characters, not a text. The lowest\n *  share in 468 of those texts is 0.983. */\nconst MIN_READABLE = 0.9;\n/** An original past this size is not opened: it could bring the run down, and it is counted. */\nconst MAX_BYTES = 20 * 1024 * 1024;\n/** After so many failed readings an original is left where it is, and counted. */\nconst MAX_TRIES = 3;\n/** A file testi/ always holds: a listing without it is a reading that failed, not an empty folder. */\nconst FOLDER_MARK = 'testi_LEGGIMI.json';\n/** The errors of the run, not of the PDF: once the bytes are proved to be those of the original, any\n *  other error is the PDF's own and would come back at every reading. */\nconst RUN_ERROR = /memory|heap|allocation failed|typed array length|time[d ]?-? ?out|\\b(?:ECONN\\w+|ENOTFOUND|ENOENT|ENOSPC|ENOMEM|EMFILE|ENFILE|EPIPE|EAI_AGAIN)\\b|connection|socket|network|abort|cancell?ed|worker|task runner|no binary/i;\n\nconst sha256 = (text) => crypto.createHash('sha256').update(text, 'utf8').digest('hex');\n/** An instant as the names of the registers carry it: 20261224T010000Z. */\nconst compact = (at) => `${at.slice(0, 19).replace(/[-:]/g, '')}Z`;\nconst isSha256 = (v) => typeof v === 'string' && /^[0-9a-f]{64}$/.test(v);\nconst isInstant = (v) => typeof v === 'string' && /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?Z$/.test(v) && !Number.isNaN(Date.parse(v));\n\n/** The name code-nodes/archive-record.js gives an original (`originale`), read back:\n *  `<stem>__<first 16 of its SHA-256>.pdf`; null for any other file of originali/. */\nfunction parseOriginalName(name) {\n  const mm = typeof name === 'string' && /^(roma__arc__.+)__([0-9a-f]{16})\\.pdf$/.exec(name);\n  if (!mm) return null;\n  return { stem: mm[1], sha16: mm[2], archive_id: `qn:${mm[1].split('__').join(':')}` };\n}\n\n/** What the name of a file of testi/ says of its `esito`, from what counts least; a text says nothing.\n *  (The one scan written before this rule has the plain name; its `esito` is in the file.) */\nconst ESITI = ['illeggibile', 'scansione', 'testo'];\n\n/** The names in testi/, `n` being the extraction of the run that wrote them: a text is\n *  `<stem>__<sha16>__t<n>.json`, an original without one `<stem>__<sha16>__t<n>_scansione.json` or\n *  `..._illeggibile.json`, the mark of a reading that failed `<stem>__<sha16>__t<n>_errore_<instant>.json`.\n *  Never `__v`, which names the versions of a record. */\nfunction textFileName(stem, sha16, extraction, esito, at) {\n  if (!Number.isSafeInteger(extraction) || extraction < 1) throw new Error('extraction must be a whole number from 1');\n  const tail = { testo: '', scansione: '_scansione', illeggibile: '_illeggibile', errore: `_errore_${compact(at || '')}` }[esito];\n  return `${stem}__${sha16}__t${extraction}${tail}.json`;\n}\n\n/** One name of testi/, read back; null for any other file. */\nfunction parseTextName(name) {\n  const mm = typeof name === 'string' && /^(roma__arc__.+__[0-9a-f]{16})__t([1-9][0-9]*)(?:_(scansione|illeggibile)|_(errore)_\\d{8}T\\d{6}Z)?\\.json$/.exec(name);\n  return mm ? { original: mm[1], extraction: Number(mm[2]), esito: mm[3] || mm[4] || 'testo' } : null;\n}\n\n/** The file that counts for each original, `<stem>__<sha16>` -> its name: the text of the highest\n *  extraction; without any text the highest scan, then the highest `illeggibile`; never a mark. So a\n *  later reading that finds no text does not hide the text an earlier one wrote. Whoever reads\n *  testi/ takes its files from here. */\nfunction currentTexts(names) {\n  const best = new Map();\n  const order = (a, b) => ESITI.indexOf(a.esito) - ESITI.indexOf(b.esito) || a.extraction - b.extraction;\n  for (const name of names) {\n    const t = parseTextName(name);\n    if (!t || t.esito === 'errore') continue;\n    const other = best.get(t.original);\n    if (!other || order(t, parseTextName(other)) > 0) best.set(t.original, name);\n  }\n  return best;\n}\n\n/** Stage 'select': the originals to read, those that no run of this `extraction` or a higher one read.\n *  An original counts once however many copies of it Drive holds (a download stopped between the PDF\n *  and its record is repeated the next day), and only when its document has a record; the name of a\n *  record does not say of which original it is, so a second original of a recorded document is read.\n *  The originals never tried come first, from a point that changes with the start of the run: one\n *  that brings a run down does not stop the others for ever. Those that failed come after, the fewest\n *  failures first, up to MAX_TRIES. An original Drive gives no size for is not opened, and is counted. */\nfunction selectOriginals({ record_names, originals, text_names, limit, started_at, extraction }) {\n  if (!Array.isArray(record_names) || !Array.isArray(originals) || !Array.isArray(text_names)) {\n    throw new Error('record_names, originals and text_names must be lists ([] for none)');\n  }\n  if (!Number.isSafeInteger(limit) || limit < 1) throw new Error('limit must be a whole number from 1');\n  if (!Number.isSafeInteger(extraction) || extraction < 1) throw new Error('extraction must be a whole number from 1');\n  if (!isInstant(started_at)) throw new Error('started_at must be a UTC instant');\n  const recorded = new Set();\n  for (const n of record_names) {\n    const mm = typeof n === 'string' && /^(.+)__v[1-9][0-9]*\\.json$/.exec(n);\n    if (mm) recorded.add(mm[1]);\n  }\n  // An empty listing of the records with originals in the folder is a reading that failed.\n  if (recorded.size === 0 && originals.length > 0) throw new Error('no record in D Storico/: the listing did not read');\n  if (!text_names.includes(FOLDER_MARK)) throw new Error(`no ${FOLDER_MARK} in testi/: the listing did not read`);\n  const done = new Set();\n  const tries = new Map();\n  for (const t of text_names.map(parseTextName)) {\n    if (!t || t.extraction < extraction) continue; // an older reading is done again\n    if (t.esito === 'errore') tries.set(t.original, (tries.get(t.original) || 0) + 1);\n    else done.add(t.original);\n  }\n  const seen = new Set();\n  const fresh = [];\n  const again = [];\n  const n = { already_read: 0, without_record: 0, copies: 0, no_size: 0, too_large: 0, given_up: 0 };\n  for (const f of originals) {\n    const o = f && parseOriginalName(f.name);\n    if (!o) continue;\n    const key = `${o.stem}__${o.sha16}`;\n    if (seen.has(key)) { n.copies += 1; continue; }\n    seen.add(key);\n    if (!recorded.has(o.stem)) { n.without_record += 1; continue; }\n    if (done.has(key)) { n.already_read += 1; continue; }\n    if (typeof f.id !== 'string' || !f.id) throw new Error(`original ${f.name} without its Drive id`);\n    const size = Number(f.size);\n    if (!(size > 0)) { n.no_size += 1; continue; }\n    if (size > MAX_BYTES) { n.too_large += 1; continue; }\n    const failed = tries.get(key) || 0;\n    if (failed >= MAX_TRIES) { n.given_up += 1; continue; }\n    (failed ? again : fresh).push({ file_id: f.id, original_name: f.name, archive_id: o.archive_id, failed });\n  }\n  const byName = (a, b) => (a.original_name < b.original_name ? -1 : 1);\n  fresh.sort(byName);\n  again.sort((a, b) => a.failed - b.failed || byName(a, b));\n  const from = fresh.length ? parseInt(sha256(started_at).slice(0, 8), 16) % fresh.length : 0;\n  const queue = [...fresh.slice(from), ...fresh.slice(0, from), ...again];\n  return Object.assign(n, { work: queue.slice(0, limit), to_read: queue.length, failed_before: again.length, originals: seen.size });\n}\n\n/** One page as pdf.js gives it, as plain text: NFC, the Latin ligatures as letters, no soft hyphen or\n *  zero-width character, one space between words, no spaces at the ends of a line, at most one empty\n *  line in a row. Every control character that breaks a line is a line break, any other becomes\n *  U+FFFD, a glyph the document gives no character for, and counts as unreadable. Words and their\n *  order stay as the document has them. */\nfunction normalizePage(page) {\n  return String(page === null || page === undefined ? '' : page)\n    .replace(/[\\uFB00-\\uFB06]/g, (c) => c.normalize('NFKC'))\n    .normalize('NFC')\n    .replace(/\\r\\n?|[\\u000B\\u000C\\u0085\\u2028\\u2029]/g, '\\n')\n    .replace(/[\\u00AD\\u200B-\\u200F\\u2060\\uFEFF]/g, '')\n    .replace(/[\\u0000-\\u0008\\u000E-\\u001F\\u007F-\\u009F]/g, '\\uFFFD')\n    .replace(/[^\\S\\n]+/g, ' ')\n    .replace(/ ?\\n ?/g, '\\n')\n    .replace(/\\n{3,}/g, '\\n\\n')\n    .trim();\n}\n\n/** What a `testo` is, from the text alone (its pages are kept apart by a form feed): the letters and\n *  the readable share of each page, the pages without a text of their own, and `testo` or `scansione`\n *  (no page holds a text: it would take an OCR). A file whose `testo` comes from this `normalizePage`\n *  is classified again from here when only these rules change. */\nfunction classify(testo) {\n  const pagine = testo.split('\\f').map((p) => {\n    const visible = (p.match(/\\S/gu) || []).length;\n    const readable = (p.match(/[\\p{L}\\p{M}\\p{N}\\p{P}\\p{Sc}\\p{Sm}]/gu) || []).length;\n    return { lettere: (p.match(/\\p{L}/gu) || []).length, leggibile: visible ? Math.floor((readable / visible) * 1000) / 1000 : null };\n  });\n  const pagine_senza_testo = pagine.map((p, i) => (p.lettere >= MIN_LETTERS && p.leggibile >= MIN_READABLE ? 0 : i + 1)).filter(Boolean);\n  return { esito: pagine_senza_testo.length === pagine.length ? 'scansione' : 'testo', pagine_senza_testo, pagine_misure: pagine };\n}\n\n/** Stage 'text': the answer of «Extract from File» for one downloaded original becomes its file of\n *  testi/. `esito` is `testo` or `scansione` (`classify`), `illeggibile` (the bytes are those of the\n *  original and the tool cannot read them, so another time would end the same way) or `errore` (the\n *  original did not download, its bytes are not those its name says, or the run failed). An `errore`\n *  writes a mark without a text, and the original is read again (`selectOriginals`). */\nfunction textRecord({ original_name, sha256: sha, pages, numpages, tool_version, error, extraction, extracted_at, workflow, workflow_version }) {\n  const o = parseOriginalName(original_name);\n  if (!o) throw new Error(`not the name of an original: ${JSON.stringify(original_name)}`);\n  const why = typeof error === 'string' && error.trim() !== '' ? error.trim().slice(0, 200) : null;\n  if (!isSha256(sha) && !(why && !sha)) throw new Error('sha256 must be the 64 hex digits of the downloaded file');\n  if (!isInstant(extracted_at)) throw new Error('extracted_at must be a UTC instant');\n  if (typeof workflow !== 'string' || !workflow.startsWith('staging_')) throw new Error('workflow must name the staging_ workflow');\n  if (typeof workflow_version !== 'string' || !workflow_version.trim()) throw new Error('workflow_version must name the version');\n  const base = { archive_id: o.archive_id, originale: `originali/${original_name}` };\n  const provenienza = { estratto_at: extracted_at, workflow, workflow_version };\n  const failed = (reason) => ({ archive_id: o.archive_id, esito: 'errore', reason, text_file_name: textFileName(o.stem, o.sha16, extraction, 'errore', extracted_at),\n    text_record: Object.assign({}, base, { esito: 'errore', errore: reason, provenienza }) });\n  if (!sha) return failed(`the original did not download: ${why}`.slice(0, 200));\n  if (sha.slice(0, 16) !== o.sha16) return failed('the bytes are not those of the original');\n  if (why && RUN_ERROR.test(error)) return failed(why);\n  if (!why && !(Array.isArray(pages) && pages.length > 0 && pages.length === numpages)) return failed('the extraction did not give every page');\n  const testo = why ? '' : pages.map(normalizePage).join('\\f');\n  const c = why ? { esito: 'illeggibile', pagine_senza_testo: [], pagine_misure: [] } : classify(testo);\n  return {\n    archive_id: o.archive_id,\n    esito: c.esito,\n    reason: why,\n    text_file_name: textFileName(o.stem, o.sha16, extraction, c.esito),\n    text_record: Object.assign(base, {\n      originale_sha256: sha,\n      estrazione: extraction,\n      esito: c.esito,\n      errore: why,\n      pagine: why ? null : pages.length,\n      pagine_senza_testo: c.pagine_senza_testo,\n      pagine_misure: c.pagine_misure,\n      caratteri: testo.split('\\f').reduce((k, p) => k + [...p].length, 0),\n      testo,\n      testo_sha256: sha256(testo),\n      strumento: TOOL,\n      strumento_versione: tool_version === undefined || tool_version === null ? null : String(tool_version),\n      regole: RULES_VERSION,\n      provenienza,\n      costo: null,\n    }),\n  };\n}\n\n/** Stage 'log': the register of one run, `letture/attiweb_testi_<start>.json`: how many originals\n *  had a text, were scans, could not be read or failed, and how many are left. */\nfunction textLog({ started_at, finished_at, workflow, workflow_version, execution_id, selection, outcomes }) {\n  if (!isInstant(started_at) || !isInstant(finished_at)) throw new Error('started_at and finished_at must be UTC instants');\n  if (!Array.isArray(outcomes)) throw new Error('outcomes must list the originals of the run');\n  const s = selection || {};\n  if (!Number.isSafeInteger(s.to_read)) throw new Error('selection must be the counts of the stage select');\n  const count = (esito) => outcomes.filter((o) => o && o.esito === esito).length;\n  const written = count('testo') + count('scansione') + count('illeggibile');\n  return {\n    name: `attiweb_testi_${compact(started_at)}.json`,\n    log: {\n      started_at, finished_at, workflow, workflow_version, execution_id: execution_id || null,\n      strumento: TOOL, regole: RULES_VERSION,\n      originali: s.originals, gia_letti: s.already_read, senza_record: s.without_record, copie: s.copies,\n      senza_dimensione: s.no_size, troppo_grandi: s.too_large, lasciati: s.given_up, da_leggere: s.to_read, da_riprovare: s.failed_before,\n      scritti: written, testo: count('testo'), scansione: count('scansione'), illeggibile: count('illeggibile'),\n      errore: count('errore'), non_letti: count('non_letto'), rimasti: s.to_read - written,\n      documenti: outcomes.filter((o) => o && o.esito !== 'non_letto').map((o) => ({ archive_id: o.archive_id, esito: o.esito,\n        pagine: o.pagine === undefined ? null : o.pagine, senza_testo: o.senza_testo === undefined ? null : o.senza_testo,\n        caratteri: o.caratteri === undefined ? null : o.caratteri, motivo: o.reason || null })),\n    },\n  };\n}\n\n/* ----- context switch: module under plain Node, adapter inside n8n ------- */\n\nif (typeof $input === 'undefined') {\n  module.exports = { TOOL, RULES_VERSION, MIN_LETTERS, MIN_READABLE, MAX_BYTES, MAX_TRIES, FOLDER_MARK, parseOriginalName, textFileName,\n    currentTexts, selectOriginals, normalizePage, classify, textRecord, textLog };\n  return;\n}\n\n/* n8n Code node, \"Run Once for Each Item\" — the per-item adapter (see the header). A Drive search\n * that finds nothing gives one empty item, so its names are filtered here. */\nif ($json.stage === 'select') {\n  $json.selection = selectOriginals({ record_names: ($json.record_names || []).filter(Boolean),\n    originals: ($json.originals || []).filter((f) => f && f.name), text_names: ($json.text_names || []).filter(Boolean),\n    limit: $json.limit, started_at: $json.started_at, extraction: $json.extraction });\n  $json.work = $json.selection.work;\n  delete $json.selection.work;\n  delete $json.record_names;\n  delete $json.originals;\n  delete $json.text_names;\n} else if ($json.stage === 'text') {\n  Object.assign($json, textRecord($json));\n  delete $json.pages;\n} else if ($json.stage === 'log') {\n  Object.assign($json, textLog($json));\n  delete $json.outcomes;\n} else {\n  throw new Error(`stage ${JSON.stringify($json.stage)} is not a step of archive-text.js`);\n}\nreturn $input.item;\n"
+      }
+    },
+    {
+      "id": "fa6d9cbc-3bb0-547e-8058-dc2856ca679c",
+      "name": "Contenuto registro",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        3200,
+        -200
+      ],
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "c19476a4-64b0-5dce-80b3-6f54d0ccf51c",
+              "name": "name",
+              "value": "={{ $json.name }}",
+              "type": "string"
+            },
+            {
+              "id": "6549a588-4885-51c7-8bdb-7da3376f2f8e",
+              "name": "text",
+              "value": "={{ JSON.stringify($json.log, null, 1) }}",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": false,
+        "options": {}
+      }
+    },
+    {
+      "id": "ebdfa041-dead-5b5f-8b9b-10603bb65ad7",
+      "name": "File registro",
+      "type": "n8n-nodes-base.convertToFile",
+      "typeVersion": 1.1,
+      "position": [
+        3400,
+        -200
+      ],
+      "parameters": {
+        "operation": "toText",
+        "sourceProperty": "text",
+        "options": {
+          "fileName": "={{ $json.name }}"
+        }
+      }
+    },
+    {
+      "id": "5219dede-95f0-53ff-9432-8dc2be0eaa25",
+      "name": "Salva registro",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "retryOnFail": true,
+      "maxTries": 5,
+      "waitBetweenTries": 5000,
+      "position": [
+        3600,
+        -200
+      ],
+      "parameters": {
+        "name": "={{ $binary.data.fileName }}",
+        "driveId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "My Drive"
+        },
+        "folderId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "1L7uCZC9MVieKpiVTkh6XeXbF0tzIMCGU"
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "7nJkjb7aldPHyXv4",
+          "name": "Google Drive account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Dopo la lettura": {
+      "main": [
+        [
+          {
+            "node": "Inizio",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Inizio": {
+      "main": [
+        [
+          {
+            "node": "Record",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record": {
+      "main": [
+        [
+          {
+            "node": "Nomi record",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Nomi record": {
+      "main": [
+        [
+          {
+            "node": "Originali",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Originali": {
+      "main": [
+        [
+          {
+            "node": "Elenco originali",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Elenco originali": {
+      "main": [
+        [
+          {
+            "node": "Testi",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Testi": {
+      "main": [
+        [
+          {
+            "node": "Nomi testi",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Nomi testi": {
+      "main": [
+        [
+          {
+            "node": "Prepara scelta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepara scelta": {
+      "main": [
+        [
+          {
+            "node": "Scelta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Scelta": {
+      "main": [
+        [
+          {
+            "node": "C'è da leggere?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "C'è da leggere?": {
+      "main": [
+        [
+          {
+            "node": "Da leggere",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Resta indietro qualcosa?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Da leggere": {
+      "main": [
+        [
+          {
+            "node": "Documenti",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Resta indietro qualcosa?": {
+      "main": [
+        [
+          {
+            "node": "Prepara registro",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Documenti": {
+      "main": [
+        [
+          {
+            "node": "Esiti",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Entro il tempo?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Entro il tempo?": {
+      "main": [
+        [
+          {
+            "node": "Scarica PDF",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Non letto",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Non letto": {
+      "main": [
+        [
+          {
+            "node": "Documenti",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Scarica PDF": {
+      "main": [
+        [
+          {
+            "node": "Impronta",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Estrai testo",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepara testo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Impronta": {
+      "main": [
+        [
+          {
+            "node": "Unisci",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Estrai testo": {
+      "main": [
+        [
+          {
+            "node": "Unisci",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Unisci": {
+      "main": [
+        [
+          {
+            "node": "Prepara testo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepara testo": {
+      "main": [
+        [
+          {
+            "node": "Testo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Testo": {
+      "main": [
+        [
+          {
+            "node": "Contenuto testo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Contenuto testo": {
+      "main": [
+        [
+          {
+            "node": "File testo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "File testo": {
+      "main": [
+        [
+          {
+            "node": "Salva testo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Salva testo": {
+      "main": [
+        [
+          {
+            "node": "Scritto",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Scritto": {
+      "main": [
+        [
+          {
+            "node": "Documenti",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Esiti": {
+      "main": [
+        [
+          {
+            "node": "Prepara registro",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepara registro": {
+      "main": [
+        [
+          {
+            "node": "Registro",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Registro": {
+      "main": [
+        [
+          {
+            "node": "Contenuto registro",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Contenuto registro": {
+      "main": [
+        [
+          {
+            "node": "File registro",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "File registro": {
+      "main": [
+        [
+          {
+            "node": "Salva registro",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "saveExecutionProgress": false,
+    "saveManualExecutions": false,
+    "saveDataErrorExecution": "none",
+    "saveDataSuccessExecution": "none",
+    "errorWorkflow": "mFrh9UN4BVbhZAHz",
+    "timezone": "Europe/Rome",
+    "executionOrder": "v1"
+  },
+  "versionId": "e9ddea32-0954-4647-b9a3-123727086999",
+  "meta": {},
+  "nodeGroups": [],
+  "id": "MGaaQ2LgiaQolejw",
+  "tags": []
+}
