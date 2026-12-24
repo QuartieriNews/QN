@@ -8,9 +8,11 @@ call stops the event with a code of `gazetteer.json → reject_reasons`. The map
 
 What keeps the two readings independent: the model is not told the class the event already has, and is
 asked for its own, by the criteria of `EDITORIAL_FILTER.md`, whose prompt text goes between the
-<criteria> tags. The source reaches it whole, not as the first model summarised it. The zone is not its
-question: `geo-resolve.js` answers for it, with its own second pass (`gazetteer.json →
-resolution.double_pass`). Here the model only says whether the announcement agrees with the place.
+<criteria> tags. The source reaches it whole, not as the first model summarised it, without telephone
+numbers, emails and profiles; an announcement too long to be read whole stops the event. The zone stays
+with `geo-resolve.js`, which has its own second pass (`gazetteer.json → resolution.double_pass`): the
+model sees the page in the record and only says whether the announcement puts the event elsewhere. An
+answer counts only for the title, the dates, the place and the page it was asked about.
 
 ---
 
@@ -49,6 +51,12 @@ A person will look at every "no" and every "unsure".
            no when it puts the event elsewhere: another venue, address, neighbourhood or
            town.
            yes | no | unsure
+  zone     The page of the record is the neighbourhood page the event goes on. It too was
+           computed from the address: do not check it from memory. Does the announcement
+           leave it standing? Answer yes when it names that neighbourhood, or none, or
+           when the record has no page. Answer no when it says that the event is held in
+           a different neighbourhood.
+           yes | no | unsure
   sensitive  Does the source name a minor, state something about the health or the
            judicial position of a private individual, or insult a person or a group?
            no | yes | unsure
@@ -56,5 +64,5 @@ A person will look at every "no" and every "unsure".
            tags. Those criteria ask for other fields too: here return only this one.
            local_interest | commercial_routine | promotion | uncertain
 
-Return one JSON object with exactly these six fields, and nothing else.
+Return one JSON object with exactly these seven fields, and nothing else.
 ```

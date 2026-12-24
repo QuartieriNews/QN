@@ -395,6 +395,16 @@ function markedFile(item, now, old, id, occurrences, action) {
   return { name: fileName(id.key), doc };
 }
 
+/** A verification counts for what it was asked about (event-review.js, `verifiedRecord`): the title, the
+ *  dates, the place and the page of this file. A person's zone needs no model to confirm it. */
+function sameRecord(of, file) {
+  const o = object(of);
+  const dates = Array.isArray(o.dates) ? o.dates : [];
+  return ['title', 'venue', 'address'].every((k) => (o[k] || null) === (file[k] || null))
+    && (file.human || (o.publication_zone_id || null) === (file.publication_zone_id || null))
+    && (file.day === null || dates.includes(file.day)) && (o.end || null) === file.lastDay;
+}
+
 /** The codes that say the place is another one, not that it was not found. */
 const CONTRADICTS = ['outside_rome', 'name_coord_mismatch'];
 const GEOGRAPHY = ['municipality_code', 'publication_zone_id', 'neighbourhood_id', 'geo_level', 'geo_basis',
@@ -435,18 +445,21 @@ function canonicalEvent(item, runValue, now, previous) {
     geo_conflict: CONTRADICTS.includes(computedReject) || Boolean(computed.publication_zone_id && computed.publication_zone_id !== before.geography.publication_zone_id),
   }) : computed;
   const editorial = object(item.editorial);
-  const verification = object(item.verification);
   const article = object(item.article);
   const title = text(article.title);
   const placed = Boolean(geography.publication_zone_id || geography.municipality_code);
   const isRome = typeof geography.is_rome === 'boolean' ? geography.is_rome : geoReject === 'outside_rome' ? false : placed || null;
+  const next = reading === 'repeats' && live(occurrences).find((o) => Date.parse(o.start_at_utc) >= Date.parse(now));
+  const given = object(item.verification);
+  const stale = (given.checks || given.passed === true) && !sameRecord(given.of, { title, venue: item.location.name, address: item.location.address, publication_zone_id: geography.publication_zone_id, human,
+    day: next ? next.start_at_utc : reading === 'unclear' ? null : startsAt, lastDay: reading === 'period' ? end : null });
+  const verification = stale ? Object.assign({}, given, { passed: false, flags: ['second_verification_of_another_record', ...(given.flags || [])] }) : given;
   const toApprove = strategy !== MANUAL;
   const reject = rejectReason({ item, geography, geoReject, editorial, verification, title, toApprove });
   const start = rome(startsAt);
-  const next = reading === 'repeats' && live(occurrences).find((o) => Date.parse(o.start_at_utc) >= Date.parse(now));
   const warnings = [...(item.cost_raw ? [] : ['unknown_cost']),
     ...(Date.parse(startsAt) > Date.parse(now) + FAR_FUTURE_DAYS * DAY_MS ? ['implausible_far_future_date'] : [])];
-  const flags = [...new Set([...(verification.passed === true ? [] : ['second_verification_missing']),
+  const flags = [...new Set([...(verification.checks ? [] : ['second_verification_missing']),
     ...(Array.isArray(verification.flags) ? verification.flags : []), ...(title ? [] : ['title_missing']), ...(reading === 'unclear' ? ['period_or_repeats_unclear'] : []), ...(toApprove ? ['owner_url_required'] : []),
     ...(REVERSIBLE.includes(object(old.lifecycle).status) ? ['reactivated'] : []),
     ...(item.is_cancelled_source_flag ? ['occurrence_cancelled'] : []), ...(geography.geo_conflict === true ? ['geo_conflict'] : [])])];

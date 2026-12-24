@@ -34,9 +34,11 @@ const MODELS = Object.freeze({
 const FILTER_DECIDES = false;
 /** A step is asked again once, after a limit or an error of the provider. */
 const MAX_TRIES = 2;
-const MAX_TEXT = 4000;
+/** The longest announcement a request carries whole; a longer one is cut, and the event stops. */
+const MAX_TEXT = 12000;
 const MAX_TOKENS = 4000;
 const MAX_TITLE = 110;
+const TITLE_WORDS = [4, 12]; // prompts/EVENT_TITLE.md
 
 const PROMPT_CLASS = `EDITORIAL CLASSIFICATION
 
@@ -141,6 +143,12 @@ A person will look at every "no" and every "unsure".
            no when it puts the event elsewhere: another venue, address, neighbourhood or
            town.
            yes | no | unsure
+  zone     The page of the record is the neighbourhood page the event goes on. It too was
+           computed from the address: do not check it from memory. Does the announcement
+           leave it standing? Answer yes when it names that neighbourhood, or none, or
+           when the record has no page. Answer no when it says that the event is held in
+           a different neighbourhood.
+           yes | no | unsure
   sensitive  Does the source name a minor, state something about the health or the
            judicial position of a private individual, or insult a person or a group?
            no | yes | unsure
@@ -148,40 +156,92 @@ A person will look at every "no" and every "unsure".
            tags. Those criteria ask for other fields too: here return only this one.
            local_interest | commercial_routine | promotion | uncertain
 
-Return one JSON object with exactly these six fields, and nothing else.`;
+Return one JSON object with exactly these seven fields, and nothing else.`;
 
 const object = (v) => (v !== null && typeof v === 'object' && !Array.isArray(v) ? v : {});
 const keysOf = (v) => (Array.isArray(v) ? v : Object.keys(object(v)));
-/** Source text inside its markers: no `<` or `>` of its own, so it cannot close them. */
-const clean = (v, max = MAX_TEXT) => (typeof v === 'string' ? v.replace(/[<>]/g, ' ').replace(/[ \t]+/g, ' ').trim().slice(0, max) : '');
+/* ----- contacts: the same text in geo-resolve.js and event-review.js --------- */
+
+/** A text for a model without its emails, web addresses, profiles, phones and bank accounts. Dates, hours,
+ *  prices, street numbers and postcodes stay: PLAIN is read before a phone, and no phone runs into one. */
+const maskContacts = (() => {
+  const TLD = String.raw`(?:it|com|org|net|eu|IT|COM|ORG|NET|EU)(?![\p{L}\p{N}])`;
+  const AT = String.raw`\s?[(\[{]\s?(?:at|At|AT|chiocciola)\s?[)\]}]\s?`;
+  const DOT = String.raw`\s?(?:\.|[(\[{]\s?(?:dot|punto)\s?[)\]}])\s?`;
+  const REST = String.raw`(?:[^\s<>"«»]*[^\s<>"«».,;:!?)\]])?`;
+  const EMAIL = String.raw`[\p{L}\p{N}._%+'-]{1,64}(?:(?:\s?@\s?|${AT})(?:[\p{L}\p{N}-]{1,63}${DOT}){1,5}?${TLD}|(?:@|${AT})[\p{L}\p{N}-]{1,63}(?:\.[\p{L}\p{N}-]{1,63})+)`;
+  const LINK = String.raw`(?:[Hh][Tt]{2}[Pp][Ss]?:\/\/|[Ww]{3}\.)[^\s<>"«»]${REST}|(?<![\p{L}\p{N}-])(?:[\p{L}\p{N}-]{1,63}\.){1,5}(?:${TLD}(?:[\/?#]${REST})?|(?:me|gl|gle|ly|be|ee|tv|info|app|link|live|co|io|page)\/${REST})`;
+  const DAY = String.raw`(?:0?[1-9]|[12]\d|3[01])`;
+  const PLAIN = [
+    String.raw`${DAY}[.\/-](?:0?[1-9]|1[0-2])[.\/-](?:(?:19|20)\d\d(?!\d|\.\d)|\d\d(?!\d|[.\/]\d|-\d(?!\d?[.\/])))`,
+    String.raw`${DAY} (?:0?[1-9]|1[0-2]) (?:19|20)\d\d(?!\d)`,
+    String.raw`(?:${DAY}[\s,.\/-]{1,3}(?:e\s)?){0,9}${DAY}\s(?:gen(?:naio)?|feb(?:braio)?|mar(?:zo)?|apr(?:ile)?|mag(?:gio)?|giu(?:gno)?|lug(?:lio)?|ago(?:sto)?|set(?:tembre)?|ott(?:obre)?|nov(?:embre)?|dic(?:embre)?)\b`,
+    String.raw`(?!0\d.\d\d\s\d\d\s\d\d)(?:[01]?\d|2[0-4])[.:][0-5]\d(?!\d|[.:]\d|\s\d{6})`,
+    String.raw`\d{1,3}(?:\.\d{3}){0,4}(?:,\d\d?)?\s?(?:€|(?:di )?euro\b)|(?:€|\beuro)\s?\d{1,3}(?:\.\d{3}){0,4}(?!\d)`,
+    String.raw`0(?:0[01]\d\d|[1-4]100)(?!\d)`].join('|');
+  const SEP = String.raw`[\s.\/()\u2010-\u2014-]`;
+  const D = String.raw`(?:${SEP}{0,3}\d)`;
+  const MORE = String.raw`(?:(?!\s*\n|${SEP}{1,3}(?:${PLAIN}|0\d${D}{5}|3\d\d${D}{6}))${D})`;
+  const PHONE = [String.raw`(?:\+|00)\s?\d{1,3}(?!${SEP}{0,3}(?:${PLAIN}))${D}{7}${MORE}{0,4}`, String.raw`\(?0\d{1,3}${D}{5}${MORE}{0,3}`,
+    String.raw`3\d\d${D}{6}${MORE}?`, String.raw`8(?:0[03]|4\d|9\d)${D}{6}`,
+    String.raw`(?<=\b(?:tel|telefono|cell|cellulare|whats\s?app|infoline|fax|phone|mobile)[\s.:]{0,4}(?:(?:al|n|numero)[\s.:]{1,3})?)\d${D}{4,11}`].join('|');
+  const all = [[EMAIL, 'gu', '[email]'], [LINK, 'gu', '[link]'], [String.raw`(?<![\p{L}\p{N}])@[\p{L}\p{N}_](?:[\p{L}\p{N}_.]*[\p{L}\p{N}_])`, 'gu', '[profilo]'],
+    [String.raw`(?<![\p{L}\p{N}])(?:IT\s?\d\d\s?[A-Z](?:\s?\d){10}(?:\s?[\dA-Z]){12}|\d{16})(?![\p{L}\p{N}])`, 'giu', '[conto]'],
+    [String.raw`(?<!\d|\d[.:](?=00))(?:(${PLAIN})|(?:${PHONE})(?!\d))`, 'giu', '[telefono]']].map(([what, flags, by]) => [new RegExp(what, flags), by]);
+  return (value) => all.reduce((t, [what, by]) => t.replace(what, (m, plain) => (typeof plain === 'string' ? m : by)),
+    (typeof value === 'string' ? value : '').replace(/[\u{1D7CE}-\u{1D7FF}\uFF10-\uFF19]/gu, (d) => d.normalize('NFKC')).replace(/(?<=\d)[\uFE0E\uFE0F\u20E3]+|[\u200B\u200C\u200E\u200F\u2060]/g, ''));
+})();
+
+/* ----- end of contacts ------------------------------------------------------- */
+
+/** Source text inside its markers: one line, so it cannot pretend to be a field, and no `<` or `>` of its
+ *  own, so it cannot close them. */
+const line = (v) => maskContacts(v).replace(/[<>]/g, ' ').replace(/\s*[\r\n\u2028\u2029]\s*/g, ' ¶ ').replace(/\s+/g, ' ').trim();
+const clean = (v, max) => line(v).slice(0, max);
+
+/** The organiser, when its address is the one of a page: a profile may be a private person's. */
+function organiserText(item) {
+  const [first] = object(item.extra).organizers || [];
+  return !first || (first.url && !/\/people\/|\/profile\.php/i.test(first.url)) ? clean(object(item.organizer).name, 200) : '[a profile, name withheld]';
+}
 
 /** Day and hour in Rome, in words the model can compare with the announcement. */
 function romeText(iso) {
   return iso ? new Intl.DateTimeFormat('it-IT', { timeZone: 'Europe/Rome', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(iso)) : '';
 }
 
-/** The dates of the calendar in words: the next three of a series, the two ends of a period. */
-function dates(item, now) {
+/** The dates a request shows: the next three of a series, without the one its source cancels, or the two
+ *  ends of a period. */
+function shownDates(item, now) {
   const x = object(item.extra);
   const read = object(x.dates);
-  if (read.reading === 'period') return `every opening day from ${romeText(read.start_at_utc)} to ${romeText(read.end_at_utc)}`;
-  const all = x.has_child_events ? [item.start_at_utc, ...(x.child_events || []).map((c) => c.start_at_utc)].filter(Boolean) : [];
-  const next = [...new Set(all)].sort().filter((s) => Date.parse(s) >= Date.parse(now)).slice(0, 3);
-  return (x.has_child_events ? next : [item.start_at_utc]).map(romeText).join(' · ');
+  if (read.reading === 'period') return { dates: [read.start_at_utc], end: read.end_at_utc };
+  if (!x.has_child_events) return { dates: [item.start_at_utc], end: null };
+  const own = item.is_cancelled_source_flag ? item.start_at_utc : null;
+  const all = [item.start_at_utc, ...(x.child_events || []).map((c) => c.start_at_utc)].filter((d) => d && d !== own);
+  return { dates: [...new Set(all)].sort().filter((d) => Date.parse(d) >= Date.parse(now)).slice(0, 3), end: null };
+}
+function dates(item, now) {
+  const { dates: starts, end } = shownDates(item, now);
+  return end ? `every opening day from ${romeText(starts[0])} to ${romeText(end)}` : starts.map(romeText).join(' · ');
 }
 
 function sourceText(item, now) {
   const loc = object(item.location);
   const x = object(item.extra);
   const again = x.has_child_events && object(x.dates).reading !== 'period';
-  return ['<source>', `Title: ${clean(item.event_name, 300)}`, `Organiser: ${clean(object(item.organizer).name, 200)}`,
+  return ['<source>', `Title: ${clean(item.event_name, 300)}`, `Organiser: ${organiserText(item)}`,
     `Venue: ${clean(loc.name, 300)}`, `Address: ${clean([loc.address, loc.city].filter(Boolean).join(', '), 300)}`,
     `Recurring: ${again ? `yes (${clean(x.event_frequency, 20)})` : 'no'}`,
-    `Calendar field, Rome time: ${dates(item, now)}`, `Text: ${clean(item.source_description)}`, '</source>'].join('\n');
+    `Calendar field, Rome time: ${dates(item, now)}`, `Text: ${clean(item.source_description, MAX_TEXT)}`, '</source>'].join('\n');
 }
 
-/** The place as the source has it; the zone and the Municipio are the gazetteer's. */
+/** The place as the source has it, and the page the gazetteer gives it. */
 const placeText = ({ location }) => { const l = object(location); return clean([l.name, l.address, l.city].filter(Boolean).join(', '), 600) || 'none'; };
+function pageText({ geography }, zones) {
+  const { publication_zone_id: id, geo_level: level } = object(geography);
+  return id ? clean(object((zones || []).find((z) => z.publication_zone_id === id)).name_display || id, 80) : level === 'city' ? 'the whole city' : 'none';
+}
 
 const schema = (name, properties) => ({ type: 'json_schema', json_schema: { name, strict: true,
   schema: { type: 'object', additionalProperties: false, required: Object.keys(properties), properties } } });
@@ -194,19 +254,20 @@ function body(model, system, user, format) {
 }
 
 const YES = ['yes', 'no', 'unsure'];
-const CHECKS = { title: 'yes', date: 'yes', valid: 'yes', place: 'yes', sensitive: 'no' };
+const CHECKS = { title: 'yes', date: 'yes', valid: 'yes', place: 'yes', zone: 'yes', sensitive: 'no' };
 
-/** The request of each step. `editorial` comes from gazetteer.json, which owns the lists. */
+/** The request of each step. `editorial` and `zones` come from gazetteer.json, which owns the lists. */
 const REQUESTS = {
   class: (item, { editorial, now }) => ['first', PROMPT_CLASS, sourceText(item, now), schema('editorial', {
     editorial_class: list(keysOf(editorial.class_values)), editorial_basis: list(keysOf(editorial.basis_values)), content_type: list(keysOf(editorial.content_type_values)) })],
   zone: (item) => ['first', item.geo.prompt.system, item.geo.prompt.user, schema('zone', item.geo.prompt.schema.properties)],
   zone_2: (item) => ['zone', item.geo.prompt.system, item.geo.prompt.user, schema('zone', item.geo.prompt.schema.properties)],
   title: (item, { now }) => ['first', PROMPT_TITLE, sourceText(item, now), schema('title', { title: { type: 'string' } })],
-  verify: (item, { now }) => {
+  verify: (item, { now, zones }) => {
     const municipio = object(item.geography).municipality_code;
     const record = ['<record>', `Title: ${clean(item.review.title, MAX_TITLE)}`, `Date, Rome time: ${dates(item, now)}`,
-      `Place: ${placeText(item)}${municipio ? `, Municipio ${clean(municipio, 8)}` : ''}`, '</record>'].join('\n');
+      `Place: ${placeText(item)}${municipio ? `, Municipio ${clean(municipio, 8)}` : ''}`,
+      `Page: ${pageText(item, zones)}`, '</record>'].join('\n');
     return ['second', `${PROMPT_VERIFY}\n\n<criteria>\n${PROMPT_CLASS}\n</criteria>`, `${sourceText(item, now)}\n\n${record}`, null];
   },
 };
@@ -225,23 +286,38 @@ function nextStep(item) {
   return r.verify === undefined ? 'verify' : null;
 }
 
+/** What the second model is asked about: canonical-event.js compares it with the file it writes. */
+function verifiedRecord(item, now) {
+  const loc = object(item.location);
+  return Object.assign({ title: item.review.title }, shownDates(item, now), { venue: loc.name || null, address: loc.address || null, publication_zone_id: object(item.geography).publication_zone_id || null });
+}
+
 function next(item, ctx) {
   const step = nextStep(item);
   const review = Object.assign({ calls: [], tries: {} }, item.review, { step });
   if (step === null) return Object.assign({}, item, { review, call: null });
+  if (step === 'verify') review.of = verifiedRecord(item, ctx.now);
   const [key, system, user, format] = REQUESTS[step](Object.assign({}, item, { review }), ctx);
   return Object.assign({}, item, { review, call: { servizio: MODELS[key].servizio, model: key, body: body(MODELS[key], system, user, format) } });
 }
 
-/** The JSON of a chat answer, or null: an answer cut off or refused is not an answer. */
-function parsed(http) {
+/** A provider answers with the name it was asked for, or with the name of its dated snapshot. */
+const isModel = (said, { id }) => said === id || String(said).startsWith(`${id}-20`);
+
+/** The JSON of a chat answer, or null: an answer cut off, refused or of another model (DEC-015) is not
+ *  an answer. */
+function parsed(http, model) {
   const choice = object((object(http.body).choices || [])[0]);
   const content = object(choice.message).content;
-  if (http.statusCode !== 200 || choice.finish_reason !== 'stop' || typeof content !== 'string') return null;
+  if (http.statusCode !== 200 || !isModel(object(http.body).model, model) || choice.finish_reason !== 'stop' || typeof content !== 'string') return null;
   try { return object(JSON.parse(content)); } catch (e) { return null; }
 }
 
 const flat = (s) => String(s || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+
+/** The rules of prompts/EVENT_TITLE.md a program can read, beside the contacts of `maskContacts`: no date,
+ *  hour or price. The holidays that are named by their date are not dates. */
+const NOT_IN_A_TITLE = /[!<>#€\p{Extended_Pictographic}]|\beuro\b|\b\d{1,2}[.:]\d{2}\b|\b\d{1,2}\/\d{1,2}\b|\b(?:ore|alle)\s+\d|\b(?!25 aprile|1[°º]? maggio|2 giugno|8 marzo)\d{1,2}[°º]?\s+(?:gennaio|febbraio|marzo|aprile|maggio|giugno|luglio|agosto|settembre|ottobre|novembre|dicembre)\b/iu;
 
 /** What each step keeps of its answer; null when the answer cannot be used. */
 const READERS = {
@@ -250,7 +326,9 @@ const READERS = {
     ? { editorial_class: a.editorial_class, editorial_basis: a.editorial_basis, content_type: a.content_type } : null),
   title: (a, item) => {
     const t = typeof a.title === 'string' ? a.title.replace(/\s+/g, ' ').trim() : '';
-    return t !== '' && t.length <= MAX_TITLE && !/[!<>#\p{Extended_Pictographic}]/u.test(t) && flat(t) !== flat(item.event_name) ? t : null;
+    const words = t.split(' ').length;
+    return words >= TITLE_WORDS[0] && words <= TITLE_WORDS[1] && t.length <= MAX_TITLE && !NOT_IN_A_TITLE.test(t) && maskContacts(t) === t
+      && t !== t.toUpperCase() && flat(t) !== flat(item.event_name) ? t : null;
   },
   verify: (a, item, { editorial }) => (Object.keys(CHECKS).every((k) => YES.includes(a[k])) && keysOf(editorial.class_values).includes(a.editorial_class)
     ? Object.fromEntries([...Object.keys(CHECKS), 'editorial_class'].map((k) => [k, a[k]])) : null),
@@ -261,14 +339,18 @@ function answer(item, ctx) {
   const { statusCode, body: reply, headers, statusMessage, error, call, ...rest } = item;
   const step = rest.review.step;
   const http = { statusCode, body: reply };
+  const code = object(object(reply).error).code;
   const usage = object(object(reply).usage);
+  // Tokens a provider used and did not say are not zero (CONTRATTI.md, section 5); a request it refused used none.
+  const free = statusCode >= 400 && statusCode < 500 && code !== 'json_validate_failed';
+  const tokens = (n) => (Number.isFinite(n) ? n : free ? 0 : null);
   const review = Object.assign({}, rest.review, { tries: Object.assign({}, rest.review.tries, { [step]: (rest.review.tries[step] || 0) + 1 }) });
-  review.calls = review.calls.concat({ step, model: call.model, status: statusCode || null, input: usage.prompt_tokens || 0,
-    cached: object(usage.prompt_tokens_details).cached_tokens || 0, output: usage.completion_tokens || 0 });
+  review.calls = review.calls.concat({ step, model: call.model, status: statusCode || null, answered_by: object(reply).model || null, input: tokens(usage.prompt_tokens),
+    cached: object(usage.prompt_tokens_details).cached_tokens || 0, output: tokens(usage.completion_tokens) });
   const out = Object.assign({}, rest, { review });
-  const again = !statusCode || statusCode === 429 || statusCode >= 500 || object(object(reply).error).code === 'json_validate_failed';
+  const again = !statusCode || statusCode === 429 || statusCode >= 500 || code === 'json_validate_failed';
   if (again && review.tries[step] < MAX_TRIES) return out;
-  const a = parsed(http);
+  const a = parsed(http, MODELS[call.model]);
   if (step === 'zone' || step === 'zone_2') out.geo_answers = (rest.geo_answers || []).concat([a]);
   else review[step] = a && READERS[step](a, item, ctx);
   return out;
@@ -279,46 +361,51 @@ function verification(item) {
   const r = object(item.review);
   const v = r.verify;
   const failed = !v ? ['missing'] : [...Object.keys(CHECKS).filter((k) => v[k] !== CHECKS[k]), ...(v.editorial_class === 'local_interest' ? [] : ['class'])];
-  const flags = failed.map((k) => `second_verification_${k}`).concat(FILTER_DECIDES ? [] : ['editorial_filter_not_calibrated']);
-  return { model: MODELS.second.id, checks: v || null, classe_proposta: object(r.class).editorial_class || null, passed: flags.length === 0,
+  const flags = failed.map((k) => `second_verification_${k}`).concat(line(item.source_description).length > MAX_TEXT ? ['source_text_cut'] : [],
+    FILTER_DECIDES ? [] : ['editorial_filter_not_calibrated']);
+  return { model: v ? MODELS.second.id : null, checks: v || null, of: r.of || null, classe_proposta: object(r.class).editorial_class || null, passed: flags.length === 0,
     reject_reason: flags.length === 0 ? null : 'editorial_uncertain', flags };
 }
 
-function usd(calls) {
-  const sum = calls.reduce((t, c) => t + (c.input - c.cached) * MODELS[c.model].input + c.cached * MODELS[c.model].cached + c.output * MODELS[c.model].output, 0);
+const measured = (c) => c.input !== null && c.output !== null && isModel(c.answered_by || MODELS[c.model].id, MODELS[c.model]);
+/** The dollars of the calls whose tokens and model are known; `usd` of all of them, null when one is not. */
+function known(calls) {
+  const sum = calls.filter(measured).reduce((t, c) => t + (c.input - c.cached) * MODELS[c.model].input + c.cached * MODELS[c.model].cached + c.output * MODELS[c.model].output, 0);
   return Math.round(sum) / 1e6;
 }
+const usd = (calls) => (calls.every(measured) ? known(calls) : null);
 
 /** A finished event with the fields canonical-event.js reads. */
 function finished(item, run) {
   const r = item.review;
   const used = (step) => r.calls.some((c) => c.step === step && c.status === 200);
   return Object.assign({}, item, {
-    editorial: r.class && !FILTER_DECIDES ? Object.assign({}, r.class, { editorial_class: 'uncertain' }) : r.class || undefined, article: { title: r.title || null }, verification: verification(item), costo: { usd: usd(r.calls), chiamate: r.calls.length },
+    editorial: r.class && !FILTER_DECIDES ? Object.assign({}, r.class, { editorial_class: 'uncertain' }) : r.class || undefined, article: { title: r.title || null }, verification: verification(item), costo: { usd: usd(r.calls), usd_noti: known(r.calls), chiamate: r.calls.length },
     workflow: { name: run.workflow || null, execution_id: run.execution_id || null, generation_model: MODELS.first.id,
       geo_pass_a_model: used('zone') ? MODELS.first.id : null, geo_pass_b_model: used('zone_2') ? MODELS.zone.id : null },
   });
 }
 
-/** Stage 'costs': one entry for each model of the run (CONTRATTI.md, section 5). A call the provider
- *  refused gives no tokens and costs nothing. */
+/** Stage 'costs': one entry for each model of the run (CONTRATTI.md, section 5). A
+ *  quantity that one call does not say is null, and what is known stays beside it. */
 function costEntries(items, { execution_id: id, now }) {
   const calls = items.flatMap((i) => object(i.review).calls || []);
   return Object.keys(MODELS).filter((k) => calls.some((c) => c.model === k)).map((k) => {
     const mine = calls.filter((c) => c.model === k);
-    const total = (f) => mine.reduce((t, c) => t + c[f], 0);
+    const total = (f) => (mine.every(measured) ? mine.reduce((t, c) => t + c[f], 0) : null);
+    const all = total('input') === null ? null : total('input') + total('output');
     const m = MODELS[k];
     return { name: `costo_${m.servizio}_${id}-${m.id.replace(/[^A-Za-z0-9.-]+/g, '-')}.json`,
-      entry: { date_utc: now.slice(0, 10), workstream: 'C', servizio: m.servizio, modello: m.id, unita: 'token', quantita: total('input') + total('output'),
-        token_entrata: total('input'), token_entrata_in_cache: total('cached'), token_uscita: total('output'), chiamate: mine.length,
-        prezzo_usd_per_milione: { entrata: m.input, entrata_in_cache: m.cached, uscita: m.output }, usd: usd(mine), execution_id: id } };
+      entry: { date_utc: now.slice(0, 10), workstream: 'C', servizio: m.servizio, modello: m.id, unita: 'token', quantita: all,
+        token_entrata: total('input'), token_entrata_in_cache: total('cached'), token_uscita: total('output'), chiamate: mine.length, chiamate_senza_misura: mine.filter((c) => !measured(c)).length,
+        prezzo_usd_per_milione: { entrata: m.input, entrata_in_cache: m.cached, uscita: m.output }, usd: usd(mine), usd_noti: known(mine), execution_id: id } };
   });
 }
 
 /* ----- context switch: module under plain Node, adapter inside n8n ------- */
 
 if (typeof $input === 'undefined') {
-  module.exports = { MODELS, MAX_TRIES, FILTER_DECIDES, PROMPT_CLASS, PROMPT_TITLE, PROMPT_VERIFY, CHECKS, sourceText, nextStep, next, parsed, answer, verification, finished, usd, costEntries };
+  module.exports = { MODELS, MAX_TRIES, MAX_TEXT, maskContacts, FILTER_DECIDES, PROMPT_CLASS, PROMPT_TITLE, PROMPT_VERIFY, CHECKS, sourceText, nextStep, next, verifiedRecord, parsed, answer, verification, finished, usd, costEntries };
   return;
 }
 
@@ -326,11 +413,17 @@ if (typeof $input === 'undefined') {
  * the same workflow, as in geo-resolve.js: the parsed JSON, or its text under `data`. */
 const file = $('Gazetteer').first().json;
 const gazetteer = typeof file.data === 'string' ? JSON.parse(file.data) : file;
-const ctx = { editorial: gazetteer.editorial, now: new Date().toISOString() };
+const ctx = { editorial: gazetteer.editorial, zones: gazetteer.publication_zones, now: new Date().toISOString() };
 const run = { workflow: $workflow.name, execution_id: $execution.id };
 const items = $input.all().map((it) => it.json);
-const stage = items.length ? items[0].stage : undefined;
-if (stage === 'answer') return items.map((j) => ({ json: answer(j, ctx) }));
-if (stage === 'next') return items.map((j) => { const n = next(j, ctx); return { json: n.call ? n : finished(n, run) }; });
+const { stage } = items.find((j) => j.stage !== undefined) || {};
+// An event that stops here stops alone, and keeps the calls already paid. An event that failed before, one
+// that needs no model (canonical-event.js, `claim`) and the counts of the run go through as they are.
+const each = (fn) => items.map((j) => {
+  if (j.failed || !j.source_event_id || !['process', undefined].includes(object(j.claim).action)) return { json: j };
+  try { return { json: fn(j) }; } catch (e) { return { json: Object.assign({}, j, { call: null, failed: e.message }) }; }
+});
+if (stage === 'answer') return each((j) => (j.call ? answer(j, ctx) : j));
+if (stage === 'next') return each((j) => { const n = next(j, ctx); return n.call ? n : finished(n, run); });
 if (stage === 'costs') return costEntries(items, { execution_id: run.execution_id, now: ctx.now }).map((json) => ({ json }));
 throw new Error(`stage: answer, next or costs required, not ${JSON.stringify(stage)}`);

@@ -15,6 +15,7 @@ const c = require(path.join(nodes, 'canonical-event.js'));
 const { dedupeSourceEvents } = require(path.join(nodes, 'dedupe-source-events.js'));
 const { computeEventEnd } = require(path.join(nodes, 'parse-duration.js'));
 const { computeSourceHash } = require(path.join(nodes, 'compute-source-hash.js'));
+const { verifiedRecord } = require(path.join(nodes, 'event-review.js'));
 
 let checks = 0; let failures = 0;
 function check(label, actual, expected) {
@@ -52,7 +53,10 @@ function prepared(events, run = RUN) {
   });
   return { items, report };
 }
-const canonical = (over, extra, run = RUN, previous) => c.canonicalEvent(Object.assign(prepared([raw(over)], run).items[0], READY, extra), run, NOW, previous);
+/** A pass counts for the record it was asked about: here it is asked about this one. */
+const asked = (item, now = NOW) => (item.verification && item.verification.passed === true && !item.verification.of
+  ? Object.assign(item, { verification: Object.assign({ checks: {}, of: verifiedRecord(Object.assign({}, item, { review: { title: (item.article || {}).title } }), now) }, item.verification) }) : item);
+const canonical = (over, extra, run = RUN, previous) => c.canonicalEvent(asked(Object.assign(prepared([raw(over)], run).items[0], READY, extra)), run, NOW, previous);
 const doc = (...a) => canonical(...a).doc;
 /** What the site does with each file: the real gate, on the files as they are saved. */
 const GATE = 'import json,sys; sys.path.insert(0,"tools/site"); import project_events as p; b=p.blocking_codes(); print(json.dumps([p.publishable(d,b) for d in json.load(sys.stdin)]))';
@@ -330,6 +334,30 @@ console.log('Phase 3.4 — an exhibition that Facebook gives as its first and it
   const before = doc(of(two, 'Cento opere.'));
   const after = canonical(shown, undefined, RUN, before).doc;
   check('a file written as a series keeps its identity when it becomes a period', [after.content_id === before.content_id, before.series !== null, after.series, after.occurrences, after.pilot.first_written_at], [true, true, null, null, before.pilot.first_written_at]);
+}
+
+console.log('DEC-015 — a verification counts for the record it was asked about');
+{
+  const base = (over = {}, extra = {}) => asked(Object.assign(prepared([raw(over)]).items[0], READY, extra));
+  const { verification } = base();
+  const later = (over, extra = {}, previous) => { const d = c.canonicalEvent(Object.assign(prepared([raw(over)]).items[0], READY, { verification }, extra), RUN, NOW, previous).doc; return [d.quality.reject_reason, d.quality.review_flags, d.pilot.verifica.passed, ...published(d)]; };
+  const no = ['editorial_uncertain', ['second_verification_of_another_record'], false, false];
+  const place = raw().location;
+  check('the same record: it stands', later({}), [null, [], true, true]);
+  for (const [what, over, extra] of [['day', { utcStartDate: '2026-10-02T18:00:00.000Z' }], ['venue', { location: Object.assign({}, place, { name: 'Un altro posto' }) }], ['address', { location: Object.assign({}, place, { streetAddress: 'Via Altra 2' }) }],
+    ['title', {}, { article: { title: 'Un altro titolo per il mercato' } }], ['page', {}, { geography: Object.assign({}, GEO, { publication_zone_id: 'ostia' }) }]]) check(`another ${what}: it is asked again`, later(over, extra), no);
+  check('a pass that does not say what it was asked about is none', [later({}, { verification: { passed: true, checks: {}, flags: [] } }), later({}, { verification: { passed: true } }).slice(2)], [no, [false, false]]);
+  const person = doc(); person.geography = Object.assign({}, person.geography, { publication_zone_id: 'prati', geo_verification_status: 'human_verified' });
+  check('the page a person chose needs no model', later({}, { geography: Object.assign({}, GEO, { publication_zone_id: null }), geo: { reject_reason: 'zone_unknown' } }, person), [null, [], true, true]);
+  const seen = asked(Object.assign(prepared([raw(series('2026-09-25'))]).items[0], READY)).verification;
+  check('a series: its next date has to be one of the dates that were shown', [later(series('2026-10-02'), { verification: seen })[0], later(series('2026-09-25', { childEvents: ['2026-09-18', '2026-09-25', '2026-10-02'].map(child) }), { verification: seen })[1]], [null, no[1]]);
+  const show = (last) => ({ name: 'I colori del fiume', description: `${LONG} Fino al ${Number(last.slice(8))} marzo 2027.`, duration: '9 hr', hasChildEvents: true, utcStartDate: '2026-09-14T08:00:00.000Z',
+    childEvents: ['2026-09-14', last].map((d) => ({ id: `9${d.replace(/-/g, '')}`, utcStartDate: `${d}T08:00:00.000Z`, utcEndDate: `${d}T17:00:00.000Z` })) });
+  const until = asked(Object.assign(prepared([raw(show('2027-03-08'))]).items[0], READY)).verification;
+  check('a period: its last day too', [later(show('2027-03-08'), { verification: until })[1], later(show('2027-03-09'), { verification: until })[1]], [[], no[1]]);
+  const off = asked(Object.assign(prepared([raw(series('2026-09-25', { isCanceled: true }))]).items[0], READY)).verification;
+  check('and a date its source cancels is not shown', off.of.dates, ['2026-10-02T18:00:00.000Z', '2026-10-09T18:00:00.000Z']);
+  check('an answer that says no is not a missing one', later({}, { verification: Object.assign({}, verification, { passed: false, reject_reason: 'editorial_uncertain', flags: ['second_verification_date'] }) })[1], ['second_verification_date']);
 }
 
 console.log('DEC-025 rule 2 — the mark the fusion left goes away when the event is written with its own zone');
