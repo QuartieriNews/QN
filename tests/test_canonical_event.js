@@ -64,6 +64,14 @@ const doc = (...a) => canonical(...a).doc;
 /** What the site does with each file: the real gate, on the files as they are saved. */
 const GATE = 'import json,sys; sys.path.insert(0,"tools/site"); import project_events as p; b=p.blocking_codes(); print(json.dumps([p.publishable(d,b) for d in json.load(sys.stdin)]))';
 const published = (...docs) => JSON.parse(execFileSync('python3', ['-c', GATE], { cwd: path.join(__dirname, '..'), input: JSON.stringify(docs), encoding: 'utf8' }));
+/** What the page of the event's zone says of its day, at each of `days`: the projection and the page builder themselves. */
+const PAGE_OF = `import json,re,sys; sys.path.insert(0,"tools/site"); import build_site as b, project_events as p, projections as q
+d,days=json.load(sys.stdin); z=d["geography"]["publication_zone_id"]; zones={z:{"publication_zone_id":z,"name_display":z,"primary_municipality":d["geography"]["municipality_code"]}}
+def tile(day):
+    seen=q.visible(p.build([d],day,p.blocking_codes(),p.blocking_codes(blocks=False))[0]["events"]); end=(b.dt.date.fromisoformat(day)+b.dt.timedelta(days=b.WINDOW_DAYS)).isoformat()
+    m=re.search('<time class="cal".*?</time>',b.events_html(z,zones,seen,day,end)); return m and re.sub(r"\\s+"," ",re.sub("<[^>]+>"," ",m[0])).strip()
+print(json.dumps([tile(day) for day in days]))`;
+const onPage = (d, at) => JSON.parse(execFileSync('python3', ['-c', PAGE_OF], { cwd: path.join(__dirname, '..'), input: JSON.stringify([d, at]), encoding: 'utf8' }));
 const child = (d) => ({ id: `9${d.replace(/-/g, '')}`, utcStartDate: `${d}T18:00:00.000Z`, utcEndDate: `${d}T20:00:00.000Z` });
 /** A series of 25 September and 2 and 9 October: Facebook shows the date `shown`, whose id it takes. */
 const series = (shown, over) => Object.assign({ id: child(shown).id, inputUrl: `https://www.facebook.com/events/${child(shown).id}/`, utcStartDate: child(shown).utcStartDate, hasChildEvents: true, eventFrequency: 'WEEKLY',
@@ -147,7 +155,7 @@ console.log('Phase 3.4 — a series is one file');
 {
   const over = { hasChildEvents: true, eventFrequency: 'WEEKLY', childEvents: [child('2026-10-02'), child('2026-08-28'), child('2026-09-25')] };
   const { name, doc: d } = canonical(over);
-  check('T37: one identity with the suffix, one file without it', [d.content_id, name], ['qn:roma:evt:facebook:1000000000000001-series', 'roma__evt__facebook__1000000000000001.json']);
+  check('T37: one identity with the suffix, one file without it', [d.content_id, name], [`qn:roma:evt:facebook:${child('2026-08-28').id}-series`, `roma__evt__facebook__${child('2026-08-28').id}.json`]);
   check('the dates are sorted and the shown one is not repeated', d.occurrences.map((o) => o.start_at_utc.slice(0, 10)), ['2026-08-28', '2026-09-25', '2026-10-02']);
   check('T37: next_occurrence is the first date to come', d.series.next_occurrence, '2026-09-25T18:00:00.000Z');
   check('the series ends with its last date', d.event.effective_end_utc, '2026-10-02T20:00:00.000Z');
@@ -167,9 +175,14 @@ console.log('Part III — the file');
     ['La storia del mercato in biblioteca', 'la-storia-del-mercato-in-biblioteca', 'Il mercato racconta']);
   check('T20: the hash is the one of compute-source-hash.js', d.source.source_hash, computeSourceHash(c.sourceObject(raw(), RUN)));
   check('T21: a re-signed image leaves the hash as it is', doc({ imageUrl: 'https://cdn.example/a.jpg?oh=2' }).source.source_hash, d.source.source_hash);
+  check('DEC-056: and so does another server', doc({ imageUrl: 'https://cdn2.example/a.jpg?oh=1' }).source.source_hash, d.source.source_hash);
   check('everything passed: no reject', [d.quality.reject_reason, d.geography.publication_zone_id, d.geography.is_rome], [null, 'prati', true]);
   const open = doc({}, { geography: Object.assign({}, GEO, { publication_zone_id: 'eur', municipality_code: null, municipality_candidates: ['IX', 'VIII'] }) });
   check('T-GEO-20 a zone in two Municipi: the page and the candidates are kept, and nothing stops the event', [open.quality.reject_reason, open.geography.publication_zone_id, open.geography.municipality_code, open.geography.municipality_candidates, open.geography.is_rome, d.geography.municipality_candidates], [null, 'eur', null, ['IX', 'VIII'], true, null]);
+  const says = { geography: Object.assign({}, open.geography, { geo_verification_status: 'ai_agreement' }), geo: { reject_reason: null, warnings: ['municipality_undetermined', 'altro_avviso'] } };
+  const byPerson = (x) => Object.assign({}, x, { geography: Object.assign({}, x.geography, { geo_verification_status: 'human_verified' }) });
+  check('the warning goes with them, and with the zone a person set when the source gives another one or the node had the saved one', [doc({}, says), doc({}, {}, LATER, byPerson(open)), doc({}, says, LATER, byPerson(d)), doc({}, Object.assign({}, says, { geography: byPerson(open).geography }), LATER, byPerson(open))].map(({ geography: g, quality: q }) => [g.publication_zone_id, g.municipality_candidates, q.warnings]),
+    [['eur', ['IX', 'VIII'], ['unknown_cost', 'altro_avviso', 'municipality_undetermined']], ['eur', ['IX', 'VIII'], ['unknown_cost', 'municipality_undetermined']], ['prati', null, ['unknown_cost', 'altro_avviso']], ['eur', ['IX', 'VIII'], ['unknown_cost', 'altro_avviso', 'municipality_undetermined']]]);
   const nowhere = (candidates) => doc({}, { geography: Object.assign({}, GEO, { publication_zone_id: '', municipality_code: null, municipality_candidates: candidates }), geo: { reject_reason: 'zone_not_published' } });
   check('T-GEO-20 the candidates alone say it is in Rome: the Agro Romano has no page', [['IX', 'VI'], [], null].map((x) => { const { geography: g, quality: q } = nowhere(x); return [g.is_rome, g.publication_zone_id, g.municipality_code, q.reject_reason]; }), [[true, null, null, 'zone_not_published'], [null, null, null, 'zone_not_published'], [null, null, null, 'zone_not_published']]);
   check('paid content is never read as a price', [d.event.cost_type, d.event.price_text, d.event.booking_url], ['unknown', null, 'https://biglietti.example/1']);
@@ -277,7 +290,7 @@ console.log('The file already on Drive');
   check('DEC-101: an image taken down stays down, re-signed, changed or gone', [taken({ imageUrl: 'https://cdn.example/a.jpg?oh=2' }, removed), taken({ imageUrl: 'https://cdn.example/b.jpg' }, removed), taken({ imageUrl: null }, removed)].map(part),
     [[true, 'do_not_use', 'foto/1.jpg', 'image/jpeg'], [true, 'do_not_use', null, null], [true, 'do_not_use', 'foto/1.jpg', 'image/jpeg']]);
   check('an image not to be used is taken down', part(taken({}, { copyright_status: 'do_not_use' })).slice(0, 2), [true, 'do_not_use']);
-  check('the local copy is of its image only', [taken({ imageUrl: 'https://cdn.example/a.jpg?oh=2' }, { image_local_path: 'foto/1.jpg' }), taken({ imageUrl: 'https://cdn.example/b.jpg' }, { image_local_path: 'foto/1.jpg' })].map((m) => m.image_local_path), ['foto/1.jpg', null]);
+  check('DEC-056: the local copy is of its image only, from whatever server', [taken({ imageUrl: 'https://cdn2.example/a.jpg?oh=2' }, { image_local_path: 'foto/1.jpg' }), taken({ imageUrl: 'https://cdn.example/b.jpg' }, { image_local_path: 'foto/1.jpg' })].map((m) => m.image_local_path), ['foto/1.jpg', null]);
 }
 
 console.log('T31 — cancelled at source: the file it has is marked, and nothing else of it changes');
@@ -383,7 +396,7 @@ console.log('T38 — one date of a series cancelled at source');
   check('when no date is left the series is cancelled', [over.lifecycle.status, over.series.next_occurrence, ...published(over)], ['cancelled_at_source', null, false]);
 }
 
-console.log('Phase 3.4 — an exhibition that Facebook gives as its first and its last day (PROVISIONAL)');
+console.log('Phase 3.4 — an exhibition that Facebook gives as its first and its last day (DEC-057)');
 {
   const day = (d, from = '08:00', to = '17:00') => ({ id: `9${d.replace(/-/g, '')}`, utcStartDate: `${d}T${from}:00.000Z`, utcEndDate: `${d}T${to}:00.000Z` });
   // Facebook shows one of the dates as the event's own: here the last.
@@ -395,11 +408,15 @@ console.log('Phase 3.4 — an exhibition that Facebook gives as its first and it
   check('the announcement says the period: one event, from the first day to the last', [d.event.start_at_utc, d.event.end_at_utc, d.event.effective_end_utc, d.event.date_precision, d.event.local_date, d.series, d.occurrences],
     ['2026-09-14T08:00:00.000Z', '2027-03-08T17:00:00.000Z', '2027-03-08T17:00:00.000Z', 'exact', '2026-09-14', null, null]);
   check('T37: its identity stays the one of the series', d.content_id.endsWith('-series'), true);
-  check('DEC-057, DEC-049 point 5: nobody confirmed the reading, so it waits in the queue and says why', [d.quality.review_flags, d.quality.reject_reason, d.quality.requires_review, published(d, doc())], [['period_to_confirm'], 'editorial_uncertain', true, [false, true]]);
+  check('DEC-057: the reading waits for nobody', [d.quality.review_flags, d.quality.reject_reason, d.quality.requires_review, published(d)], [[], null, false, [true]]);
+  check('DEC-057: the page shows it from the first day to the last, also in between, with its last day, and then no more', onPage(d, ['2026-09-10', '2026-09-14', '2026-12-24', '2027-03-08', '2027-03-09']),
+    ["lun 14 set 2026", 'lun 14 set 2026', 'fino all’ 8 mar 2027', 'fino all’ 8 mar 2027', null]);
+  const onRegistry = doc(shown, {}, Object.assign({}, RUN, { discovery_strategy: 'registry_page' }));
+  check('DEC-102; DEC-024, point 3: read from a page of the registry, it waits for the owner as any other', [onRegistry.quality.review_flags, onRegistry.pilot.da_approvare, published(onRegistry)], [['owner_url_required'], true, [false]]);
   const twin = Object.assign(saved(d), { content_id: 'qn:roma:evt:web:mostra', source: Object.assign({}, d.source, { type: 'web_event' }) }); twin.quality = saved(doc()).quality;
   const same = (docs) => mergeDuplicateEvents(docs).map((x) => [published(x)[0], x.pilot.duplicate_of, x.pilot.lead, x.pilot.filled_from]);
   const none = [undefined, undefined, undefined];
-  check('nor does the fusion let it out, or take from it into another event', [same([d, twin]), same([saved(d), Object.assign(saved(d), { content_id: 'qn:roma:evt:facebook:2-series' })])], [[[false, ...none], [true, ...none]], [[false, ...none], [false, ...none]]]);
+  check('in the fusion it is a doubt against another event, which hides neither (DEC-025, rule 4)', [same([d, twin]), same([saved(d), Object.assign(saved(d), { content_id: 'qn:roma:evt:facebook:2-series' })])], Array(2).fill(Array(2).fill([true, ...none])));
   check('its end comes from the last day, whatever the source says of the duration', doc(Object.assign({}, shown, { duration: null })).event.date_precision, 'exact');
   const noEnd = [two[0], Object.assign({}, two[1], { utcEndDate: null })];
   const open = doc(Object.assign(of(noEnd, "Dal 14 settembre all'8 marzo 2027."), { duration: null }));
@@ -429,7 +446,37 @@ console.log('Phase 3.4 — an exhibition that Facebook gives as its first and it
   const three = (t) => read(sundays, `Dal 18 ottobre al 20 dicembre. ${t}`);
   check('three dates, and the text writes the one in the middle', ['Si torna il 15 novembre.', '18 ottobre, 15 nov, 20 dicembre', 'domenica 15/11', 'Il 15º novembre', '18 ottobre, 15 e 29 novembre', '15, 22 e 29 nov', '15 ed 18 novembre', 'Il 15 – 29 novembre', 'sabato 15 e domenica 29 novembre', '15-11-2026', '15-11-26', '2026-11-15', 'quindici novembre', 'Quindici e ventinove novembre'].map((t) => [t, three(t)]).filter(([, v]) => v !== 'unclear').map(([t]) => t), []);
   check('not when it is the closing of before an extension, nor when it is another day', ['La chiusura del 15 novembre è stata posticipata.', 'Prorogata: era il 15 novembre.', 'Prevista fino a novembre.', 'Opere del 115 novembre', 'Le sale 15 e 11', 'Dal 15/12.', 'Orario 15-11', 'Le opere 15/110', '1915-11-15', '2026-11-150', '15 ed il novembre', 'Le 15 opere di novembre', 'Dalle 15, 22 opere, 29 a novembre', 'Venticinquindici novembre', '15 e 29 ottobre'].map((t) => [t, three(t)]).filter(([, v]) => v !== 'period').map(([t]) => t), []);
-  check('KNOWN LIMIT: two open days written as a period are read as one', read([day('2026-10-18'), day('2026-11-29')], 'Open day: 18 ottobre - 29 novembre'), 'period');
+  // The word, the week, the opening, the years and the closing: PROVISIONAL (DEC-049, point 5).
+  const plain = (dates, description, name = 'Corso di ceramica') => c.sourceObject(raw(Object.assign(of(dates, ''), { name, description })), RUN).extra.dates.reading;
+  const course = [day('2026-09-15'), day('2027-03-09')];
+  const FROM_TO = 'dal 15 settembre al 9 marzo 2027';
+  check('DEC-057 speaks of exhibitions: without the word a period in the text is not certain', [`Il martedì dalle 10 alle 17, ${FROM_TO}.`, `Di martedì e giovedì, ${FROM_TO}.`, `I martedì, ${FROM_TO}.`, `Martedì 10-17, ${FROM_TO}.`, `Solo il sabato, ${FROM_TO}.`, `Nei weekend, ${FROM_TO}.`, `In 6 lezioni, ${FROM_TO}.`,
+    `Primo incontro il 15 settembre, ultimo il 9 marzo: ${FROM_TO}.`, `D${FROM_TO.slice(1)} sono aperte le iscrizioni.`, `La stagione dei concerti ${FROM_TO}.`, `Il laboratorio è aperto ${FROM_TO}.`].map((t) => [t, plain(course, t)]).filter(([, v]) => v !== 'unclear').map(([t]) => t), []);
+  check('nor are two open days written as one', plain([day('2026-10-18'), day('2026-11-29')], 'Open day: 18 ottobre - 29 novembre', 'Scuola Inventata'), 'unclear');
+  const uncertain = doc(Object.assign(of(course, ''), { name: 'Corso di ceramica', description: `Il martedì dalle 10 alle 17, ${FROM_TO}, nella sala inventata del quartiere.` }));
+  check('it waits for a person and is on no page', [uncertain.quality.review_flags, uncertain.series && uncertain.series.next_occurrence, published(uncertain)], [['period_or_repeats_unclear'], null, [false]]);
+  check('the word is enough in the name or in the text, in the plural and in English', [['Mostre inventate', 'Cento opere'], ['Cento opere', 'Le esposizioni inventate'], ['Exhibition', 'Cento opere'], ['Exhibitions', 'Cento opere'], ['Cento opere', 'UNA MOSTRA']].map(([name, t]) => plain(course, `${t}, ${FROM_TO}.`, name)), Array(5).fill('period'));
+  check('not a longer word', [['La Mostarda'], ['Il mostrare'], ['Sovraesposizione']].map(([name]) => plain(course, `Cento opere, ${FROM_TO}.`, name)), Array(3).fill('unclear'));
+  check('an exhibition that says on which days of the week it is open is not certain', ['Il martedì dalle 10 alle 17', 'Di martedì e giovedì', 'I martedì', 'Martedì 10-17', 'Martedì 10.30 - 17', 'Solo il sabato', 'Aperta sabato e domenica', 'Nei weekend', 'Nel week-end', 'Nei giorni festivi', 'Feriali 10-17', 'Dal martedì alla domenica', 'SABATO POMERIGGIO', 'Tuesday 10-17', 'On Sundays',
+    'Chiuso il lunedì, il sabato fino alle 22', 'Chiuso il lunedì e il sabato si visita', 'In 6 lezioni', 'Mostra mercato', 'Mostra-mercato'].map((t) => [t, read(two, `Dal 14 settembre all'8 marzo. ${t}.`)]).filter(([, v]) => v !== 'unclear').map(([t]) => t), []);
+  check('one that says when it is closed is, and so is one that writes a day with its date', ['Lunedì chiuso', 'LUNEDÌ CHIUSO', 'Tutti i giorni tranne il lunedì', 'Tutti i giorni, escluso il lunedì', 'Aperto eccetto il lunedì e il martedì', 'Chiuso il lunedì, il martedì e il mercoledì', 'Inaugurazione mercoledì 13 settembre alle 18', 'Inaugurazione domenica 13/9', 'Visita sabato 2 gennaio 2027'].map((t) => [t, read(two, `Dal 14 settembre all'8 marzo. ${t}.`)]).filter(([, v]) => v !== 'period').map(([t]) => t), []);
+  check('nor is one that writes them short, before another day or before an hour', ['Mar-dom 10-19', 'Mar-dom', 'Lun, mer, ven 10-17', 'Lun, mer', 'Aperta sab e dom', 'Da mar a dom', 'Dal mar al dom', 'Gio/ven', 'Ven – dom', 'Ven — dom', 'SAB. E DOM.', 'Mar. 10-17', 'Sab ore 10.30 - 13', 'Gio 9:30–13', 'Sab: 10-13', 'Sab : ore 10-13', 'Sab dalle 10 alle 13', 'Sab. dalle ore 10.30 alle 13', 'Sab: dalle h 10 alle 13', 'Sab dalle 10 - 13', 'Sab h 10-13', 'Sab h10-13', 'Sab h. 10-13', ...['Lun', 'mar', 'Mer', 'gio', 'Ven', 'sab', 'Dom'].map((d) => `${d} 10-17`)].map((t) => [t, read(two, `Dal 14 settembre all'8 marzo. ${t}.`)]).filter(([, v]) => v !== 'unclear').map(([t]) => t), []);
+  check('a short month is no day, nor is a short day with its date', ['Finissage 3 mar 2027', 'Finissage il 3 mar, venite tutti', 'Catalogo dal 3 mar', 'La sala piccola riapre il 3 mar alle 10', 'Inaugurazione dom 13 settembre', 'Visita ven 18 - dom 20 settembre', 'Visita ven 18 alle 19', 'Visita ven 18 dalle 10 alle 13', 'La sala riapre sab: vi aspettiamo', 'Finissage sab dalle 18', 'Opere di Lunardi e Marini', 'Chiuso il lun'].map((t) => [t, read(two, `Dal 14 settembre all'8 marzo. ${t}.`)]).filter(([, v]) => v !== 'period').map(([t]) => t), []);
+  check('KNOWN LIMIT: a word of exhibition said of something else is enough, on two far, long dates that the text closes', [...[['Con mostra finale'], ['Lo chef mostra le sue ricette'], ['Laboratorio nella sala mostre'], ['La stagione al Palazzo delle Esposizioni'], ['Cani di ogni razza', 'Mostra canina']].map(([t, name]) => plain(course, `${t} ${FROM_TO}.`, name)),
+    plain(course, `D${FROM_TO.slice(1)} sono aperte le iscrizioni.`, 'Mostra dei pittori inventati')], Array(6).fill('period'));
+  check('an opening in the text more than seven days from the first date is not certain, before or after', ['7 settembre', '21 settembre 2026', '14 settembre 2026', '6 settembre', '22 settembre', '14 settembre 2025', '1 ottobre 2026'].map((t) => read(two, `Dal ${t} all'8 marzo 2027.`)), ['period', 'period', 'period', 'unclear', 'unclear', 'unclear', 'unclear']);
+  check('however it is written', ['1/10/2026 - 8/3/2027', 'Dal 1 ottobre, fino all’8 marzo 2027', '1° ottobre 2026 – 8 marzo 2027', "Dal 14 settembre all'8 marzo 2027, la seconda sala dal 1 ottobre all'8 marzo 2027"].map((t) => read(two, t)), Array(4).fill('unclear'));
+  check('the year is the nearest one, and the month the one of the closing, when they are not written', [read([day('2026-12-30'), day('2027-02-08')], "Dal 2 gennaio all'8 febbraio"), read([day('2027-01-02'), day('2027-02-08')], "Dal 30 dicembre all'8 febbraio 2027"), read([day('2026-10-01'), day('2026-10-31')], 'Dal 1° al 31 ottobre'), read([day('2026-10-01'), day('2026-10-31')], 'Dal 20 al 31 ottobre'), read([day('2026-10-05'), day('2027-10-31')], 'Dal 5 al 31 ottobre 2027')], ['period', 'period', 'period', 'unclear', 'unclear']);
+  const years = (last, t) => read([day('2025-03-10'), day(last)], t);
+  check('longer than two years, with no year in the text, is not certain', [years('2027-03-10', 'Fino al 10 marzo'), years('2027-03-11', "Fino all'11 marzo"), years('2027-03-11', "Fino all'11 marzo 2027"), years('2027-03-11', "Fino all'11 marzo. Mostra inventata, fino all'11 marzo 2027"), years('2028-03-10', 'Dal 10 marzo al 10 marzo')], ['period', 'unclear', 'period', 'period', 'unclear']);
+  const ends = (utcEndDate, t, start = '2027-03-08') => read([two[0], Object.assign(day(start), { utcEndDate })], t);
+  check('the closing in the text is the end of the last date, or the day before when it ends in the night', [ends('2027-03-08T22:30:00.000Z', "Fino all'8 marzo"), ends('2027-03-09T01:00:00.000Z', "Fino all'8 marzo"), ends('2027-03-10T17:00:00.000Z', "Fino all'8 marzo"), ends('2027-03-10T17:00:00.000Z', 'Fino al 10 marzo'), ends('2027-03-10T17:00:00.000Z', 'Fino al 12 marzo'), ends('2027-03-08T17:00:00.000Z', 'Fino al 7 marzo')],
+    ['period', 'period', 'unclear', 'period', 'unclear', 'unclear']);
+  check('in the night is before six in Rome', ['2027-03-08T23:00:00.000Z', '2027-03-09T04:59:00.000Z', '2027-03-09T05:00:00.000Z', '2027-03-09T17:00:00.000Z'].map((end) => ends(end, "Fino all'8 marzo")), ['period', 'period', 'unclear', 'unclear']);
+  const late = doc(Object.assign(of([two[0], Object.assign(day('2027-03-08'), { utcEndDate: '2027-03-09T01:00:00.000Z' })], "Fino all'8 marzo."), { duration: '17 hr' }));
+  check('the day on which the night ends may be the one the text writes', ends('2027-03-09T01:00:00.000Z', 'Fino al 9 marzo'), 'period');
+  check('KNOWN LIMIT: the page gives as the last day the one on which that night ends', [late.quality.review_flags, onPage(late, ['2027-03-08', '2027-03-09', '2027-03-10'])], [[], ['fino al 9 mar 2027', 'fino al 9 mar 2027', null]]);
+  check('also when the first date is short: two repeats is not what the text says', read([day('2026-09-14', '16:00', '18:00'), Object.assign(day('2027-03-08'), { utcEndDate: '2027-03-12T17:00:00.000Z' })], "Fino all'8 marzo"), 'unclear');
   const pair = (last, to) => read([day('2026-10-01', '08:00', to), day(last, '08:00', to)], `Dal 1 ottobre al ${Number(last.slice(8))} ottobre`);
   check('two days in a row and a third later are repeats: the first two dates decide', read([day('2026-10-02'), day('2026-10-03'), day('2026-12-19')], 'Dal 2 ottobre al 19 dicembre'), 'repeats');
   check('the bounds of PERIOD: 28 days and 6 hours', [pair('2026-10-28', '17:00'), pair('2026-10-29', '17:00'), pair('2026-10-29', '14:00'), pair('2026-10-29', '13:59')], ['repeats', 'period', 'period', 'unclear']);
@@ -464,19 +511,24 @@ console.log('Phase 3.4 — an exhibition that Facebook gives as its first and it
   check('it is again when the source says the day is on, or lists it no more', [{ utcStartDate: longer[1].utcStartDate }, { childEvents: [longer[0], longer[2]] }].map((o) => [next(o).occurrences, next(o).event.start_at_utc, next(o).event.end_at_utc]), Array(2).fill([null, longer[0].utcStartDate, longer[2].utcEndDate]));
   // DEC-057: the source says less than when the file was written. One date left (A); no closing day in the text and a short opening (B).
   const less = (from, over, then) => doc(from, over, LATER, then);
-  const alone = of(two.slice(1), 'Una sala.'), vague = of([day('2026-09-14', '16:00', '20:00'), two[1]], 'Cento opere.');
+  const alone = of(two.slice(0, 1), 'Una sala.'), vague = of([day('2026-09-14', '16:00', '20:00'), two[1]], 'Cento opere.');
   const stay = (then) => [alone, vague].map((from) => { const x = less(from, {}, then); return [x.quality.review_flags, x.quality.requires_review, x.series.next_occurrence, published(x, less(from, {}, saved(x)))]; });
   const UNCLEAR = 'period_or_repeats_unclear';
-  check('a period in the queue stays there when the source lists or writes less, at every reading', stay(d), Array(2).fill([[UNCLEAR, 'period_to_confirm'], true, null, [false, false]]));
+  check('a period of which the source lists or writes less is not certain any more, at every reading', stay(d), Array(2).fill([[UNCLEAR], true, null, [false, false]]));
+  const waiting = saved(d); Object.assign(waiting.quality, { review_flags: ['period_to_confirm'], requires_review: true, reject_reason: 'editorial_uncertain' });
+  check('nor is one written while DEC-057 was open, which the next reading of the same period lets out', [stay(waiting), [less(shown, {}, waiting)].map((x) => [x.quality.review_flags, published(x)])], [stay(d), [[[], [true]]]]);
   check('and so does one that was not certain', stay(silent), Array(2).fill([[UNCLEAR], true, null, [false, false]]));
   check('the same dates without a file before are repeats, and go out', [alone, vague].map((from) => [doc(from).quality.review_flags, published(doc(from))]), Array(2).fill([[], [true]]));
+  const last = of(two.slice(1), 'Una sala.');
+  check('KNOWN LIMIT of DEC-058: a source that no longer lists the first date does not lead to its file', prepared([raw(last)]).items[0].file_names.includes(canonical(shown).name), false);
+  throws('and given to it all the same, the file stops the event', () => less(last, {}, d), /the previous file is of/);
   const answered = (then, flags) => Object.assign(saved(then), { pilot: Object.assign(saved(then).pilot, { review: { answered: flags } }) });
   const taken = saved(silent); taken.quality.review_flags = [];
   check('what a person settled on the dates stays settled: by an answer, or by taking the flag off the file', [answered(silent, [UNCLEAR]), taken].map((then) => [less(alone, {}, then).quality.review_flags, published(less(alone, {}, then))]), Array(2).fill([[], [true]]));
-  check('an answer on something else does not settle them, nor any answer DEC-057', [answered(silent, ['geo_conflict']), answered(d, ['period_to_confirm', UNCLEAR])].map((then) => [less(alone, {}, then).quality.review_flags, published(less(alone, {}, then))]), [[[UNCLEAR], [false]], [['period_to_confirm'], [false]]]);
+  check('an answer on something else does not settle them, nor one given before the file became a period', [answered(silent, ['geo_conflict']), answered(d, [UNCLEAR])].map((then) => [less(alone, {}, then).quality.review_flags, published(less(alone, {}, then))]), Array(2).fill([[UNCLEAR], [false]]));
   const zoned = less(alone, {}, human(silent));
   check('and the zone a person set stays with the doubt', [zoned.geography.publication_zone_id, zoned.geography.geo_verification_status, zoned.quality.review_flags], ['ostia', 'human_verified', [UNCLEAR, 'geo_conflict']]);
-  check('a period the source makes certain again is only one to confirm', less(shown, {}, less(alone, {}, d)).quality.review_flags, ['period_to_confirm']);
+  check('a period the source makes certain again is one again', [less(shown, {}, less(alone, {}, d))].map((x) => [x.quality.review_flags, x.series, published(x)]), [[[], null, [true]]]);
   check('a file written as a series keeps its identity when it becomes a period', [after.content_id === before.content_id, before.series !== null, after.series, after.occurrences, after.pilot.first_written_at], [true, true, null, null, before.pilot.first_written_at]);
 }
 
@@ -495,10 +547,10 @@ console.log('DEC-015 — a verification counts for the record it was asked about
   check('the page a person chose needs no model', later({}, { geography: Object.assign({}, GEO, { publication_zone_id: null }), geo: { reject_reason: 'zone_unknown' } }, person), [null, [], true, true]);
   const seen = asked(Object.assign(prepared([raw(series('2026-09-25'))]).items[0], READY)).verification;
   check('a series: its next date has to be one of the dates that were shown', [later(series('2026-10-02'), { verification: seen })[0], later(series('2026-09-25', { childEvents: ['2026-09-18', '2026-09-25', '2026-10-02'].map(child) }), { verification: seen })[1]], [null, no[1]]);
-  const show = (last) => ({ name: 'I colori del fiume', description: `${LONG} Fino al ${Number(last.slice(8))} marzo 2027.`, duration: '9 hr', hasChildEvents: true, utcStartDate: '2026-09-14T08:00:00.000Z',
+  const show = (last) => ({ name: 'I colori del fiume', description: `${LONG} In mostra fino al ${Number(last.slice(8))} marzo 2027.`, duration: '9 hr', hasChildEvents: true, utcStartDate: '2026-09-14T08:00:00.000Z',
     childEvents: ['2026-09-14', last].map((d) => ({ id: `9${d.replace(/-/g, '')}`, utcStartDate: `${d}T08:00:00.000Z`, utcEndDate: `${d}T17:00:00.000Z` })) });
   const until = asked(Object.assign(prepared([raw(show('2027-03-08'))]).items[0], READY)).verification;
-  check('a period: its last day too', [later(show('2027-03-08'), { verification: until })[1], later(show('2027-03-09'), { verification: until })[1]], [['period_to_confirm'], [...no[1], 'period_to_confirm']]);
+  check('a period: its last day too', [later(show('2027-03-08'), { verification: until })[1], later(show('2027-03-09'), { verification: until })[1]], [[], no[1]]);
   const off = asked(Object.assign(prepared([raw(series('2026-09-25', { isCanceled: true }))]).items[0], READY)).verification;
   check('and a date its source cancels is not shown', off.of.dates, ['2026-10-02T18:00:00.000Z', '2026-10-09T18:00:00.000Z']);
   check('an answer that says no is not a missing one', later({}, { verification: Object.assign({}, verification, { passed: false, reject_reason: 'editorial_uncertain', flags: ['second_verification_date'] }) })[1], ['second_verification_date']);
@@ -577,6 +629,17 @@ console.log('Phase 2.1 — the identity of an event does not change');
 {
   const first = canonical(series('2026-09-25'));
   const [item] = prepared([raw(series('2026-10-02'))]).items;
+  const dates = ['2026-10-02', '2026-10-09', '2026-09-25'];
+  const known = (shown, childEvents = dates.map(child)) => { const { name, doc: d } = canonical(series(shown, { childEvents })); return [name, d.content_id, d.source.external_id, d.series.source_event_id]; };
+  const by = (id) => [`roma__evt__facebook__${id}.json`, `qn:roma:evt:facebook:${id}-series`, id, id];
+  check('DEC-058: a new series is known by its first date, whichever one Facebook shows', [...dates, '2026-09-25'].map((d) => known(d)), Array(4).fill(by(child('2026-09-25').id)));
+  check('of two dates at one hour the order of the list says nothing', [['5', '7'], ['7', '5']].map((ids) => known('2026-10-02', [child('2026-10-02'), ...ids.map((id) => Object.assign(child('2026-09-25'), { id }))])), Array(2).fill(by('5')));
+  check('a first date without an id, or without a start that can be read, leaves it to the next one', [{ id: null }, { utcStartDate: 'presto' }].map((o) => known('2026-10-09', [Object.assign(child('2026-09-25'), o), child('2026-10-02'), child('2026-10-09')])), Array(2).fill(by(child('2026-10-02').id)));
+  check('the shown date counts with the hour it gives itself, and when the list does not have it', [known('2026-10-02', [Object.assign(child('2026-10-02'), { utcStartDate: '2026-09-01T18:00:00.000Z' }), child('2026-09-25')]), known('2026-09-18')], [by(child('2026-09-25').id), by(child('2026-09-18').id)]);
+  const before = saved(canonical(series('2026-10-02')).doc); const id = child('2026-10-02').id;
+  Object.assign(before, { content_id: `qn:roma:evt:facebook:${id}-series`, source: Object.assign(before.source, { external_id: id }), series: Object.assign(before.series, { source_event_id: id }) });
+  const reread = canonical(series('2026-10-09'), {}, LATER, before);
+  check('a series already written with another of its dates keeps its identity', [reread.name, reread.doc.content_id, reread.doc.source.external_id, reread.doc.series.source_event_id], by(id));
   check('Facebook gives a series the id of the date it shows: the workflow looks for all of them', item.file_names.includes(first.name), true);
   const again = canonical(series('2026-10-02'), {}, RUN, first.doc);
   check('and the file it finds keeps its name and its content_id', [again.name, again.doc.content_id, again.doc.source.external_id, again.doc.series.source_event_id], [first.name, first.doc.content_id, first.doc.source.external_id, first.doc.source.external_id]);
