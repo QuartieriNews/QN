@@ -142,6 +142,9 @@ const NEAR = new Set(['roma', 'di', 'n', 'no', 'nr', 'numero']);
 const LINKS = new Set([...NEAR, 'e', 'ed', 'o', 'od', 'oppure', 'ovvero', 'nonche', 'anche', 'sia', 'che', 'poi', 'fino', 'al', 'dal',
   'il', 'nel', 'del', 'i', 'and', 'or', 'municipio', 'municipi']);
 const isLink = (token) => norm(token) === '' || LINKS.has(norm(token));
+/** The words of an address before a number that is not a Municipio's; «via» stands for a whole street. */
+const ADDRESS = new Set(['via', 'civ', 'civico', 'civici', 'km', 'int', 'interno', 'interni', 'lotto', 'lotti', 'scala', 'scale', 'sc',
+  'piano', 'pal', 'palazzina', 'palazzine', 'edificio', 'edifici']);
 
 /** A word as the number of a Municipio: its code, '?' when it is none of today's (the old numbering),
  *  null for any other word. */
@@ -164,7 +167,23 @@ function municipiNamed(value) {
   // «i» is an article in «i Municipi» and before another word («Municipio V, i lavori»).
   const article = (i) => words[i] === 'i' && (words[i + 1] === 'municipi' || (tokens[i] === 'i' && i + 1 < tokens.length &&
     !numberOf(tokens[i + 1]) && !isLink(tokens[i + 1])));
-  const number = (i) => (i < 0 || i >= tokens.length || article(i) ? null : numberOf(tokens[i]));
+  // The number of an address («Via Inventata, 5/A», «int. 5», «scala V») is not one, unless its list
+  // ends at «Municipio» («Via Inventata, 5 e 6 Municipio»).
+  const isName = (w) => w === 'municipio' || w === 'municipi';
+  const digits = (i) => /^\d+$/.test(words[i]);
+  const past = (from, step) => { // the first word outside the list of numbers, all in digits or all not
+    let i = from + step;
+    while (i >= 0 && i < tokens.length && !isName(words[i]) && (step > 0 || tokens[i] !== ')') && (isLink(tokens[i]) ||
+      /^([a-hl-u]|bis|ter)$/.test(words[i]) || (digits(i) === digits(from) && (digits(i) || numberOf(tokens[i]))))) i += step;
+    return i;
+  };
+  const address = new Set([...tokens.keys()].filter((i) => {
+    if (!numberOf(tokens[i])) return false;
+    const [start, end] = [past(i, -1), past(i, 1)];
+    return ADDRESS.has(words[start]) && (digits(i) || words[start] !== 'via') &&
+      !/^(ed?|od?)$/.test(words.slice(start + 1).find(Boolean)) && !(isName(words[end]) && numberOf(tokens[end - 1]));
+  }));
+  const number = (i) => (i < 0 || i >= tokens.length || article(i) || address.has(i) ? null : numberOf(tokens[i]));
   const found = new Set();
   const list = (from, step) => {
     for (let i = from; i >= 0 && i < tokens.length && (number(i) || isLink(tokens[i])); i += step) {
@@ -174,7 +193,7 @@ function municipiNamed(value) {
     }
   };
   words.forEach((w, at) => {
-    if (w !== 'municipio' && w !== 'municipi') return;
+    if (!isName(w)) return;
     let next = at + 1;
     while (NEAR.has(words[next]) || tokens[next] === '.') next += 1;
     if (tokens[next] === 'i' && w === 'municipio' && !number(next)) found.add('?'); // «nel municipio i lavori»
@@ -652,7 +671,8 @@ function unresolved(ctx, more) {
   return result(ctx, {}, Object.assign({ reject_reason: ctx.locationId ? 'venue_unresolved' : 'zone_unknown' }, more));
 }
 
-/** Step 0: a person's decision stays as it is. A lookup that disagrees marks the conflict. */
+/** Step 0: a person's decision stays as it is, and only a missing field is filled in. A lookup that
+ *  disagrees marks the conflict. */
 function humanVerified(ctx, stored, geo) {
   const venue = guardTierA(ctx, geo) ? null : venueLookup(ctx, geo);
   const hit = venue || aliasLookup(ctx, geo);
@@ -664,8 +684,9 @@ function humanVerified(ctx, stored, geo) {
   else if (!level) reject = 'zone_unknown';
   const conflict = Boolean(hit && hit.zone_id && hit.zone_id !== zoneId);
   const hood = geo.hoods.get(stored.neighbourhood_id);
-  const known = zone ? { geo_level: empty(stored.neighbourhood_id) ? 'zone' : 'neighbourhood',
-    municipality_code: placeOf(zoneId, hood && hood.publication_zone_id === zoneId ? hood : null, geo).municipality_code } : {};
+  const known = stored.geo_level === 'city' ? { municipality_code: null } : {};
+  if (zone) Object.assign(known, { geo_level: empty(stored.neighbourhood_id) ? 'zone' : 'neighbourhood',
+    municipality_code: placeOf(zoneId, hood && hood.publication_zone_id === zoneId ? hood : null, geo).municipality_code });
   const out = result(ctx, known, { reject_reason: reject });
   out.geography = Object.assign(out.geography, stored, { geo_conflict: conflict || stored.geo_conflict === true,
     geo_logic_revision: GEO_LOGIC_REVISION });
@@ -682,7 +703,10 @@ function resolveGeography(item, geo, answers) {
   const src = plainObject(item) ? item : {};
   const stored = plainObject(src.geography) ? src.geography : src;
   if (stored.geo_verification_status === 'human_verified') {
-    return humanVerified(ctx, pick(stored, STORED.filter((k) => !empty(stored[k]))), geo);
+    // Every field the person left is theirs, a null too; a blank is the empty value of its field.
+    const blank = (k) => (k === 'publication_zone_id' ? '' : null);
+    return humanVerified(ctx, Object.fromEntries(STORED.filter((k) => stored[k] !== undefined)
+      .map((k) => [k, empty(stored[k]) ? blank(k) : stored[k]])), geo);
   }
   if (ctx.online) return result(ctx, { geo_level: 'city', municipality_code: null, geo_verification_status: null });
   const tierA = guardTierA(ctx, geo);
