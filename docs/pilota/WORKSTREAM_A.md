@@ -97,7 +97,8 @@ prova degli Actor, sezione 6). Gli id delle esecuzioni sono quelli delle sonde
 | Data table `staging_A_registrazioni` | PRESENTE (16/11) | creata dall'API con le colonne di `COLUMNS` e le due righe delle prese; l'id è nel passaggio di A2 su n8n |
 | Nodi Code della sezione 5, con i test | quelli di A2 FATTI, provati con dati inventati; gli altri DA COSTRUIRE | A2 (sezione 5); A3–A5 |
 | `staging_A_elenco` | PRESENTE per RomaTV, spento (16/11) | provato il 16/11 sulle versioni che hanno portato a quella esportata: 1341 (i controlli di `robots.txt` e 87 righe nuove), 1344 (righe già presenti), 1347 (una riga ricreata); 1348, sulla versione 2026-11-16.4 (la presa tenuta da un'altra corsa: attesa, poi presa; i nodi della presa sono gli stessi della versione esportata, a parte la riga `deferred_rows` di `recording-state.js`, che la presa non usa; la versione esportata aggiunge `deferred_rows` e toglie il riprovare ad «Aggiorna scheda», il tetto delle schede c'era già); 1350, sulla versione 2026-11-16.5 (una riga nuova con la scheda nuova, una ricreata con la scheda aggiornata, una cambiata, una seduta nuova vera); 1355, sulla versione esportata 2026-11-16.6, che ha i nodi Code di `main` dopo la #58, a parte l'orario, la scadenza di prova e il salvataggio delle corse riuscite (quattro cataloghi completi, sei sedute nuove). Il salto della fonte, con la presa tenuta oltre l'attesa, non è provato su n8n. Le corse riuscite non si salvano su n8n: ne resta il registro in `letture/` |
-| `staging_A_testo`, poi `staging_A_lettura` e `staging_A_elementi` | DA COSTRUIRE | A3–A5 |
+| `staging_A_testo` | PRESENTE per i testi della piattaforma, spento (24/12) | una versione precedente provata il 24/12 su un Consiglio del V e uno del X (esecuzione 3883). Quella esportata non è mai stata eseguita in n8n: chiederebbe i testi alla fonte, ed è provata solo con i test. Il testo dall'audio è DA COSTRUIRE (A3) |
+| `staging_A_lettura`, `staging_A_elementi` | DA COSTRUIRE | A4, A5 |
 | `staging_A_avviso` | PRESENTE, acceso (16/11) | provato con un errore forzato; esportato in `workflows/` |
 | Fixture dei test | DA COSTRUIRE | byte e testi inventati (DEC-109), mai presi da una fonte |
 | Credenziali condivise e DEC-036 | DALL'OWNER, fatto il 14/11 | |
@@ -224,6 +225,38 @@ Ripartire a mano una registrazione caduta durante il testo la rimette in `nuova`
 segmento: la spesa si rifà, al più circa 0,6 $ con `gpt-4o-mini-transcribe` per le
 3,5 ore della prova dell'Assemblea (sezione 6), sotto la soglia di DEC-036, punto 6. Una caduta
 dopo il confine riparte dallo stato da cui è caduta, senza audio e senza trascrizione.
+
+**`staging_A_testo`, primo passo (24 dicembre 2026).** Fa solo le registrazioni con la trascrizione
+della piattaforma; quelle da trascrivere dall'audio le lascia dove sono. Le scelte sono del builder,
+PROVVISORIE: le conferma l'owner, e un merge del coordinatore non vale come conferma (DEC-049):
+- parte da un orario suo, 20 minuti dopo l'elenco, finché l'elenco non lo chiama; resta spento;
+- comincia una registrazione nuova solo entro 200 secondi dall'inizio della corsa, dal giorno più
+  recente e, in un giorno, nell'ordine delle parti;
+- tiene la presa della fonte per tutta la corsa, e non prende anche quella della riga: due corse di
+  testo non possono lavorare insieme;
+- ripulisce `temporanei/` a ogni corsa, non solo alla prima del giorno, e conta senza toccarli i file
+  che non sono suoi;
+- se il testo è già in `temporanei/` lo legge da lì, senza chiederlo; la riga dice
+  `testo_in_corso` prima che il file si scriva, così la pulizia lo tiene. Restano due casi in cui il
+  testo si chiede di nuovo, fino a tre volte: una corsa che muore dopo la risposta e prima del file, e
+  una registrazione da scartare la cui corsa muore dopo la cancellazione e prima della riga;
+- passa al WebVTT quando il JSON del parlato non si legge. Un host che si ferma durante la corsa, per
+  un blocco o per il quinto errore del server di fila, la finisce, e nessun'altra fonte si chiede;
+  uno già fermo fa aspettare solo le registrazioni nuove che hanno bisogno di lui, e la
+  coda prosegue. Se il JSON non si legge e manca solo l'host del WebVTT, il motivo della riga lo
+  dice, e il JSON non si richiede;
+- conta il tentativo quando prende la registrazione, così conta anche la corsa che muore; l'attesa
+  di un host lo restituisce. Dopo il terzo la registrazione va in `errore`, con il suo avviso in
+  `letture/`, scritto prima che i suoi testi si cancellino; la riga si scrive prima della scheda,
+  così una scheda che non si legge non ferma la coda;
+- scrive nella riga e nel registro della corsa i minuti da ascoltare (sezione 5), anche quando riprende
+  un confine già fatto: li legge dal file di `originali/`, senza rifarlo. Un file tagliato con altre
+  regole resta com'è, e la riga e il registro dicono quali; uno che non si legge, che è di un'altra
+  registrazione o che non dice i minuti fa fallire il tentativo, con il suo nome nel motivo, e resta
+  dov'è finché qualcuno non lo toglie;
+- mette in `originali/` un file per registrazione, `seduta__<chiave>.json`, con il testo della seduta
+  aperta, gli atti con il loro minuto e la durata di ciò che resta fuori. `regole_confine` dice con
+  quale versione di `session-boundary.js` è stato tagliato.
 
 **I limiti misurati.**
 - `executionTimeout`: n8n Cloud taglia a 300 secondi un flusso che lo imposta, insieme ai
@@ -658,7 +691,8 @@ A3:
   e ne scrive la spesa una volta, con l'id della corsa morta. La corsa muore dopo il testo della
   seduta aperta in `originali/` e prima della riga, con i pezzi cancellati tutti, in parte o per
   niente; la corsa dopo non chiede audio, non chiama OpenAI, fa il controllo delle spese,
-  cancella i file rimasti e mette la riga in `confini_fissati`.
+  cancella i file rimasti e mette la riga in `confini_fissati`, con gli stessi minuti da ascoltare,
+  nella riga e nel registro, di una corsa che non muore.
 - T-A3-22 l'audio di YouTube (DEC-037, punti 2 e 3), con un Apify finto: l'Actor principale
   riuscito dà il testo con `asr:<modello>`; fallito il principale, la riserva (fallita vuol
   dire almeno: una corsa che non finisce riuscita, e un audio più corto del video; CONTRATTI,

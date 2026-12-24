@@ -333,7 +333,8 @@ function checkOneScheda(s, record) {
   // An impossible date: not a day, or a fact after the day of the record that tells it.
   if (df !== null && (!validDay(df) || df > record.giorno)) return 'data_fatto';
   // The day the page was read, when the record has no other, is no day of a fact either; nor is
-  // the day of a release that gives no hour (DEC-041), which the source does not say of the fact.
+  // the day of a release that gives no hour (DEC-041), which the source does not say of the fact:
+  // it is kept aside, as `data_letta`, for `datesInPlace`.
   const dayAlone = record.giorno_da_retrieved || (record.source_channel === 'news_official' && validDay(record.published_at_utc));
   const misread = df !== null && ((agg === null && Date.parse(record.giorno) - Date.parse(df) > GIORNI_FATTO * 864e5) || (dayAlone && df === record.giorno));
   const luoghi = s.luoghi === undefined || s.luoghi === null ? [] : s.luoghi;
@@ -366,6 +367,7 @@ function checkOneScheda(s, record) {
     tipo: cronaca ? s.tipo : null,
     tema: cronaca ? null : s.tema,
     data_fatto: misread ? null : df,
+    ...(misread ? { data_letta: df } : {}),
     luoghi: places,
     nel_comune: known('nel_comune'),
     dettagli: cronaca ? checked.slice(0, MAX_DETTAGLI) : [],
@@ -509,13 +511,18 @@ function dateWindow(a, b) {
 
 /** «Le date a posto» of section 5, «Certa», for the incoming scheda `s` and the cited one `t`:
  *  the date window without days from `retrieved_at`, or an update without the day of its fact
- *  whose cited scheda comes before it. */
+ *  whose cited scheda comes before it. A day kept aside (`data_letta`) may be the one the text
+ *  says: the dates must be in place with it too, so it holds a union back and never makes one. */
 function datesInPlace(s, t) {
-  if (dateWindow(s, t).clean) return true;
-  if (!s.aggiornamento || s.data_fatto || s.giorno_da_retrieved) return false;
-  if (t.data_fatto) return t.data_fatto <= s.giorno;
-  if (t.aggiornamento || t.giorno_da_retrieved) return false;
-  return t.giorno <= s.giorno;
+  const hold = (a, b) => {
+    if (dateWindow(a, b).clean) return true;
+    if (!a.aggiornamento || a.data_fatto || a.giorno_da_retrieved) return false;
+    if (b.data_fatto) return b.data_fatto <= a.giorno;
+    if (b.aggiornamento || b.giorno_da_retrieved) return false;
+    return b.giorno <= a.giorno;
+  };
+  const read = (x) => (x.data_letta ? Object.assign({}, x, { data_fatto: x.data_letta }) : x);
+  return hold(s, t) && hold(read(s), read(t));
 }
 
 /** The day of a scheda for «i più vicini per data»: the day of the fact, else its publication. */
@@ -967,8 +974,10 @@ function doubtsOfDay(facts, day) {
 
 const add = (o, k, n) => { o[k] = (o[k] || 0) + (n === undefined ? 1 : n); };
 
-/** Counts for the report of the trial (section 8, point 2), numbers only, over a table of facts. */
+/** Counts for the report of the trial (section 8, point 2), numbers only, over a table of facts.
+ *  A bridge has names when one of its facts is itself in doubt for the names (section 5, «Dubbio»). */
 function counts(facts) {
+  const named = new Set(facts.filter((f) => f.dubbio && f.dubbio.motivi.some((m) => m.motivo === 'nomi')).map((f) => f.content_id));
   const out = { fatti: 0, schede: 0, stati: {}, motivi: {}, ruoli: {}, dubbi: { ufficiali: 0, aggiornamenti: 0, ponti: 0, ponti_con_nomi: 0 }, unioni_su_via: 0, senza_sintesi_pulita: 0,
     liste: { tagliate: 0, tagliate_certe: 0, solo_luogo: 0, solo_luogo_in_dubbio: 0, solo_tabella: 0, solo_tabella_in_dubbio: 0 }, aggiornamento_piu_lontano: null };
   for (const f of facts) {
@@ -981,7 +990,8 @@ function counts(facts) {
     if (f.dubbio) {
       if (f.schede.some((t) => t.source_channel === 'news_official')) add(out.dubbi, 'ufficiali');
       if (opener.aggiornamento) add(out.dubbi, 'aggiornamenti');
-      if (motivi.includes('certa')) add(out.dubbi, motivi.includes('nomi') ? 'ponti_con_nomi' : 'ponti');
+      if (motivi.includes('certa')) add(out.dubbi, 'ponti');
+      if (motivi.includes('certa') && f.dubbio.candidati.some((id) => named.has(id))) add(out.dubbi, 'ponti_con_nomi');
     }
     for (const t of f.schede) {
       out.schede += 1;
@@ -1005,7 +1015,8 @@ function counts(facts) {
  * its schede, `giudizio:<scheda_id>|<hash of the list>` with a judgment (its `record_id` is the id
  * of the scheda), and `lettura`, the files read. The tables of facts have one row per fact, and the
  * one of the rule in use has `corsa`, the lease and the state. A row keeps its objects as JSON text;
- * `uso` is the list of the calls of the row, each with its run. */
+ * `uso` is the list of the calls of the row, each with its run, its place among the calls of the
+ * run (`ordine`) and what was wrong with its answer (`motivo`). */
 const PRESA_MS = 10 * 60 * 1000;
 /** The rows of facts a run writes at most, the next one goes on: a row takes about 0.4 seconds, so
  *  they end before the lease does. */
@@ -1015,34 +1026,44 @@ const USD_IGNOTO = 0.001;
 const object = (v) => (typeof v === 'string' && v !== '' ? JSON.parse(v) : {});
 const callsOf = (r) => [].concat(object(r.uso)).filter((c) => c.execution_id);
 const answersOf = (rows, tipo) => rows.filter((r) => r && r.tipo === tipo);
-const reading = (rows) => Object.assign({ letti: [], fermi: [], senza_pagina: {} }, object((rows.find((r) => r && r.chiave === 'lettura') || {}).risposta));
+const reading = (rows) => Object.assign({ letti: [], in_attesa: [], fermi: [], senza_pagina: {} }, object((rows.find((r) => r && r.chiave === 'lettura') || {}).risposta));
 
 /** The lease of section 6: free when nobody has it or its time is over. Taking it adds the run to
- *  the ones left open (`aperte`): a run cut before its end stays there, and the next one that ends
- *  pays its calls. `riaccendi`: the coordinator starts steps 2 and 4 again. */
-function takeLease({ corsa, execution_id, now, riaccendi }) {
+ *  the ones left open (`aperte`), with the days it asks for (`finestre`): a run cut before its end
+ *  stays there, and the next one that ends reads its files and pays its calls. `riaccendi`: the
+ *  coordinator starts steps 2 and 4 again, and the runs open before it stop them no more
+ *  (`perdonate`), also when this one is cut. */
+function takeLease({ corsa, execution_id, now, riaccendi, da, a }) {
   if (!corsa || corsa.chiave !== 'corsa') throw new Error('corsa_missing');
   const libera = !corsa.presa_di || !validInstant(corsa.presa_scade) || Date.parse(corsa.presa_scade) <= Date.parse(now);
-  const prima = Object.assign({ aperte: [] }, object(corsa.fatto));
-  return { libera, prima: corsa.presa_scade === undefined ? '' : corsa.presa_scade, stato: Object.assign({}, prima, riaccendi ? { mancate_di_fila: 0, riaccesa: true } : {}),
+  const prima = Object.assign({ aperte: [], finestre: [] }, object(corsa.fatto));
+  const stato = Object.assign({}, prima, riaccendi ? { mancate_di_fila: 0, tagliate: false, perdonate: prima.aperte } : {});
+  return { libera, prima: corsa.presa_scade === undefined ? '' : corsa.presa_scade, stato,
     riga: { presa_di: String(execution_id), presa_scade: new Date(Date.parse(now) + PRESA_MS).toISOString(),
-      fatto: JSON.stringify(Object.assign({}, prima, riaccendi ? { mancate_di_fila: 0 } : {}, { aperte: [...new Set([...prima.aperte, String(execution_id)])] })) } };
+      fatto: JSON.stringify(Object.assign({}, stato, { aperte: [...new Set([...prima.aperte, String(execution_id)])], finestre: [...prima.finestre, [da, a]] })) } };
 }
 
-/** The files of records with pending work, the oldest first: in the days asked and not read yet,
- *  or, on any day, with a record whose answer was missed, or it would hold the others for ever;
- *  `persi`, the files of such records that are no longer there. */
-function pendingFiles({ elenco, rows, da, a, max }) {
+/** The runs left open that still count for stopping the steps. */
+const openRuns = (stato) => ((stato || {}).aperte || []).filter((run) => !(stato.perdonate || []).includes(run));
+
+/** The files of records with pending work, the oldest first: in the days asked, by this run or by
+ *  one left open, and not read yet; or, on any day, one that another run did not read to its end,
+ *  or with a record whose answer was missed, or it would hold the others for ever. `restano`, the
+ *  files past `max`; `persi`, those with pending work that are no longer there. */
+function pendingFiles({ elenco, rows, stato, da, a, max }) {
   if (!elenco || !Array.isArray(elenco.files) || elenco.nextPageToken) throw new Error('elenco_incompleto');
-  const letti = new Set(reading(rows).letti);
-  const missed = new Set(answersOf(rows, 'schede').filter((r) => r.stato === 'mancata').map((r) => r.inizio));
+  const lettura = reading(rows);
+  const letti = new Set(lettura.letti);
+  const pending = new Set(answersOf(rows, 'schede').filter((r) => r.stato === 'mancata').map((r) => r.inizio).concat(lettura.in_attesa));
+  const asked = [[da, a], ...((stato || {}).finestre || [])];
+  const inDays = (i) => !letti.has(i) && asked.some(([from, to]) => i >= from && i <= to);
   const files = new Map();
   for (const f of elenco.files) {
     const m = RIGHE.exec(f.name || '');
-    if (m && ((m[1] >= da && m[1] <= a && !letti.has(m[1])) || missed.has(m[1])) && !files.has(m[1])) files.set(m[1], { id: f.id, name: f.name, inizio: m[1] });
+    if (m && (inDays(m[1]) || pending.has(m[1])) && !files.has(m[1])) files.set(m[1], { id: f.id, name: f.name, inizio: m[1] });
   }
   const sorted = [...files.values()].sort((x, y) => (x.inizio < y.inizio ? -1 : 1));
-  return { files: sorted.slice(0, max), restano: Math.max(0, sorted.length - max), persi: [...missed].filter((i) => !files.has(i)) };
+  return { files: sorted.slice(0, max), restano: sorted.slice(max).map((f) => f.inizio), persi: [...pending].filter((i) => !files.has(i)) };
 }
 
 /** A call the service did not take, and one it did not take because the account has no credit: the
@@ -1050,28 +1071,34 @@ function pendingFiles({ elenco, rows, da, a, max }) {
 const refused = (r) => /^http_429(?: |$)/.test(r.motivo || '');
 const noCredit = (r) => /^http_429 .*\b(?:insufficient_quota|credit_balance_exhausted)\b/.test(r.motivo || '');
 
-/** The answers missed in a row up to the end of this run, those of the runs left open included;
- *  once they stop the steps they stay. */
+/** The answers missed in a row up to the end of this run, those of the runs left open included, in
+ *  the order of the calls: a row asked again keeps its place in the table. Once they stop the steps
+ *  they stay. A call saved without its `motivo` has the outcome of its row. */
 function missedInARow({ rows, stato, execution_id }) {
   let n = Number(stato.mancate_di_fila) || 0;
-  for (const run of [...(stato.riaccesa ? [] : stato.aperte || []), String(execution_id)]) {
-    for (const r of rows) {
-      if (String(r.execution_id) !== run || refused(r) || stepsHalted(n)) continue;
-      if (['schede', 'giudizio'].includes(r.tipo)) n = r.stato === 'risposta' ? 0 : n + 1;
+  const calls = [...answersOf(rows, 'schede'), ...answersOf(rows, 'giudizio')]
+    .flatMap((r) => callsOf(r).map((c) => ({ run: c.execution_id, ordine: c.ordine || 0, missed: c.motivo === undefined ? r.stato !== 'risposta' : c.motivo !== '' })));
+  for (const run of [...openRuns(stato), String(execution_id)]) {
+    for (const c of calls.filter((x) => x.run === run).sort((x, y) => x.ordine - y.ordine)) {
+      if (!stepsHalted(n)) n = c.missed ? n + 1 : 0;
     }
   }
   return n;
 }
 
+/** Whether runs cut one after the other stop the steps (section 6): until `riaccendi`. */
+const cutRuns = (stato) => Boolean(stato && (stato.tagliate || openRuns(stato).length >= TENTATIVI));
+
 /** What a run may spend: nothing more once one of its calls found the account without credit (the
- *  next run asks again), once answers missed in a row stopped the steps, or runs cut one after the other, which may have paid for answers that no row holds (`tagliate`: it lasts until
+ *  next run asks again), once answers missed in a row stopped the steps, or runs cut one after the
+ *  other, which may have paid for answers that no row holds (`tagliate`: it lasts until
  *  `riaccendi`), or the spend reached its bound (sections 6 and 8). A call that does not say its use
  *  counts as much as the others do on average, or `USD_IGNOTO`. */
 function mayAsk({ rows, stato, tetto_usd, execution_id }) {
   if (rows.some((r) => String(r.execution_id) === String(execution_id) && noCredit(r))) return { ok: false, motivo: 'credito_finito' };
   if (stepsHalted(missedInARow({ rows, stato: stato || {}, execution_id: execution_id || '' }))) return { ok: false, motivo: 'mancate_di_fila' };
   if (!(tetto_usd >= 0)) throw new Error('tetto_missing');
-  if (stato && !stato.riaccesa && (stato.tagliate || (stato.aperte || []).length >= TENTATIVI)) return { ok: false, motivo: 'corse_tagliate' };
+  if (cutRuns(stato)) return { ok: false, motivo: 'corse_tagliate' };
   const calls = rows.flatMap(callsOf);
   const said = calls.filter((c) => c.uso).length;
   const known = rows.reduce((t, r) => t + (Number(r.usd) || 0), 0);
@@ -1083,9 +1110,11 @@ const beforeOf = (row) => (row ? { tentativi: row.tentativi, usd: row.usd, uso: 
 
 /** The records to ask the model about, at most `max_record`, and the searches on Drive for the
  *  pages they were read in. A record id already in the table from another file stops, as within
- *  one list of files. A record restarted by hand keeps its sign (section 5). */
+ *  one list of files. A record restarted by hand keeps its sign (section 5). One whose page did not
+ *  come in TENTATIVI runs takes no place, or it would keep out the ones after it (`withoutRow`). */
 function toAsk({ records, rows, cartella, permesso, max_record }) {
   const saved = new Map(answersOf(rows, 'schede').map((r) => [r.record_id, r]));
+  const { senza_pagina } = reading(rows);
   const chiedi = [];
   const fermi = [];
   for (const r of records) {
@@ -1093,10 +1122,10 @@ function toAsk({ records, rows, cartella, permesso, max_record }) {
     const stop = (motivo, primo) => fermi.push(Object.assign({ record_id: r.record_id || null, inizio: r.inizio, index: r.index, motivo }, primo ? { primo } : {}));
     if (r.stato !== 'pronto') stop(r.motivo, r.primo);
     else if (row && row.inizio !== r.inizio) stop('record_ripetuto', { inizio: row.inizio, index: object(row.record).index });
-    else if (!row || row.stato === 'mancata') chiedi.push(Object.assign({}, r, row && object(row.record).ripartito ? { ripartito: true } : {}, { salvata: beforeOf(row) }));
+    else if (row ? row.stato === 'mancata' : !(senza_pagina[r.record_id] >= TENTATIVI)) chiedi.push(Object.assign({}, r, row && object(row.record).ripartito ? { ripartito: true } : {}, { salvata: beforeOf(row) }));
   }
   if (permesso && !permesso.ok) return { chiedi: [], fermi, ricerche: [], rimandati: chiedi.length };
-  const now = chiedi.slice(0, max_record === undefined ? chiedi.length : max_record);
+  const now = chiedi.slice(0, max_record === undefined ? chiedi.length : max_record).map((r, i) => Object.assign(r, { ordine: i + 1 }));
   const pages = [...new Set(now.map((r) => r.page.replace(/^originali\//, '')))];
   const ricerche = [];
   for (let i = 0; i < pages.length; i += 25) {
@@ -1109,11 +1138,12 @@ function toAsk({ records, rows, cartella, permesso, max_record }) {
  *  `letto` the message sent. An answer out of form counts as one that is missing; a call the
  *  service did not take is no attempt (section 6). The schede of a record asked with its title
  *  alone, or with a text cut, say so. The title is not kept: it may have names. */
-function answerRow({ record, senza_testo, testo_tagliato, letto, prompt, scheda_id, lista, lista_key, salvata, answer, usd, modello, execution_id, now }) {
+function answerRow({ record, senza_testo, testo_tagliato, letto, prompt, scheda_id, lista, lista_key, salvata, ordine, answer, usd, modello, execution_id, now }) {
   const judged = Boolean(lista);
   const check = !answer.ok ? { ok: false, motivo: answer.motivo } : judged ? checkGiudizio(answer.risposta, lista) : checkSchede(answer.risposta, record);
   const before = salvata || {};
-  const calls = callsOf(before).concat(answer.inviata ? { execution_id: String(execution_id), inviata_il: now, uso: answer.uso || null } : []);
+  const calls = callsOf(before).concat(answer.inviata ? { execution_id: String(execution_id), inviata_il: now, ordine: judged ? ordine : record.ordine,
+    motivo: check.ok ? '' : check.motivo, uso: answer.uso || null } : []);
   // Unknown, null and never zero, until one of the calls says what it used (CONTRATTI.md, section 5).
   const spent = [before.usd, usd].filter((v) => typeof v === 'number' && Number.isFinite(v));
   const row = {
@@ -1125,7 +1155,7 @@ function answerRow({ record, senza_testo, testo_tagliato, letto, prompt, scheda_
     scritto_il: now };
   if (!judged) {
     const nonLetti = check.ok && letto ? unreadPlaces(check.schede, letto) : [];
-    row.record = JSON.stringify(Object.assign({}, record, { salvata: undefined, title: undefined }, nonLetti.length ? { luoghi_non_letti: nonLetti } : {}));
+    row.record = JSON.stringify(Object.assign({}, record, { salvata: undefined, ordine: undefined, title: undefined }, nonLetti.length ? { luoghi_non_letti: nonLetti } : {}));
   }
   if (check.ok) return row;
   const missed = answer.inviata ? missedAnswer(row.tentativi) : { tentativi: row.tentativi, esito: 'riprova' };
@@ -1149,14 +1179,17 @@ function savedAnswers(rows) {
 }
 
 /** The ready records of this run without a row: they hold the ones after them (section 5), but for
- *  those whose page did not come in TENTATIVI runs, which stop (`pagine` counts the runs). */
-function withoutRow({ rows, records, senza_pagina }) {
+ *  those whose page did not come in TENTATIVI runs, which stop (`pagine` counts the runs). A file
+ *  left for the next run (`restano`) holds them too, as one record that nobody asked. */
+function withoutRow({ rows, records, senza_pagina, restano }) {
+  const { letti } = reading(rows);
+  const files = (restano || []).filter((i) => !letti.includes(i)).map((inizio) => ({ stato: 'pronto', record_id: `file ${inizio}`, inizio, index: -1 }));
   const known = new Set(answersOf(rows, 'schede').map((r) => r.record_id));
   const pagine = Object.assign({}, reading(rows).senza_pagina);
   for (const r of senza_pagina || []) pagine[r.record_id] = (pagine[r.record_id] || 0) + 1;
   for (const id of Object.keys(pagine)) if (known.has(id)) delete pagine[id];
   const left = (records || []).filter((r) => r.stato === 'pronto' && !known.has(r.record_id));
-  return { pagine, attesa: left.filter((r) => !(pagine[r.record_id] >= TENTATIVI)), perse: left.filter((r) => pagine[r.record_id] >= TENTATIVI) };
+  return { pagine, files, attesa: files.concat(left.filter((r) => !(pagine[r.record_id] >= TENTATIVI))), perse: left.filter((r) => pagine[r.record_id] >= TENTATIVI) };
 }
 
 /** The rows of the facts of a table, one per id: the last written, when a hand or two runs left two. */
@@ -1167,15 +1200,16 @@ const factRows = (rows) => new Map(answersOf(rows, 'fatto').slice().sort((a, b) 
 const factsOf = (rows) => [...factRows(rows).values()].map((r) => object(r.fatto));
 
 /** Step 4 of a run: the judgments to ask now, with what the table says of the ones missed. */
-function judgmentsToAsk({ rows, tabelle, stato, records, senza_pagina, execution_id, now, max, tetto_usd }) {
+function judgmentsToAsk({ rows, tabelle, stato, records, senza_pagina, restano, execution_id, now, max, tetto_usd }) {
   if (!mayAsk({ rows, stato, tetto_usd, execution_id }).ok) return [];
   const saved = savedAnswers(rows);
   const missed = answersOf(rows, 'giudizio').filter((r) => r.stato === 'mancata');
+  const last = Math.max(0, ...rows.flatMap(callsOf).filter((c) => c.execution_id === String(execution_id)).map((c) => c.ordine || 0));
   const facts = {};
   for (const regola of Object.keys(tabelle)) facts[regola] = factsOf(tabelle[regola]);
-  return missingJudgments(Object.assign(saved, { records: saved.records.concat(withoutRow({ rows, records, senza_pagina }).attesa), facts, now, max,
+  return missingJudgments(Object.assign(saved, { records: saved.records.concat(withoutRow({ rows, records, senza_pagina, restano }).attesa), facts, now, max,
     chieste: missed.filter((r) => String(r.execution_id) === String(execution_id)).map((r) => ({ scheda_id: r.record_id, lista: r.lista })) }))
-    .map((g) => Object.assign(g, { salvata: beforeOf(missed.find((r) => r.record_id === g.scheda_id && r.lista === g.lista_key)) }));
+    .map((g, i) => Object.assign(g, { ordine: last + i + 1, salvata: beforeOf(missed.find((r) => r.record_id === g.scheda_id && r.lista === g.lista_key)) }));
 }
 
 /** What the report says of the answers saved: the schede by ambito and by theme (DEC-050, point
@@ -1214,7 +1248,7 @@ function closeRun({ rows: read, tabelle, stato, files, persi, records, fermi, se
   const perdute = lostRows({ rows: read, files, persi, records });
   const rows = read.map((r) => Object.assign({}, r, perdute.get(r.chiave)));
   const saved = savedAnswers(rows);
-  const { attesa, perse, pagine } = withoutRow({ rows, records, senza_pagina });
+  const { attesa, perse, pagine, files: left } = withoutRow({ rows, records, senza_pagina, restano });
   const scrivi = [];
   const regole = {};
   let segnalibro = null;
@@ -1228,7 +1262,7 @@ function closeRun({ rows: read, tabelle, stato, files, persi, records, fermi, se
     if (run.segnalibro !== null && (segnalibro === null || run.segnalibro < segnalibro)) segnalibro = run.segnalibro;
     const categorie = {};
     for (const r of written.values()) add(categorie, `${r.categoria} ${r.pubblicabile}`);
-    regole[regola] = Object.assign(counts(run.facts), { posti: run.posti.length, in_attesa: run.richieste_schede.length + Number(run.richiesta_giudizio !== null),
+    regole[regola] = Object.assign(counts(run.facts), { posti: run.posti.length, in_attesa: run.richieste_schede.length - left.length + Number(run.richiesta_giudizio !== null),
       trattiene: run.trattiene, righe_doppie: answersOf(tabelle[regola], 'fatto').length - written.size, categorie_prima_della_corsa: categorie });
   }
   const later = scrivi.splice(MAX_FATTI).length;
@@ -1236,8 +1270,10 @@ function closeRun({ rows: read, tabelle, stato, files, persi, records, fermi, se
   const before = reading(rows);
   const done = (files || []).map((f) => f.inizio).filter((i) => !open.has(i));
   const lost = perse.map((r) => ({ record_id: r.record_id, inizio: r.inizio, index: r.index, motivo: 'pagina_non_arrivata' }));
-  const lettura = { letti: [...new Set([...before.letti, ...done])].sort(),
-    fermi: [...before.fermi.filter((f) => !done.includes(f.inizio)), ...(fermi || []).concat(lost).filter((f) => done.includes(f.inizio))], senza_pagina: pagine };
+  for (const r of perse) if (done.includes(r.inizio)) delete pagine[r.record_id]; // its file is finished: read again by hand, it starts from none
+  const gone = (persi || []).filter((i) => !before.letti.includes(i)).map((inizio) => ({ record_id: null, inizio, index: -1, motivo: 'file_non_trovato' }));
+  const lettura = { letti: [...new Set([...before.letti, ...done])].sort(), in_attesa: [...open].sort(),
+    fermi: [...before.fermi.filter((f) => !done.includes(f.inizio)), ...(fermi || []).concat(lost).filter((f) => done.includes(f.inizio)), ...gone], senza_pagina: pagine };
   const answers = [...answersOf(rows, 'schede'), ...answersOf(rows, 'giudizio')];
   const stopped = lettura.fermi.concat(answersOf(rows, 'schede').filter((r) => r.stato === 'fermo')
     .map((r) => ({ record_id: r.record_id, inizio: r.inizio, index: object(r.record).index, motivo: r.motivo })));
@@ -1253,8 +1289,8 @@ function closeRun({ rows: read, tabelle, stato, files, persi, records, fermi, se
   return { scrivi, calls, fermata: stepsHalted(mancate), avviso,
     righe: [{ chiave: 'lettura', tipo: 'lettura', risposta: JSON.stringify(lettura), execution_id: me, scritto_il: now }]
       .concat([...perdute].map(([chiave, fermo]) => Object.assign({ chiave, tipo: 'schede', scritto_il: now }, fermo))),
-    corsa: { presa_di: '', presa_scade: '', execution_id: me, scritto_il: now, fatto: JSON.stringify({ aperte: [], segnalibro, mancate_di_fila: mancate, tagliate: avviso === 'corse_tagliate' }) },
-    rapporto: Object.assign({ execution_id: me, now, avviso, corse_tagliate: stato.aperte || [], file_letti: done.length, file_che_restano: restano || 0,
+    corsa: { presa_di: '', presa_scade: '', execution_id: me, scritto_il: now, fatto: JSON.stringify({ aperte: [], segnalibro, mancate_di_fila: mancate, tagliate: cutRuns(stato) }) },
+    rapporto: Object.assign({ execution_id: me, now, avviso, corse_tagliate: stato.aperte || [], file_letti: done.length, file_che_restano: (restano || []).length,
       file_in_tutto: lettura.letti.length, record: saved.records.length, record_rimandati: rimandati || 0, record_senza_pagina: Object.values(pagine).filter((n) => n < TENTATIVI).length,
       record_fermi: stopped.length, fermi: stopped, chiamate: { schede: sent.filter((c) => c.passo === 'schede').length, giudizi: sent.filter((c) => c.passo === 'giudizio').length,
         senza_uso: sent.filter((c) => !c.uso).length, senza_uso_in_tutto: all.filter((c) => !c.uso).length }, motivi, segnalibro, fatti_scritti: scrivi.length, fatti_da_scrivere: later, regole,

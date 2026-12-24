@@ -262,8 +262,8 @@ and D do.
 
 `staging_B_raggruppamento` groups the news of channel B into facts (`docs/pilota/B_RAGGRUPPAMENTO.md`,
 sections 4 to 8), and publishes nothing. It reads the files `notizie_righe_` of
-`B Notizie/letture/` between the two starts of «Parametri», the oldest first, and the pages they
-came from in `originali/`; it asks the model for the schede of each record and for the judgments,
+`B Notizie/letture/` between the two starts of «Parametri», the oldest first, with those of any day
+that other runs did not finish, and the pages they came from in `originali/`; it asks the model for the schede of each record and for the judgments,
 and puts the schede in their facts under the two rules of DEC-043. It writes the Data tables
 `staging_B_schede`, `staging_B_fatti` and `staging_B_fatti_confronto`, one report per run in
 `B Notizie/prove/` (`raggruppamento_<execution>.json`: numbers, and the ids of the records that
@@ -295,6 +295,14 @@ order without n8n.
   left), and the next one goes on: at about 0.4 seconds a row the writing ends before the lease does.
   It takes more than one run when `versione` changes or the two tables of facts are emptied. Until
   `fatti_da_scrivere` is 0 the two tables of facts are not to be compared: one can be behind the other.
+- **A file is finished when each of its records has its row, or stopped.** One that is not, because a
+  page did not come, or `max_record` or `max_file` left it for later, is in `in_attesa` of the row
+  `lettura`; the days asked by a run that was cut are in `finestre` of the row `corsa`. The next run
+  reads those files first, whatever window «Parametri» has, and until then they hold the records of
+  later files (`file <start>` in `trattiene`). So `da` skips no file left behind, and an open `a`
+  leaves for later every file past `max_file`: to try a few days only, close `a` too, or start from
+  empty tables. A run that finds the lease taken leaves no trace: its
+  window has to be asked again.
 - **The row `corsa`** of `staging_B_fatti` holds the lease and must exist before the first run: the
   flow updates it and never creates it, so that two runs cannot both take it. Made by hand, it has
   `chiave` and `tipo` `corsa`, `presa_di` and `presa_scade` empty, and `fatto` `{}`: a run takes the
@@ -304,7 +312,8 @@ order without n8n.
   runs ask nothing; once the cause is known the coordinator sets `riaccendi` to `true` for one run,
   then back to `false`. *Three runs in a row cut before their end*: the same, and the executions in
   error say where they stopped (a Data table that is full or lacks a column fails after the calls are
-  paid). If the run with `riaccendi` is cut too, the calls stay stopped and it has to be set again.
+  paid). `riaccendi` is written with the lease: it holds even if that run is cut too, and the runs
+  cut before it are still paid (`perdonate`).
   *The bound on the spend*: the same, until `tetto_usd` is raised, which the owner decides. *The
   account of the model has no credit*, even for one call refused: the run starts no other group of
   calls, and the owner adds credit. Then there is nothing to set, `riaccendi` included: the next run
@@ -323,7 +332,8 @@ order without n8n.
   `mancata`, `tentativi` to 0, and `"ripartito": true` added to the JSON of `record`; the next run
   asks it, wherever its file is, and it takes its place out of order. When its file did not read, or
   its page did not come in three runs, it has none: once the cause is gone, the `<start>` of the file
-  comes out of `letti` in the row `lettura`, and the next run reads the file again.
+  moves from `letti` to `in_attesa` in the row `lettura`, and the next run reads the file again. A
+  file that was gone while it waited (`file_non_trovato`) goes into `in_attesa` once it is back.
 - The flow saves no data of a successful execution, because it carries the texts of the articles. One
   that ends with an error is saved with them and with the whole answers of the service, for as long as
   n8n keeps its executions.
@@ -336,5 +346,6 @@ It is off. The schedule in the export, every three hours, is the one the design 
 (section 6) and has never run: the trial runs of 24 December 2026 were started one at a time, with a
 schedule switched on and off by hand. With these prompts the model answered in two runs only,
 4062 on 10 records and 4069 on 120, on tables of their own (`staging_B_prova_*`). In the next one,
-4072, the account had no credit, and every call was refused. The runs of before, on more records,
-had other prompts; the cuts, the bounds and the notice of the credit were tried with invented answers.
+4072, the account had no credit, and every call was refused. `news-group.js` changed after them: what
+is here has run in the tests alone. The runs of before, on more records, had other prompts; the cuts,
+the bounds and the notice of the credit were tried with invented answers.

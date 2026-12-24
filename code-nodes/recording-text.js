@@ -124,14 +124,15 @@ if (typeof $input === 'undefined') {
   return;
 }
 
-/* n8n Code node, "Run Once for Each Item" — the adapter. It reads `kind`, and the `verdict` and
- * `answer` of source-guard.js; it writes `text` (null when there is none) and adds to `tried` what
- * became of this source, without a word of it. The answer does not go on. */
+/* n8n Code node, "Run Once for Each Item" — the adapter. It reads `kind`, and the `verdict`, `answer`
+ * and `stopped_now` of source-guard.js; it writes `text` (null when there is none) and adds to `tried`
+ * what became of this source, and whether its host stopped with this answer, without a word of it. The
+ * answer does not go on. */
 const v = $json.verdict;
 const r = v && v.outcome === 'ok' ? read($json.kind, ($json.answer || {}).body)
   : { ok: false, reason: `not read: ${v && v.outcome ? v.outcome : 'no verdict'}${v && v.reason ? ` (${v.reason})` : ''}` };
 $json.text = r.ok ? r : null;
 $json.tried = ($json.tried || []).concat([{ kind: $json.kind, ok: r.ok, reason: r.ok ? null : r.reason, outcome: v ? v.outcome : null,
-  words: r.ok ? r.words.length : 0, untimed: r.untimed || 0, left_out: r.left_out || 0 }]);
+  stopped_now: $json.stopped_now === true, words: r.ok ? r.words.length : 0, untimed: r.untimed || 0, left_out: r.left_out || 0 }]);
 $json.answer = null;
 return $input.item;

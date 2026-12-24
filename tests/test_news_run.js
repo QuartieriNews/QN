@@ -119,7 +119,7 @@ function run(w, opts) {
   const now = new Date(o.now || clock).toISOString();
   const execution_id = String(execution);
   const corsa = () => w.esercizio.find((r) => r.chiave === 'corsa');
-  const { presa } = group({ stage: 'lease', corsa: corsa(), execution_id, now, riaccendi: o.riaccendi });
+  const { presa } = group({ stage: 'lease', corsa: corsa(), execution_id, now, riaccendi: o.riaccendi, da: o.da, a: o.a });
   if (!presa.libera) return { presa: false };
   Object.assign(corsa(), presa.riga);
   if (cutHere('presa')) return cutHere('presa');
@@ -128,7 +128,7 @@ function run(w, opts) {
   const save = (item) => { const read = model(item); const row = group(read); upsert(w.schede, row); return row; };
 
   const elenco = o.elenco || { files: Object.keys(o.drive).map((i) => ({ id: `id-${i}`, name: `notizie_righe_${i}.json` })) };
-  const plan = group({ stage: 'plan', elenco, rows: w.schede, da: o.da, a: o.a, max: o.max });
+  const plan = group({ stage: 'plan', elenco, rows: w.schede, stato, da: o.da, a: o.a, max: o.max });
   let records = { records: [], fermi: [], chiedi: [], ricerche: [] };
   if (plan.files.length) {
     records = group({ stage: 'prepare', files: plan.files.map((f) => ({ name: f.name, body: typeof o.drive[f.inizio] === 'string' ? o.drive[f.inizio]
@@ -142,17 +142,17 @@ function run(w, opts) {
       letto: JSON.parse(x.body.messages[1].content), prompt: o.prompt || 'prompt inventato', salvata: x.record.salvata, execution_id, now });
   }
   if (cutHere('schede')) return cutHere('schede');
-  const mine = { records: records.records, senza_pagina, stato, execution_id, now, tetto_usd: o.tetto_usd };
+  const mine = { records: records.records, senza_pagina, restano: plan.restano, stato, execution_id, now, tetto_usd: o.tetto_usd };
   for (let giro = 0; giro < o.giri; giro += 1) {
     const { richieste } = group(Object.assign({ stage: 'missing', rows: w.schede, tabelle: { esercizio: w.esercizio, confronto: w.confronto }, max: 40 }, mine));
     if (!richieste.length) break;
     for (const x of richieste) {
       const { body } = model(Object.assign({ stage: 'ask_giudizio', prompt: 'prompt inventato' }, x));
-      save({ stage: 'answer', response: call(body), scheda_id: x.scheda_id, lista: x.lista, lista_key: x.lista_key, prompt: 'confronto inventato', salvata: x.salvata, execution_id, now });
+      save({ stage: 'answer', response: call(body), scheda_id: x.scheda_id, lista: x.lista, lista_key: x.lista_key, ordine: x.ordine, prompt: 'confronto inventato', salvata: x.salvata, execution_id, now });
     }
   }
   if (cutHere('giudizi')) return cutHere('giudizi');
-  const end = group(Object.assign({ stage: 'place', rows: w.schede, tabelle: { esercizio: w.esercizio, confronto: w.confronto }, files: plan.files, persi: plan.persi, restano: plan.restano,
+  const end = group(Object.assign({ stage: 'place', rows: w.schede, tabelle: { esercizio: w.esercizio, confronto: w.confronto }, files: plan.files, persi: plan.persi,
     fermi: records.fermi, rimandati: records.rimandati, versione: o.versione }, mine));
   let written = 0;
   for (const x of end.scrivi) {
@@ -221,7 +221,7 @@ console.log('T-B-R2-23 one file at a time');
 {
   const w = world();
   const runs = [run(w, { max: 1 }), run(w, { max: 1 }), run(w, { max: 1 })];
-  check('T-B-R2-23 the oldest file first, and how many stay', runs.map((r) => [r.plan.files.map((f) => f.inizio), r.plan.restano]), [[[F[0]], 2], [[F[1]], 1], [[F[2]], 0]]);
+  check('T-B-R2-23 the oldest file first, and those that stay', runs.map((r) => [r.plan.files.map((f) => f.inizio), r.plan.restano]), [[[F[0]], [F[1], F[2]]], [[F[1]], [F[2]]], [[F[2]], []]]);
   check('T-B-R2-23 the same facts as in one run', both(w), CLEAN);
 }
 
@@ -456,8 +456,8 @@ for (const [how, file] of [['is gone', {}], ['does not read', { [F[0]]: '{"recor
   if (!file[F[0]]) delete drive[F[0]];
   const out = run(w, { drive });
   const after = run(w, { drive });
-  check(`T-B-R2-31 its file ${how}: the report said who held the others; that record alone stops, and they take their place`, [held, w.schede.filter((r) => r.stato === 'fermo').map((r) => r.record_id), out.rapporto.fermi.map((x) => x.motivo).pop(),
-    out.rapporto.regole.esercizio.trattiene === held, facts(w, 'esercizio').length, after.plan.files], ['https://abitarearoma.it/due', [held], 'record_non_trovato', false, 2, []]);
+  check(`T-B-R2-31 its file ${how}: the report said who held the others; that record alone stops, and they take their place`, [held, w.schede.filter((r) => r.stato === 'fermo').map((r) => r.record_id), out.rapporto.fermi.map((x) => x.motivo).filter((x) => x !== 'file_illeggibile'),
+    out.rapporto.regole.esercizio.trattiene === held, facts(w, 'esercizio').length, after.plan.files], ['https://abitarearoma.it/due', [held], ['record_non_trovato'], false, 2, []]);
 }
 {
   const w = world();
@@ -512,6 +512,21 @@ console.log('T-B-R2-34 a page or a file that does not come');
   check('T-B-R2-34 after three runs it stops, with its motive, and the others go on', [last.rapporto.fermi.map((x) => [x.record_id.split('/').pop(), x.motivo]), last.rapporto.segnalibro, facts(w, 'esercizio').length, last.rapporto.record_senza_pagina],
     [[['due', 'pagina_non_arrivata']], null, 2, 0]);
   check('T-B-R2-34 …and its file is not read any more', run(w, { pages }).plan.files, []);
+  const lettura = w.schede.find((r) => r.chiave === 'lettura');
+  const read = JSON.parse(lettura.risposta);
+  lettura.risposta = JSON.stringify(Object.assign(read, { letti: read.letti.filter((i) => i !== F[0]), in_attesa: [F[0]] }));
+  const back = run(w, { da: F[2] });
+  check('T-B-R2-34 …until its start moves by hand to `in_attesa`: it is read, on any day, and nothing is stopped', [back.plan.files.map((f) => f.inizio), back.rapporto.fermi, both(w)], [[F[0]], [], CLEAN]);
+  const many = Object.assign({}, DRIVE, { [F[0]]: ['a', 'b', 'c', 'd'].map((x) => record('abit', x, F[0], 'droga|via Comete|30|1')).concat(DRIVE[F[0]]) });
+  many[F[0]].slice(0, 4).forEach((r, i) => { r.page = `originali/notizie_abitarearoma.it_${F[0]}_${i + 2}.xml`; });
+  const some = pagesOf(many).filter((p) => !/_[2345]\.xml$/.test(p.name));
+  const slow = world();
+  const turns = Array.from({ length: 9 }, () => run(slow, { drive: many, pages: some, max_record: 2 }).rapporto);
+  check('T-B-R2-34 more records without their page than `max_record`: after three runs they leave their place to the ones after them', [turns.map((x) => x.record_senza_pagina).join(' '), turns[8].segnalibro, turns[8].fermi.map((x) => x.motivo), both(slow)],
+    ['2 2 0 2 2 0 0 0 0', null, Array(4).fill('pagina_non_arrivata'), CLEAN]);
+  const files = slow.schede.find((r) => r.chiave === 'lettura');
+  files.risposta = JSON.stringify(Object.assign(JSON.parse(files.risposta), { letti: [F[1], F[2]] }));
+  check('T-B-R2-34 …and are asked again when a hand takes their file out of the ones read', run(slow, { drive: many }).rapporto.chiamate.schede, 4);
   const broken = world();
   const out = run(broken, { drive: Object.assign({}, DRIVE, { [F[1]]: '{"records": [' }) });
   check('T-B-R2-34 a file that does not read stops alone', [out.rapporto.fermi.map((x) => [x.inizio, x.motivo]), facts(broken, 'esercizio').length], [[[F[1], 'file_illeggibile']], 3]);
@@ -580,10 +595,123 @@ console.log('T-B-R2-36 a place that is not in the text proves nothing');
   check('T-B-R2-36 a street that is there does', (() => { const v = world(); run(v, { drive, da: G[0], a: G[1] }); return new Set(where(v).map((x) => x[1])).size; })(), 1);
 }
 
+console.log('T-B-R2-45 a record without a row is not lost when the next run asks for later days (section 6)');
+const LATER = '20261111T110000Z';
+{
+  const pages = pagesOf(DRIVE).filter((p) => p.name !== DRIVE[F[0]][1].page.replace('originali/', ''));
+  const drive = Object.assign({ [LATER]: [record('abit', 'otto', LATER, 'incendio|via Comete|30|1')] }, DRIVE);
+  const all = world();
+  run(all, { drive, a: LATER });
+  const w = world();
+  run(w, { drive, pages, a: F[0] });
+  const held = run(w, { drive, pages, da: F[1], a: LATER });
+  check('T-B-R2-45 the page did not come: its file is read again, and it still holds the ones after it', [held.plan.files.map((f) => f.inizio), held.rapporto.segnalibro, facts(w, 'esercizio').length], [[...F, LATER], F[0], 1]);
+  run(w, { drive, da: LATER, a: LATER });
+  check('T-B-R2-45 …and with its page, the facts of a clean run', both(w), both(all));
+  const few = world();
+  run(few, { a: F[0], max_record: 1 });
+  check('T-B-R2-45 a record put off by `max_record`: read in the next run, before the others', [run(few, { da: F[1] }).plan.files.map((f) => f.inizio), both(few)], [F, CLEAN]);
+  const left = world();
+  run(left, { a: F[1], max: 1 });
+  check('T-B-R2-45 a file past the bound of the files, too', [run(left, { da: F[2] }).plan.files.map((f) => f.inizio), both(left)], [[F[1], F[2]], CLEAN]);
+}
+{
+  const w = world();
+  const pages = pagesOf(DRIVE).filter((p) => !p.name.includes(F[0]) && !p.name.includes(F[1]));
+  run(w, { pages });
+  const one = run(w, { max: 1 });
+  check('T-B-R2-45 a file not read in this run holds the rows of later files', [one.plan.files.map((f) => f.inizio), one.rapporto.regole.esercizio.trattiene, facts(w, 'esercizio').length, one.rapporto.regole.esercizio.in_attesa, w.schede.some((r) => r.tipo === 'giudizio' && r.record_id.endsWith('/sei#1'))], [[F[0]], `file ${F[1]}`, 2, 0, false]);
+  run(w, { max: 1, da: F[2] });
+  check('T-B-R2-45 …and nothing is lost', both(w), CLEAN);
+}
+for (const cut of ['presa', 'schede']) {
+  const w = world();
+  run(w, { a: F[0], max_record: 1, cut });
+  const next = run(w, { da: F[1] });
+  check(`T-B-R2-45 a run cut at ${cut}: the days it asked for are read by the next one`, [next.plan.files.map((f) => f.inizio), both(w)], [F, CLEAN]);
+  check('T-B-R2-45 …once', run(w, { da: F[2] }).plan.files, []);
+}
+{
+  const w = world();
+  run(w, { a: F[0], cut: 'presa' });
+  run(w, { da: F[1], a: F[1], cut: 'presa' });
+  check('T-B-R2-45 …and those of the runs cut before it', [run(w, { da: F[2] }).plan.files.map((f) => f.inizio), both(w)], [F, CLEAN]);
+  for (const slug of ['due', 'tre']) {
+    const row = w.schede.find((r) => String(r.record_id).endsWith(`/${slug}`));
+    Object.assign(row, { stato: 'mancata', record: JSON.stringify(Object.assign(JSON.parse(row.record), { ripartito: true })) });
+  }
+  const one = run(w, { max: 1 });
+  check('T-B-R2-45 a file read to its end, with a record started again by hand, holds no one while it waits', [one.plan.restano, one.rapporto.regole.esercizio.trattiene], [[F[1]], null]);
+}
+{
+  const w = world();
+  run(w, { a: F[0], max_record: 1 });
+  const drive = { [F[1]]: DRIVE[F[1]], [F[2]]: DRIVE[F[2]] };
+  const gone = run(w, { drive, da: F[1] });
+  check('T-B-R2-45 its file is gone: the report says it, and nobody waits for ever', [gone.rapporto.fermi.map((x) => [x.inizio, x.motivo]), gone.rapporto.segnalibro, run(w, { drive, da: F[1] }).rapporto.fermi.length, facts(w, 'esercizio').length], [[[F[0], 'file_non_trovato']], null, 1, 2]);
+  run(w, { da: F[0] });
+  check('T-B-R2-45 …and if it comes back in the days asked it is read', [w.schede.some((r) => String(r.record_id).endsWith('/due')), run(w).rapporto.fermi], [true, []]);
+}
+
+console.log('T-B-R2-46 `riaccendi` is written with the lease (section 6)');
+{
+  const state = (w) => JSON.parse(w.esercizio[0].fatto);
+  const missed = world();
+  run(missed, { cut: 'schede', fail: () => ERROR });
+  const first46 = String(execution);
+  run(missed, { cut: 'presa', riaccendi: true });
+  check('T-B-R2-46 the runs left open stay to be paid, and no more count', [state(missed).aperte.length, state(missed).perdonate], [2, [first46]]);
+  const next = run(missed);
+  check('T-B-R2-46 started again in a run cut after its lease: the answers missed before it do not stop the next one', [next.calls > 0, next.avviso, both(missed)], [true, null, CLEAN]);
+  check('T-B-R2-46 …which pays the calls of the runs cut', [near(paid(missed), spent(missed)), missed.costi.some((c) => c.execution_id === first46)], [true, true]);
+  const cuts = world();
+  for (let i = 0; i < 3; i += 1) run(cuts, { cut: 'presa' });
+  const closed = JSON.parse(JSON.stringify(cuts));
+  run(closed);
+  for (const [how, w] of [['open', cuts], ['closed with their alert', closed]]) {
+    run(w, { cut: 'presa', riaccendi: true });
+    const after = run(w);
+    check(`T-B-R2-46 …nor do three runs cut before it, ${how}`, [after.calls > 0, after.avviso, both(w)], [true, null, CLEAN]);
+  }
+  const again = world();
+  for (let i = 0; i < 6; i += 1) run(again, { cut: 'presa', riaccendi: i === 3 });
+  check('T-B-R2-46 three cut from `riaccendi` on stop them again', [run(again).avviso, state(again)], ['corse_tagliate', { aperte: [], segnalibro: F[0], mancate_di_fila: 0, tagliate: true }]);
+  const off = world();
+  run(off, { cut: 'schede', fail: () => ERROR });
+  run(off, { cut: 'schede', riaccendi: true, fail: () => ERROR });
+  check('T-B-R2-46 the answers missed after it count', run(off).avviso, 'mancate_di_fila');
+}
+
+console.log('T-B-R2-47 the answers missed in a row, in the order of the calls (section 6)');
+{
+  const drive = Object.assign({ [LATER]: [record('abit', 'otto', LATER, 'incendio|via Comete|30|1'), ...['a', 'b', 'c', 'd'].map((x) => record('faro', x, LATER, 'droga|via Comete|30|1'))] }, DRIVE);
+  const judged = (body, tipo, eta) => { const x = JSON.parse(body.messages[1].content); return Boolean(x.fatti) && x.scheda_nuova.tipo === tipo && x.scheda_nuova.dettagli.some((d) => d.valore === eta); };
+  const w = world();
+  run(w, { drive, a: F[1], fail: (body) => (judged(body, 'incendio', 70) ? ERROR : null) });
+  const said = [];
+  const mixed = run(w, { drive, da: LATER, a: LATER, giri: 1, fail: (body) => { const no = titled(body, 'droga') || judged(body, 'incendio', 30); said.push(no ? 'no' : 'si'); return no ? ERROR : null; } });
+  check('T-B-R2-47 a judgment asked again is after the schede of its run, though its row is older', [said.join(' '), mixed.fermata, JSON.parse(w.esercizio[0].fatto).mancate_di_fila], ['si no no no no si no', false, 1]);
+  const later = world();
+  run(later, { da: F[2], giri: 0, fail: (body, n) => (n === 1 ? ERROR : null) });
+  const order = [];
+  run(later, { giri: 0, fail: (body) => { order.push(titled(body, 'avviso') ? 'si' : 'no'); return order[order.length - 1] === 'si' ? null : ERROR; } });
+  check('T-B-R2-47 older files read after a newer one', [order.join(' '), JSON.parse(later.esercizio[0].fatto).mancate_di_fila], ['no no no si no', 1]);
+  const fifth = world();
+  run(fifth, { cut: 'schede', a: F[1], fail: () => ERROR });
+  const from = fifth.calls + 1;
+  check('T-B-R2-47 the fifth stops the steps, though the calls after it are answered', run(fifth, { a: F[1], fail: (body, n) => (n === from ? ERROR : null) }).fermata, true);
+  const saved = (stato) => g.missedInARow({ rows: [{ tipo: 'schede', stato, uso: '[{"execution_id":"7"}]' }], stato: { mancate_di_fila: 3 }, execution_id: 7 });
+  check('T-B-R2-47 a call saved without its outcome has the one of its row', [saved('risposta'), saved('mancata')], [0, 4]);
+  const each = world();
+  const down = { a: F[1], fail: () => ERROR };
+  run(each, Object.assign({ cut: 'schede' }, down));
+  check('T-B-R2-47 four calls missed in a cut run and missed again are eight in a row, in four rows', [run(each, down).fermata, each.schede.filter((r) => r.tipo === 'schede').length], [true, 4]);
+}
+
 console.log('T-B-R2-37 the rows');
 {
   const w = JSON.parse(JSON.stringify(clean));
-  check('T-B-R2-37 the row of a record keeps its prompt, and not its title', [w.schede.filter((r) => r.tipo === 'schede').every((r) => r.prompt === g.sha256('prompt inventato').slice(0, 16) && !('title' in JSON.parse(r.record))),
+  check('T-B-R2-37 the row of a record keeps its prompt, and not its title', [w.schede.filter((r) => r.tipo === 'schede').every((r) => r.prompt === g.sha256('prompt inventato').slice(0, 16) && !('title' in JSON.parse(r.record)) && !('ordine' in JSON.parse(r.record))),
     w.schede.find((r) => r.tipo === 'giudizio').prompt], [true, g.sha256('confronto inventato').slice(0, 16)]);
   check('T-B-R2-37 another version of the rules of the sources: every fact is decided again', [run(w, { versione: 'v2' }).scrivi.length, run(w, { versione: 'v2' }).scrivi.length], [6, 0]);
   const old = rowsOf(w, 'esercizio')[0];
@@ -839,6 +967,9 @@ console.log('T-B-R2-42 the export and the stages leave the same rows, reports an
   const late = twins('a run cut after the facts, then a wider window', [{ drive, da: G[1], a: G[1], cut: 'fatti' }, { drive, da: G[0], a: G[1] }]);
   check('T-B-R2-42 …one fact, with the two articles', [rowsOf(late, 'esercizio').length, where(late).length], [1, 2]);
   twins('three runs cut one after the other, two that ask nothing, and riaccendi', [{ cut: 'presa' }, { cut: 'presa' }, { cut: 'presa' }, {}, {}, { riaccendi: true }]);
+  twins('files not read to their end, then later days, one file at a time', [{ pages: pagesOf(DRIVE).filter((p) => p.name.includes(F[2])) }, { da: F[2], max: 1 }, { da: F[2], max: 1 }]);
+  twins('a record put off, a run cut, then the days after theirs', [{ a: F[0], max_record: 1 }, { da: F[1], a: F[1], cut: 'presa' }, { da: F[2] }]);
+  twins('riaccendi in a run cut after its lease, and the one after it', [{ cut: 'schede', fail: () => ERROR }, { cut: 'presa', riaccendi: true }, {}]);
   const gone = Object.assign({}, DRIVE);
   delete gone[F[0]];
   const lost = twins('a record that waits and whose file is gone, then nothing to do', [{ fail: lame('soccorso') }, { drive: gone }, { drive: gone }]);
