@@ -89,7 +89,10 @@ console.log('T-A3-10 — a sitting nobody declares open again');
   const acts1 = ['cedo la parola al consigliere', 'ha facoltà di parlare', 'passiamo alla votazione', 'favorevoli dieci contrari due', 'il verbale è approvato', 'la proposta è approvata', 'diamo il benvenuto al nostro ospite'];
   check('T-A3-10 the acts of an open sitting that resume it', acts1.map((p) => at([100, p], [200, VOTE])), acts1.map(() => 2));
   const not = ["segretario proceda con l'appello", 'prego consigliera Inventata', 'nomino scrutatori', 'passiamo al secondo punto', 'diamo il benvenuto a tutti', 'do la parola al segretario', 'osserviamo un minuto di silenzio'];
-  check('T-A3-10 the roll, a courtesy, the scrutineers and the agenda do not', not.map((p) => open(run([OPENING, [30, 'sospendo la seduta'], [100, p], [200, p]], null, 300)).length), not.map(() => 1));
+  check('T-A3-10 the roll, a courtesy, the scrutineers and the agenda do not', not.map((p) => [at([100, p], [200, p]), at([100, p], [200, VOTE])]), not.map(() => [1, 1]));
+  const after = (phrase, start) => [open(run([[100, FLOOR], [120, phrase]], start, 200)).length, listen(run([[100, FLOOR], [120, phrase]], start, 200))[0]];
+  check('T-A3-10 what cannot resume cannot prove a resumption either: the agenda and the scrutineers prove an opening alone', ['passiamo al secondo punto', 'nomino scrutatori', 'prego consigliera Inventata', VOTE, 'dichiaro chiusa la seduta'].map((p) => [after(p, 'sospesa'), after(p)[0]]),
+    [[[0, '01:40 ripresa possibile'], 1], [[0, '01:40 ripresa possibile'], 1], [[0, '01:40 ripresa possibile'], 0], [[1, '01:40 ripresa desunta'], 1], [[1, '01:40 ripresa desunta'], 1]]);
   check('T-A3-10 a guest welcomed proves nothing: only the first of two', open(run([OPENING, [30, 'sospendo la seduta'], [100, FLOOR], [120, 'diamo il benvenuto al nostro ospite']], null, 300)).length, 1);
   const floor = [[100, 'La parola alla consigliera Inventata.'], [106, 'Grazie presidente, buongiorno.'], [200, 'Favorevoli.'], [203, 'Contrari.']];
   check('T-A3-10 the floor given and taken, and a vote, said in two breaths', acts(run([OPENING, [30, 'sospendo la seduta'], ...floor], null, 300)), ['00:10 apertura', '00:30 sospensione', '01:40 ripresa ?']);
@@ -132,6 +135,14 @@ for (const phrase of ['i lavori sospesi del cantiere', 'la piattaforma sospesa e
   check('T-A3-10 a suspension somebody speaks of may have begun before: out since the last formal act', kept([OPENING, [20, VOTE], [40, 'FUORI'], [60, 'durante la sospensione abbiamo parlato'], [70, 'FUORI']], null, 80), [0, 0]);
   const secret = [OPENING, [30, 'passiamo in seduta segreta'], [40, 'FUORI'], [200, FLOOR], [300, VOTE], [400, 'dichiaro riaperta la seduta pubblica'], [410, 'DENTRO']];
   check('T-A3-10 after a secret sitting is announced only a declared act resumes', [kept(secret, null, 420), open(run(secret.slice(0, 5), null, 400))], [[1, 0], [[10, 31]]]);
+  const back = (exit, phrase) => { const b = run([OPENING, [30, exit], [120, phrase], [130, 'FUORI']], null, 150); return [open(b).length, listen(b)[0]]; };
+  const [out, said] = [[1, '02:00 ripresa possibile'], ['Riprendiamo i lavori.', 'Apriamo i lavori.', 'Riprende la seduta.', 'Dichiaro ripresa la seduta.']];
+  check('T-A3-10 after a secret sitting or a closure a resumption only said, however late, resumes nothing, and somebody listens', ['passiamo in seduta segreta', 'spegnete la diretta', 'La seduta è chiusa.'].map((x) => said.map((p) => back(x, p))),
+    [[out, out, out, [2, '02:30 la registrazione finisce a seduta aperta']], [out, out, out, [2, '02:30 la registrazione finisce a seduta aperta']], [out, out, out, [2, '02:00 riapertura dopo una chiusura']]]);
+  const ballots = ['Il consiglio vota a scrutinio segreto.', 'Il consiglio procede con voto segreto.', 'La commissione passa alla votazione a scrutinio segreto.', 'Il consiglio procede a scrutinio segreto.', 'Il consiglio elegge con scheda segreta il presidente.', 'Il consiglio passa all’elezione segreta.', 'La commissione passa alla votazione segreta.', 'Il consiglio vota con l’urna segreta.', 'Il consiglio decide se il voto è segreto.', 'La seduta non è segreta.', 'La seduta non è più segreta.', 'La commissione non pubblica i verbali.'];
+  check('T-A3-10 a secret ballot, or a sitting that is not secret, is no secret sitting', ballots.map((p) => kept([OPENING, [30, p], [45, 'DENTRO']], null, 60)[0]), ballots.map(() => 1));
+  const closed = ['La seduta è segreta.', 'La seduta è a porte chiuse.', 'Dichiaro sospesa la seduta segreta.', 'Il consiglio prosegue in seduta segreta.', 'La commissione vota la forma segreta.', 'La seduta dopo il voto è segreta.', 'La seduta di oggi da questo momento è segreta.', 'La seduta non è più pubblica, è segreta.', 'La seduta non è pubblica.', 'Da adesso il consiglio non è più pubblico.'];
+  check('T-A3-10 a ballot named before does not hide a secret sitting, and two acts do not resume it', closed.map((p) => { const b = run([OPENING, [30, p], [45, 'FUORI'], [200, FLOOR], [300, VOTE]], null, 330); return [open(b).length, b.stato_finale]; }), closed.map(() => [1, 'segreta']));
   check('T-A3-10 a courtesy proves nothing: the stretch cut goes back to the last formal act', kept([OPENING, [20, 'FUORI'], [30, 'prego consigliera Inventata'], [90, 'riprendiamo i lavori']], null, 120), [0, 0]);
 }
 {
@@ -141,7 +152,8 @@ for (const phrase of ['i lavori sospesi del cantiere', 'la piattaforma sospesa e
   check('T-A3-10 two acts soon after do too, one does not', [[[40, FLOOR], [60, VOTE]], [[40, FLOOR]]].map((x) => run([OPENING, [30, 'dichiaro chiusa la seduta'], ...x], null, 80).atti[1].dubbio), [true, false]);
   const again = ['la seduta è deserta', 'la seduta è sospesa'].map((x) => run([OPENING, [30, x], [1800, 'dichiaro aperta la seduta'], [1890, 'dichiaro chiusa la seduta']], null, 1900));
   check('T-A3-10 a second opening after a closure opens again, and somebody listens; not after a pause', [open(again[0]), listen(again[0]), listen(again[1])], [[[10, 34], [1800, 1894]], ['30:00 riapertura dopo una chiusura'], []]);
-  check('T-A3-10 a closure of a suspended sitting closes it', run([OPENING, [30, 'sospendo la seduta'], [300, 'dichiaro chiusa la seduta']], null, 400).stato_finale, 'chiusa');
+  const shut = run([OPENING, [30, 'sospendo la seduta'], [300, 'dichiaro chiusa la seduta']], null, 400);
+  check('T-A3-10 a closure of a suspended sitting closes it, and is never the first of two acts', [shut.stato_finale, listen(shut)], ['chiusa', []]);
   check('T-A3-10 a closure told by somebody is a doubtful suspension, that two acts overcome', acts(run([OPENING, [30, "l'altra volta il presidente disse dichiaro chiusa la seduta"], [200, FLOOR], [300, VOTE]], null, 400)), ['00:10 apertura', '00:35 sospensione ?', '03:20 ripresa ?']);
   check('T-A3-10 an act is not said across the end of a sentence', [run([OPENING, [30, 'Guardate la seduta.'], [33, 'È ripresa la scuola.']], null, 60).atti.length], [1]);
 }
@@ -163,6 +175,10 @@ for (const phrase of ['i lavori sospesi del cantiere', 'la piattaforma sospesa e
   const over = [[10, 11, 'Dichiaro'], [11, 12, 'aperta'], [12, 13, 'la'], [13, 14, 'seduta.'], [20, 24, 'DENTRO'], [24, 30, 'DENTRO.'], [22, 23, 'La'], [23, 24, 'seduta'], [24, 25, 'è'], [25, 26, 'sospesa.'], [31, 32, 'FUORI']];
   const o = m.boundary(over, null, 40);
   check('T-A3-10 a short stretch under a long one is not a silence', open(m.boundary([...over.slice(0, 4), [15, 200, 'DENTRO'], [50, 60, 'sotto'], [205, 206, 'DENTRO']], null, 210)), [[10, 210]]);
+  const under = Array.from({ length: 34 }, (x, i) => [16 + i * 5, 17 + i * 5, 'sotto']);
+  check('T-A3-10 the silence goes by the time, not by the order of the text: one stretch fills the gap of another', [open(m.boundary([...over.slice(0, 4), [194, 195, 'DENTRO'], ...under], null, 200)), open(m.boundary([...over.slice(0, 4), [194, 195, 'DENTRO'], ...under.slice(0, 5)], null, 200))], [[[10, 200]], [[10, 37]]]);
+  const filled = [...over.slice(0, 4), [30, 31, 'uno'], [194, 195, 'due'], [40, 41, 'tre'], [49, 50, 'quattro'], [50, 51, 'cinque']];
+  check('T-A3-10 a stretch that goes back in time has its own marks: every word is under its minute', m.openText(filled, [{ da_s: 10, a_s: 200 }]), '[00:10] Dichiaro aperta la seduta.\n[00:30] uno\n[03:14] due\n[00:40] tre quattro\n[00:50] cinque\n');
   check('T-A3-10 stretches that overlap: the acts and the text bear times that go back a little', [acts(o), m.openText(over, o.aperta).includes('FUORI')], [['00:10 apertura', '00:22 sospensione'], false]);
 }
 
@@ -171,6 +187,13 @@ console.log('T-A3-11 — the parts of a sitting');
   const second = [[0, 'continua il discorso'], [30, FLOOR], [50, VOTE], [70, 'dichiaro chiusa la seduta']];
   check('T-A3-11 a bound part begins as the one before ended', [open(run(second, 'aperta', 80)), open(run(second, 'sospesa', 80)), open(run(second, 'chiusa', 80))], [[[0, 74]], [[30, 74]], [[30, 74]]]);
   check('T-A3-11 a recording that stands alone begins outside, until the first formal act', [open(run(second, undefined, 80)), run(second, undefined, 80).atti[0].atto], [[[30, 74]], 'apertura']);
+  const secret = run([OPENING, [30, 'passiamo in seduta segreta']], null, 60).stato_finale;
+  const next = (phrase) => run([[5, phrase], [30, FLOOR], [50, VOTE], [70, 'FUORI']], secret, 80);
+  check('T-A3-11 a part that ends in a secret sitting says so, and in the next one only a declared act resumes', [secret, ...['parole', 'Riprendiamo i lavori.', 'Dichiaro ripresa la seduta.'].map((p) => [open(next(p)), next(p).stato_iniziale, next(p).stato_finale])],
+    ['segreta', [[], 'segreta', 'segreta'], [[], 'segreta', 'segreta'], [[[5, 80]], 'segreta', 'aperta']]);
+  const early = (...p) => run(p, null, 60).stato_finale;
+  check('T-A3-11 a secret sitting announced before any opening is remembered too, unless a declared act follows', [early([5, 'spegnete la diretta']), early([5, 'passiamo in seduta segreta'], [30, 'Dichiaro aperta la seduta.']), early([5, 'passiamo in seduta segreta'], [30, 'La seduta è chiusa.']), early([5, 'parole'])], ['segreta', 'aperta', 'chiusa', 'mai_aperta']);
+  check('T-A3-11 a secret sitting closed, or suspended after a declared resumption, is not secret any more', [run([[5, 'dichiaro chiusa la seduta']], 'segreta', 80).stato_finale, run([[5, 'Dichiaro ripresa la seduta.'], [30, 'sospendo la seduta']], 'segreta', 80).stato_finale], ['chiusa', 'sospesa']);
   check('T-A3-11 what a part that begins suspended leaves out is a suspension, resumed or not', [run([[100, 'riprendiamo i lavori']], 'sospesa', 110).fuori[0].tipo, run([[1, 'parole']], 'sospesa', 60).fuori[0].tipo], ['sospensione', 'sospensione']);
   check('T-A3-11 a part cut while the sitting is open ends open', run([OPENING], null, 60).stato_finale, 'aperta');
   check('T-A3-11 a state that does not exist fails', (() => { try { run(second, 'boh', 80); return null; } catch (e) { return e.message; } })(), 'state_unknown: boh');

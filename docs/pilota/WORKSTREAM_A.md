@@ -433,26 +433,38 @@ Un atto dubbio lascia fuori; una formula fuori elenco non viene vista, e il test
   negazione e l'ipotesi attaccate al verbo, i lavori di un cantiere o di una via, un'altra cosa che
   si chiude (una votazione, una delibera), il passato con soggetto e data, chi conclude il suo
   intervento. Valgono come uscite dubbie anche il numero legale che manca, la seduta segreta o la
-  diretta fermata (dopo, riapre solo un atto dichiarato), una ripresa annunciata per dopo, una pausa
-  chiesta o proposta anche se nessuno la concede, una chiusura tagliata a metà, un'altra riunione che
-  si apre e dice di chi è («della giunta»), un commiato dopo il quale non c'è più nessun atto. A
-  seduta ferma o chiusa riapre ancora, per errore, un'altra riunione che non dice di chi è, o di
-  qualcuno fuori dall'elenco del nodo: per esempio «La riunione è aperta.», «la commissione
-  bilancio», «la riunione delle associazioni». Il minuto si ascolta solo se la seduta era chiusa.
-- **Il rientro.** Riapre un'apertura o una ripresa dette al presente; se vengono entro 60 secondi
-  dall'uscita, solo con «dichiaro» o «la seduta è». Senza, la seduta riprende dal primo di due atti
-  formali distanti fra 10 secondi e 15 minuti: parola data, voto, verbale approvato, benvenuto a un
-  ospite (solo come primo), chiusura dichiarata (solo come secondo). Il tratto comincia dal primo e
-  porta il segno `desunto`, con l'atto, il minuto e la prova; con un atto solo resta fuori ed è
-  scritto «ripresa possibile». L'appello, da solo, mai. In una registrazione a sé il primo può essere
-  anche il numero legale constatato, il passaggio a un punto, o un «prego» con il nome di chi parla.
+  diretta fermata (dopo, riapre solo un atto dichiarato; un voto o uno scrutinio segreto non è una
+  seduta segreta), una ripresa annunciata per dopo, una pausa chiesta o proposta anche se nessuno la
+  concede, una chiusura tagliata a metà, un'altra riunione che si apre e dice di chi è («della
+  giunta»), un commiato dopo il quale non c'è più nessun atto. A seduta ferma o chiusa riapre
+  ancora, per errore, un'altra riunione che non dice di chi è, o di qualcuno fuori dall'elenco del
+  nodo: per esempio «La riunione è aperta.», «la commissione bilancio», «la riunione delle
+  associazioni». Il minuto si ascolta solo se la seduta era chiusa. Valgono per errore come una
+  seduta segreta anche un guasto («fermate la registrazione, manca l'audio»), «non siamo in seduta
+  segreta», un voto detto segreto con altre parole in mezzo («la votazione è segreta», «il voto resta
+  segreto») e «spegnete la diretta» detto prima dell'inizio: se poi nessuno dichiara la seduta aperta
+  o ripresa, tutto il resto resta fuori, e fra i minuti da ascoltare c'è solo una ripresa detta in
+  altro modo. Vale anche da una parte all'altra: se nella prima c'è solo «spegnete la diretta», senza
+  un'apertura, la seconda si apre solo con una dichiarazione.
+- **Il rientro.** Riapre un'apertura o una ripresa dette al presente. Entro 60 secondi dall'uscita,
+  e sempre dopo una chiusura o una seduta segreta, riapre solo «dichiaro» o «la seduta è»: quella
+  detta in altro modo resta fuori, fra i minuti da ascoltare. Senza, la seduta riprende dal primo di
+  due atti formali distanti fra 10 secondi e 15 minuti: parola data, voto, verbale approvato,
+  benvenuto a un ospite (solo come primo), chiusura dichiarata (solo come secondo). Il tratto
+  comincia dal primo e porta il segno `desunto`, con l'atto, il minuto e la prova; con un atto solo
+  resta fuori ed è scritto «ripresa possibile». L'appello, da solo, mai. Per aprire, in una
+  registrazione a sé, valgono anche il numero legale constatato e il passaggio a un punto, e come
+  primo un «prego» con il nome di chi parla; per riprendere nessuno dei tre, né come primo né come
+  secondo. Una parte che finisce dentro una seduta segreta, o che l'ha annunciata senza mai aprire,
+  finisce `segreta`, e nella seguente riapre ancora solo un atto dichiarato.
 - **La prova.** Un'apertura o una ripresa sentite a seduta aperta tolgono il tratto dall'ultimo atto
   formale; se la seduta era aperta solo per atti desunti, tolgono tutto il tratto desunto. Una
   sospensione detta prima dell'apertura non fa di quello che segue una ripresa.
 - **Il silenzio.** Almeno 120 secondi a seduta aperta, anche in testa a una parte o in coda, sono
-  una sospensione che nessuno ha dichiarato; ne bastano 30 entro 5 minuti da una sospensione chiesta.
-- **La chiusura.** Dopo, riapre solo un atto dichiarato. Se la seguono due atti formali, o uno dopo
-  3 minuti, la chiusura diventa dubbia. La parte che segue una chiusa è una registrazione a sé.
+  una sospensione che nessuno ha dichiarato; ne bastano 30 entro 5 minuti da una sospensione
+  chiesta. Si misura sul tempo, non sull'ordine del testo: i tratti possono sovrapporsi.
+- **La chiusura.** Se la seguono due atti formali, o uno dopo 3 minuti, la chiusura diventa dubbia,
+  ma non si riapre. La parte che segue una chiusa è una registrazione a sé.
 - **Da ascoltare.** L'esito elenca i minuti che una persona ascolta per primi: aperture e riprese
   desunte o possibili, riaperture dopo una chiusura, chiusure contraddette, pause chieste, tratti
   aperti da più di 15 minuti senza un atto, la fine a seduta aperta. Finché DEC-052 è aperta nessun
@@ -461,6 +473,8 @@ Un atto dubbio lascia fuori; una formula fuori elenco non viene vista, e il test
 - **I tempi del testo** (`recording-text.js`). I tratti vanno per ora d'inizio, ognuno con le sue
   parole vicine. Si toglie una parola già letta allo stesso tempo e una parola sola che salta in
   avanti; se più di una su dieci non ha un tempo buono, la fonte non è letta e si prova la seconda.
+  Il testo ha un segno di tempo almeno ogni dieci secondi, e uno nuovo dove un tratto torna
+  indietro.
 
 Il 24 dicembre una versione precedente del nodo ha letto 24 parti di Consigli del V e del X, con la
 trascrizione della piattaforma. Nei cinque testi tenuti, ripassati con le regole di qui, nessuna

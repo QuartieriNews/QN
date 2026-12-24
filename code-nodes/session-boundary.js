@@ -15,8 +15,8 @@
 'use strict';
 const crypto = require('crypto');
 
-/** The states of a sitting at a moment of the recording. */
-const STATES = Object.freeze(['mai_aperta', 'aperta', 'sospesa', 'chiusa']);
+/** The states a part begins and ends in; after `segreta` only a declared act resumes. */
+const STATES = Object.freeze(['mai_aperta', 'aperta', 'sospesa', 'segreta', 'chiusa']);
 /** The builder's readings, in seconds (WORKSTREAM_A, section 5, «Il confine»). */
 const SILENCE_S = 120;
 const SILENCE_ASKED_S = 30;
@@ -59,10 +59,11 @@ const GUEST = '(?:ospit|audit|assessor|dottor|dott|ingegner|architett|comandant|
 /** What may be said of the sitting without stopping it: anything else said of it is a doubtful exit. */
 const NOT_HARM = '(?!(?:(?:e|non|si|ora|gia|ancora|sempre|quindi|formalmente|ufficialmente|regolarmente|di nuovo|nuovamente|stat[ao]) )*(?:e|valida|apert\\w|ripres\\w|riapert\\w|pubblic\\w|convocat\\w|iniziat\\w|registrat\\w|trasmess\\w|validamente|in|di|stata|svolt\\w|tenut\\w|apre|riprende|svolge|tiene|molto|important\\w|lung\\w|la|il|per|quella|quell)(?: |$))';
 
+/** After this exit only a declared act resumes, so on the same words it hides every other suspension. */
+const SECRET = 'seduta segreta o diretta fermata';
 /** The forms: [act, how it is said, label, expressions]. How: `dichiarato`, `detto` (the verb of the
- *  sitting in the present), `dubbio`; for `lavori` — an act that only an open sitting has — `vale`
- *  (it can resume a sitting nobody declares resumed), `primo` (only as the first of two), `apre`
- *  (it can open one, never resume it). */
+ *  sitting in the present), `dubbio`; for `lavori` — an act that only an open sitting has — `vale`,
+ *  `primo`, `apre`, `cortesia`: FIRST and SECOND say what each can do. */
 const FORMS = [
   ['apertura', 'dichiarato', 'dichiarata', said('apert[aoi]', SURELY).concat([`${DECLARE} (?:l )?apertura (?:della|dei|del) ${DET}${BODY}`])],
   ['apertura', 'detto', 'inizio dei lavori', verb('apro|apriamo|iniziamo|cominciamo|si apre|(?:do|diamo) (?:quindi |ora |ufficialmente )?(?:inizio|avvio)|avviamo')],
@@ -74,7 +75,7 @@ const FORMS = [
   ['sospensione', 'dichiarato', 'dichiarata', said(SUSPENDED, FILL).concat([`${DECLARE} (?:la )?sospensione`])],
   ['sospensione', 'dichiarato', 'sospesa', [`(?:sospendo|sospendiamo) ${FILL}${DET}${BODY}`, '(?:concedo|concediamo|accordo|accordiamo|dispongo|disponiamo) (?:\\w+ ){0,5}sospensione', '(?:e|viene) (?:concessa|accordata|accolta) (?:la|una) sospensione', 'sospensione (?:e )?(?:concessa|accordata|accolta)', 'accol(?:go|ta|ta la|go la) (?:\\w+ ){0,2}sospensione', `(?:richiesta e )?(?:accolta|concess[aoi]) (?:\\w+ )?${NUM} ${TIME}`]],
   ['sospensione', 'dubbio', 'la seduta detta in altro modo', [`(?<!se |quando |qualora )(?:la|questa) (?:[sc]edut[ae]|riunione) (?:odierna )?(?:e|viene|sara|va|non|si|resta|rimane) ${NOT_HARM}\\w+`, '(?:sgomb\\w+|liber\\w+|evacu\\w+) (?:l )?aula', 'aula (?:va|e|deve essere) (?:sgomb|liber|evacu)\\w+']],
-  ['sospensione', 'dubbio', 'seduta segreta o diretta fermata', [`${BODY} (?:\\w+ ){0,3}segret[ao]`, 'in seduta segreta', 'seduta riservata', '(?:a|le) porte chiuse', 'seduta non pubblica', '(?:spe[gn]+\\w+|interromp\\w+|sospend\\w+|chiud\\w+|ferm\\w+|blocc\\w+|in pausa) (?:\\w+ )?(?:la|questa) (?:diretta|registrazione|trasmissione)', '(?:interromp\\w+|sospend\\w+|chiud\\w+|stacc\\w+|togli\\w+|tolgo) (?:il|lo|l|la) (?:collegamento|streaming|video|audio|diretta)', '(?:il|del) pubblico (?:\\w+ ){0,3}(?:uscire|esca|allontan\\w+)', 'parte pubblica (?:\\w+ )?(?:finisc|termin|conclu|chiu)\\w+']],
+  ['sospensione', 'dubbio', SECRET, [`${BODY} (?:\\w+ ){0,6}(?<!(?:scrutinio|voto)(?: e| sara)? (?=segreto)|(?:votazione|elezione|sched[ae]|urna) (?=segreta)|non (?:e|sara)(?: piu)? )segret[ao]`, 'in seduta segreta', 'seduta riservata', '(?:a|le) porte chiuse', 'seduta non pubblica', `${BODY} non (?:e|sara|puo essere)(?: piu)? pubblic[ao]`, '(?:spe[gn]+\\w+|interromp\\w+|sospend\\w+|chiud\\w+|ferm\\w+|blocc\\w+|in pausa) (?:\\w+ )?(?:la|questa) (?:diretta|registrazione|trasmissione)', '(?:interromp\\w+|sospend\\w+|chiud\\w+|stacc\\w+|togli\\w+|tolgo) (?:il|lo|l|la) (?:collegamento|streaming|video|audio|diretta)', '(?:il|del) pubblico (?:\\w+ ){0,3}(?:uscire|esca|allontan\\w+)', 'parte pubblica (?:\\w+ )?(?:finisc|termin|conclu|chiu)\\w+']],
   ['sospensione', 'dubbio', 'numero legale mancante', ['(?:manca|mancanza del|mancato|non c e(?: piu)?|non abbiamo(?: piu)?|venuto meno|viene meno|venendo meno|cade|caduto|senza)(?: il)? numero legale', 'numero legale (?:\\w+ ){0,3}(?:manca\\w*|meno|cadut\\w+|non c e)', 'numero legale non c e', 'non (?:c e|siamo)(?: piu)?(?: il| in)? numero', 'manca il numero', 'numero (?:legale )?non (?:e|viene) (?:stato )?raggiunto', 'non (?:raggiungiamo|abbiamo raggiunto|raggiunge) il numero', 'sotto il numero', `siamo (?:in )?${NUM} non basta(?:no)?`, 'rifa\\w+ l appello', 'seduta non e valida', '(?:va|andiamo|passiamo|andra) in seconda convocazione', '(?:seduta|lavori|consiglio|commissione) (?:\\w+ )?non (?:puo|possono|possiamo) (?:proseguire|continuare|andare avanti)']],
   ['sospensione', 'dubbio', 'ripresa annunciata', [`(?:riprend\\w+|ricominci\\w+|rientr\\w+|torniamo|ci (?:ri)?ved\\w+|ci (?:ri)?trov\\w+|ci ritrov\\w+|ci sentiamo|tornate|torn[oa]|proseguiamo|continuiamo|(?:seduta|consiglio|commissione|discussione) (?:prosegue|continua)|lavori proseguiranno|ripartiamo|vi aspetto|riproviamo|ci (?:ri)?aggiorn\\w+)(?: \\w+){0,4} (?:(?:tra|fra) (?:\\w+ ){0,3}(?:${TIME}|poco|breve|un po)|nella prossima|(?:alle|all|verso le) (?:ore )?${NUM}|domani|dopo|piu tardi|appena|quando|in seconda convocazione|${WEEKDAY})`,
     'a (?:tra|fra) poco', 'torniamo subito', `(?:resto|seguito|rimandiamo) (?:\\w+ ){0,3}(?:domani|${WEEKDAY}|prossim\\w+)`, `^(?:grazie )?a ${WEEKDAY}$`, 'di nuovo (?:qui|in aula)$', `^(?:(?:allora|quindi|grazie) )?appuntamento (?:alle|a|fra|tra) \\w+`, '(?:attendiamo|aspettiamo) (?:\\w+ ){0,5}prima di (?:prosegu|continu|inizi|cominci|riprend|andare avanti)\\w*', `(?:aspettiamo|attendiamo|aspettate) (?:altri )?${NUM} ${TIME}`, `^${NUM} minut\\w+(?= il tempo| per| e poi|$)`, '^(?:\\w+ ){0,3}a (?:dopo|tra poco|fra poco|piu tardi|domani)$']],
@@ -100,8 +101,11 @@ const CHAINS = [
   ['vale', 'voto', /(?:^| )favorevol[ei]$/, /^(?:chi e )?contrari/],
   ['vale', 'parola data e presa', new RegExp(`(?:^| )${ROLE}(?: \\w+){0,4}$`), /^(?:(?:si|bene|buongiorno|buonasera|grazie) ){0,3}grazie (?:\w+ )?president/],
 ];
-/** The floor given with a «prego» and a name: a courtesy, it can only be the first of two acts that
- *  open a sitting. */
+/** Of the two acts that open or resume a sitting nobody declares open, which can be the first and which
+ *  the second, by the state they are heard in; `dichiarato` is a closure. Said here alone. */
+const FIRST = { mai_aperta: ['vale', 'primo', 'apre', 'cortesia'], sospesa: ['vale', 'primo'] };
+const SECOND = { mai_aperta: ['vale', 'apre', 'dichiarato'], sospesa: ['vale', 'dichiarato'] };
+/** The floor given with a «prego» and a name: a courtesy. */
 const NAME = '(?: (?!si |qui|qua|venga|vieni|entri|passi|pure|avanti|accomod|sied)\\w{3,}){1,3}';
 const PLEASE = new RegExp(`(?:^| )(?:prego (?:consiglier[ae]|assessor[ea])${NAME}|(?:consiglier[ae]|assessor[ea])${NAME} prego)$`);
 
@@ -318,8 +322,8 @@ function actsOf(words) {
     const yes = /^(?:\w+ ){0,3}?(?:va bene|d accordo)(?= |$)|(?<!\w)(?:conced\w+|concess\w+|accolt\w+)/.exec(s.low) || (s.long <= 6 && new RegExp(`${NUM} ${TIME}`).exec(s.low));
     if (yes) add(yes.index, yes.index + yes[0].length, 'consenso', 'dubbio', 'sospensione chiesta e concessa');
     found.sort((a, b) => a.from - b.from || b.to - a.to);
-    // two forms of one act on the same words are one act, the surer one
-    const surer = (a) => (a.come === 'dichiarato' ? 0 : 1);
+    // two forms of one act on the same words are one act: a secret sitting, or else the surer one
+    const surer = (a) => (a.forma === SECRET ? 0 : a.come === 'dichiarato' ? 1 : 2);
     const same = (a, b) => b.atto === a.atto || (a.atto === 'sospensione' && a.come === 'dubbio' && b.atto === 'chiusura');
     all.push(...found.filter((a) => !found.some((b) => b !== a && same(a, b) && b.to > a.from && b.from < a.to &&
       (surer(b) < surer(a) || (surer(b) === surer(a) && found.indexOf(b) < found.indexOf(a))))));
@@ -340,18 +344,18 @@ function boundary(words, start, durationS) {
   const silent = (from, to) => {
     if (to - from >= SILENCE_S || (to - from >= SILENCE_ASKED_S && afterAsking(from))) events.push({ atto: 'silenzio', come: 'dubbio', forma: `${Math.round(to - from)} secondi senza parole`, s: from, end: to });
   };
-  let heard = 0; // stretches may overlap (recording-text.js)
-  for (const w of words) { silent(heard, w[0]); heard = Math.max(heard, w[1]); }
+  let heard = 0; // stretches may overlap (recording-text.js): the silence goes by the time, the text by its order
+  for (const w of [...words].sort((a, b) => a[0] - b[0])) { silent(heard, w[0]); heard = Math.max(heard, w[1]); }
   silent(heard, endS);
   events.sort((a, b) => a.s - b.s);
 
-  let state = first;
+  let state = first === 'segreta' ? 'sospesa' : first;
   let since = null; // when the open stretch began
   let proof = 0; // the last moment a formal act proves the sitting open
   let left = null; // the last exit heard: when, whether doubtful
   let pending = null; // an act of the sitting that waits for the one that proves it
   let guessed = null; // the first open stretch nobody declared, since the last declared exit
-  let secret = false;
+  let secret = first === 'segreta';
   let closure = null;
   const open = [];
   const acts = [];
@@ -368,10 +372,11 @@ function boundary(words, start, durationS) {
   /** An open stretch where nothing formal is heard for so long: it stays, and somebody listens. */
   const mute = (s) => { if (s - proof > PROOF_S[1]) hear({ s: proof }, `${Math.round((s - proof) / 60)} minuti aperti senza un atto della seduta`); };
   const drop = () => { if (pending) hear(pending, `ripresa possibile: «${pending.forma}», senza un secondo atto che la provi`); pending = null; };
+  /** After a closure or a secret sitting, or so soon after an exit, nothing but a declared act resumes. */
+  const mustDeclare = (e) => state === 'chiusa' || secret || (left !== null && e.s - left.s < AGAIN_S);
   /** An act of the sitting while it is not open: the first of two resumes or opens it. */
   const undeclared = (e) => {
-    const shut = e.atto === 'chiusura';
-    if (pending && e.s - pending.s >= PROOF_S[0] && e.s - pending.s <= PROOF_S[1] && (shut || !['primo', 'cortesia'].includes(e.come))) {
+    if (pending && SECOND[state].includes(e.come) && e.s - pending.s >= PROOF_S[0] && e.s - pending.s <= PROOF_S[1]) {
       const p = pending;
       const what = state === 'mai_aperta' ? 'apertura' : 'ripresa';
       note(p, what, true, `${what} desunta: nessuno la dichiara, il primo atto della seduta è «${p.forma}» e lo prova «${e.forma}» al minuto ${minute(e.s)}`);
@@ -381,7 +386,7 @@ function boundary(words, start, durationS) {
       proof = e.end;
       return;
     }
-    if (shut || (left && e.s - left.s < AGAIN_S) || secret || (state === 'sospesa' && ['apre', 'cortesia'].includes(e.come))) return;
+    if (!FIRST[state].includes(e.come) || mustDeclare(e)) return;
     if (pending && e.s - pending.s > PROOF_S[1]) drop();
     if (!pending) pending = e;
   };
@@ -390,7 +395,10 @@ function boundary(words, start, durationS) {
   for (const e of events) {
     if (e.atto === 'commiato' || (e.atto === 'consenso' && !afterAsking(e.s))) continue;
     if (e.atto === 'apertura' || e.atto === 'ripresa' || (e.atto === 'accenno' && state === 'aperta')) {
-      if (e.atto !== 'accenno' && e.come === 'detto' && state !== 'aperta' && left && e.s - left.s < AGAIN_S) { hear(e, 'ripresa possibile: detta subito dopo la sospensione'); continue; }
+      if (e.come === 'detto' && state !== 'aperta' && mustDeclare(e)) {
+        hear(e, `ripresa possibile: detta e non dichiarata, ${state === 'chiusa' ? 'dopo una chiusura' : secret ? 'dopo una seduta segreta o la diretta fermata' : 'subito dopo la sospensione'}`);
+        continue;
+      }
       if (guessed !== null && e.atto !== 'accenno') {
         // what nobody had declared was not the sitting
         since = null; open.length = guessed; guessed = null;
@@ -424,7 +432,7 @@ function boundary(words, start, durationS) {
       leave(e, e.end, 'chiusa');
       closure = { act, after: 0 };
     } else { // a suspension, declared or doubtful, or a silence
-      if (e.forma === 'seduta segreta o diretta fermata') secret = true;
+      if (e.forma === SECRET) secret = true;
       if (state === 'aperta') {
         note(e, 'sospensione', e.come === 'dubbio', e.atto === 'silenzio' ? 'silenzio lungo a seduta aperta' : null);
         if (e.atto === 'richiesta') hear(e, 'pausa chiesta o proposta: da qui il testo resta fuori, fino a un atto della seduta');
@@ -446,7 +454,7 @@ function boundary(words, start, durationS) {
   const last = state;
   if (since !== null) leave({}, endS, state);
   if (last === 'aperta') hear({ s: endS }, 'la registrazione finisce a seduta aperta');
-  return { stato_iniziale: first, stato_finale: last, atti: acts.sort((a, b) => a.s - b.s), aperta: open.map(([a, b]) => ({ da_s: round(a), a_s: round(b) })),
+  return { stato_iniziale: first, stato_finale: secret && last !== 'chiusa' ? 'segreta' : last, atti: acts.sort((a, b) => a.s - b.s), aperta: open.map(([a, b]) => ({ da_s: round(a), a_s: round(b) })),
     fuori: outside(open, acts, first, endS), da_ascoltare: listen };
 }
 
@@ -465,14 +473,14 @@ function outside(open, acts, first, endS) {
 }
 
 /** The text of the open sitting, a `[mm:ss]` mark at least every ten seconds of speech (the grain of
- *  tools/sources-study/report2/SPECIFICA_VIDEO.md). */
+ *  tools/sources-study/report2/SPECIFICA_VIDEO.md), and a new one where a stretch goes back in time. */
 function openText(words, open) {
   const lines = [];
   for (const { da_s: a, a_s: b } of open) {
     let mark = null;
     for (const [s, , w] of words) {
       if (s < a || s >= b) continue;
-      if (mark === null || s - mark >= LINE_S) { lines.push(`[${minute(s)}]`); mark = s; }
+      if (mark === null || s < mark || s - mark >= LINE_S) { lines.push(`[${minute(s)}]`); mark = s; }
       lines[lines.length - 1] += ` ${w}`;
     }
   }
