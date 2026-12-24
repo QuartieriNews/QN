@@ -231,16 +231,21 @@ function isPrivate({ name, url }) {
   if (!dotted || !new RegExp(`^${parts}`).test(flat(name).replace(/ /g, ''))) return false;
   return Boolean(number) || (/^\p{Lu}[\p{Ll}'’]+(?: \p{Lu}[\p{L}'’]*){1,3}$/u.test(name.trim()));
 }
-/** Facebook can give the name of the organiser and no list of organisers: then nothing says that it is a page. */
+/** Facebook can give the name of the organiser and no list of organisers, or one without that name: then
+ *  nothing says that it is a page. Several of them come in one line, «A, B and C». */
 function organisers(item) {
-  const list = (object(item.extra).organizers || []).filter(Boolean);
-  return (list.length ? list : [{ name: object(item.organizer).name, url: null }]).filter((o) => o.name);
+  const list = (object(item.extra).organizers || []).filter((o) => o && o.name);
+  const { name } = object(item.organizer);
+  if (!name || list.some((o) => o.name === name)) return list;
+  return name.split(/, | and /).map((one) => ({ name: one.trim(), url: null })).filter((o) => o.name && !list.some((x) => x.name === o.name)).concat(list);
 }
 const privates = (item) => organisers(item).filter(isPrivate);
 
+/** The line goes out when its name is not private or, for several names in one, when none of them is. */
 function organiserText(item) {
-  const [first] = organisers(item);
-  return first && isPrivate(first) ? '[nome]' : clean(object(item.organizer).name, 200);
+  const all = organisers(item);
+  const { name } = object(item.organizer);
+  return (all.some((o) => o.name === name) ? all.slice(0, 1) : all).some(isPrivate) ? '[nome]' : clean(name, 200);
 }
 
 /** A request without those names, in either order; in JSON a line end is two characters. A name of one word is

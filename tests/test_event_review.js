@@ -196,6 +196,11 @@ console.log('No contact of a person leaves for a model (AGENTS.md, personal data
     const asked = requests(Object.assign({ organizedBy: 'Event by Nome Inventato' }, row));
     check(`DEC-102: an organiser given as «Event by» and ${label} is withheld as one of the list, in the line, the title and the text of every request`, [asked.map((t) => /inventato/i.test(t)), asked.map((t) => t.split('[nome]').length - 1)], [Array(4).fill(false), [3, 2, 3, 3]]);
   }
+  const joined = [{ organizedBy: 'Event by Nome Inventato, Altra Persona and Teatro Inventato' }, { organizedBy: 'Event by Teatro Inventato, Altra Persona and Nome Inventato' }, { organizedBy: 'Event by Nome Inventato', organizators: [{ id: '5' }] },
+    { organizedBy: 'Event by Teatro Inventato and Nome Inventato', organizators: [{ id: '5' }, { id: '6', name: 'Altra Persona' }] }].map((row) => Object.assign({ description: 'Un incontro sul mercato con Altra Persona e Nome Inventato.' }, row));
+  check('several names in one line, or a list without the first name: none leaves, and the line is withheld unless all are bodies', [joined.map((row) => [requests(row).some((t) => /nome inventato/i.test(t)), whose(row)[0]]), whose({ organizedBy: 'Event by Teatro Inventato and Associazione Inventata' })[0]],
+    [Array(4).fill([false, '[nome]']), 'Teatro Inventato and Associazione Inventata']);
+  check('each of the names is taken out of the text', [0, 1, 3].map((i) => requests(joined[i]).some((t) => /altra persona/i.test(t))), [false, false, false]);
   check('a place or a body given the same way stays', ['Teatro Inventato', 'Associazione Nome Inventato'].map((n) => whose({ organizedBy: `Event by ${n}` })), ['Teatro Inventato', 'Associazione Nome Inventato'].map((n) => Array(3).fill(n)));
   check('and with no organiser at all the line is empty', whose({}), Array(3).fill(''));
   check('a name inside a longer word stays, and so does a name of one word', [step('Nome Inventato', 'Il Nome Inventatore, il Prenome Inventato.').includes('Il Nome Inventatore, il Prenome Inventato.'), step('Domenica', 'Ogni domenica.').includes('Ogni domenica.')], [true, true]);
