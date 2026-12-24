@@ -79,10 +79,18 @@ def blocking_codes(gazetteer_path=GAZETTEER):
     return {r["code"] for r in g["reject_reasons"] if r["blocks_publication"]}
 
 
+def waits_for_owner(doc):
+    """Found by reading a page of the registry, or marked to be approved: DEC-102; DEC-024,
+    point 3. The same rule as toApprove() in code-nodes/merge-duplicate-events.js."""
+    mark = (doc.get("pilot") or {}).get("da_approvare")
+    return not (mark is None or mark is False) or \
+        (doc.get("source") or {}).get("discovery_strategy") == "registry_page"
+
+
 def publishable(doc, blocking):
     """Active and not stopped by a blocking reject. requires_review routes an item to
     the queue and does not gate publication (spec v2.5, operating model)."""
-    if (doc.get("lifecycle") or {}).get("status") != "active":
+    if (doc.get("lifecycle") or {}).get("status") != "active" or waits_for_owner(doc):
         return False
     series = doc.get("series")
     if series and not series.get("next_occurrence"):
