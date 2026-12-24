@@ -289,7 +289,7 @@ console.log('T-A3-23 — what a person heard, and the boundary made again from t
     [[[[0, 4]], ['apertura', 'sospensione']], ...Array(4).fill([[[0, 300]], ['apertura']]), [[[0, 4]], ['apertura', 'sospensione']]]);
   check('T-A3-23 heard resuming inside it, or going on only after it, it had stopped', [mark('02:00', 'IN CORSO', 'ripresa'), mark('02:00', 'IN CORSO', 'appello e inizio'), mark('03:20', 'IN CORSO', 'altro')].map((x) => hush(x)[0]), [[[0, 4], [120, 300]], [[0, 4], [120, 300]], [[0, 4], [200, 300]]]);
   check('T-A3-23 heard as stopped where it begins or inside it, what follows stays out; both answers in it hold each for its minute', [hush(mark('00:04', 'FERMA', 'pausa')), hush(mark('02:00', 'FERMA', 'altro')), hush(mark('01:00', 'IN CORSO', 'altro'), mark('02:00', 'FERMA', 'pausa')), hush(mark('01:00', 'FERMA', 'pausa'), mark('02:00', 'IN CORSO', 'altro'))].map((x) => x[0]), [[[0, 4]], [[0, 4]], [[0, 120]], [[0, 60], [120, 300]]]);
-  check('T-A3-23 so a stretch that goes on, when it has some of the silence in it', [['00:04', '04:00'], ['02:00', '04:00'], ['00:00', '00:05'], ['00:00', '00:04'], ['03:20', '04:00']].map(([x, fino]) => hush(mark(x, 'IN CORSO', 'altro', { quanto: 'tratto', fino }))[0].length === 1 && hush(mark(x, 'IN CORSO', 'altro', { quanto: 'tratto', fino }))[0][0][1]).concat(hush(mark('00:04', 'FERMA', 'altro', { quanto: 'tratto', fino: '04:00' }))[0][0][1]), [300, 300, 300, 4, 4, 4]);
+  check('T-A3-23 so a stretch that goes on, when it has some of the silence in it; one that begins after it is open from there', [['00:04', '04:00'], ['02:00', '04:00'], ['00:00', '00:05'], ['00:00', '00:04'], ['03:20', '04:00']].map(([x, fino]) => hush(mark(x, 'IN CORSO', 'altro', { quanto: 'tratto', fino }))[0]).concat([hush(mark('00:04', 'FERMA', 'altro', { quanto: 'tratto', fino: '04:00' }))[0]]), [[[0, 300]], [[0, 300]], [[0, 300]], [[0, 4]], [[0, 4], [200, 300]], [[0, 4]]]);
   check('T-A3-23 the measure knows the program had stopped there, and one silence heard says nothing of the next', [cut([mark('00:04', 'IN CORSO', 'altro')], gap, 300).ascolto[0].come_il_programma, cut([mark('00:04', 'FERMA', 'pausa')], gap, 300).ascolto[0].come_il_programma, open(cut([mark('00:04', 'IN CORSO', 'altro')], [...gap, [500, 'parole']], 505))], [false, true, [[0, 282]]]);
   const inside = (risposta) => { const c = cut([mark('00:04', risposta, 'altro')], [[0.3, 'dichiaro aperta la seduta'], [200, 'parole parole']], 202); return [open(c), c.ascolto[0].come_il_programma]; };
   check('T-A3-23 a mark where the silence begins is at its second, not at the whole one before', [inside('IN CORSO'), inside('FERMA')], [[[[0.3, 202]], false], [[[0.3, 4.3]], true]]);
@@ -305,7 +305,115 @@ console.log('T-A3-23 — what a person heard, and the boundary made again from t
   const goes = mark('02:00', 'IN CORSO', 'altro', { quanto: 'tratto', fino: '05:00' });
   check('T-A3-23 a stop inside a stretch that goes on stops it; at its end, before it, or in one that stops, it does not', [[goes, '03:00'], [goes, '02:00'], [goes, '05:00'], [goes, '01:59'], [Object.assign({}, goes, { risposta: 'FERMA' }), '03:00']].map(([x, at_]) => why(x, mark(at_, 'FERMA', 'pausa'))).concat(why(Object.assign({}, goes, { minuto: '00:00' }), mark('00:00', 'FERMA', 'altro', { quanto: 'intero' }))), ['ascolto_contraddetto: 03:00', 'ascolto_contraddetto: 02:00', null, null, null, null]);
   check('T-A3-23 the roll and the start of the sitting: an opening, also when the part before ended in a break; a resumption stays one', [['appello e inizio', null], ['appello e inizio', 'sospesa'], ['ripresa', 'sospesa']].map(([sentito, start]) => { const c = cut([mark('01:40', 'IN CORSO', sentito)], [[90, 'FUORI'], [100, 'appello nominale'], ...talk(110, 200)], 200, start); return [open(c), c.atti[0].atto, c.atti[0].ascolto, c.stato_iniziale]; }), [[[[100, 200]], 'apertura', true, 'mai_aperta'], [[[100, 200]], 'apertura', true, 'sospesa'], [[[100, 200]], 'ripresa', true, 'sospesa']]);
+  // no act of the program takes away what a person heard
+  const guess = (then, ...marks) => { const c = cut(marks, [[10, 'passiamo al secondo punto'], [30, VOTE], ...talk(40, 100), then, ...talk(110, 200)], 200); return open(c); };
+  const RESUMED = [100, 'dichiaro ripresa la seduta'];
+  check('T-A3-23 an inferred opening that a declared act withdraws: the stretch a person heard go on stays, one they heard resume stays from there', [guess(RESUMED), guess(RESUMED, mark('01:00', 'IN CORSO', 'altro')), guess(RESUMED, mark('01:00', 'IN CORSO', 'ripresa')), guess(RESUMED, mark('00:40', 'IN CORSO', 'altro', { quanto: 'tratto', fino: '01:20' }))],
+    [[[100, 200]], [[10, 61], [100, 200]], [[60, 61], [100, 200]], [[10, 80], [100, 200]]]);
+  check('T-A3-23 heard stopped, it is withdrawn all the same, but for a break, or a suspension the program heard too', [guess(RESUMED, mark('01:00', 'FERMA', 'altro')), guess(RESUMED, mark('01:00', 'FERMA', 'pausa')), guess([70, 'la seduta è sospesa'], mark('01:10', 'FERMA', 'altro'))], [[[100, 200]], [[10, 60], [100, 200]], [[10, 70]]]);
+  check('T-A3-23 the program heard the opening and so did a person: what was inferred before is withdrawn as without them', [guess(RESUMED, mark('01:40', 'IN CORSO', 'ripresa')), guess(RESUMED, mark('01:40', 'IN CORSO', 'altro'))], [[[100, 200]], [[10, 200]]]);
+  const twice = [[10, 'passiamo al secondo punto'], [30, VOTE], [34, 'parole'], [200, 'passiamo al terzo punto'], [220, VOTE], ...talk(230, 280), [300, 'dichiaro ripresa la seduta'], [310, 'parole']];
+  check('T-A3-23 of two inferred stretches only the one a person heard stays', [[], [mark('04:10', 'IN CORSO', 'altro')], [mark('00:34', 'IN CORSO', 'altro')]].map((x) => open(cut(x, twice, 320))), [[[300, 320]], [[200, 251], [300, 320]], [[10, 35], [300, 320]]]);
+  const waits = [[10, 'passiamo al secondo punto'], ...talk(20, 60), [60, 'la seduta è chiusa'], [70, 'FUORI']];
+  check('T-A3-23 the act that waits is proved by the closure, also when a person hears it, and by the sitting heard going on; heard resuming, it had stopped', [[], [mark('01:00', 'FERMA', 'altro')], [mark('00:40', 'IN CORSO', 'altro')], [mark('00:40', 'IN CORSO', 'ripresa')]].map((x) => open(cut(x, waits, 80))), [[[10, 64]], [[10, 64]], [[10, 64]], [[40, 64]]]);
+  check('T-A3-23 in a stretch that goes on nothing stops it; its end is not a stop', [['00:20', '02:00'], ['00:20', '01:40']].map(([x, fino]) => open(cut([mark(x, 'IN CORSO', 'altro', { quanto: 'tratto', fino })], [OPENING, ...talk(20, 100), [100, 'la seduta è sospesa'], ...talk(110, 200)], 200))), [[[10, 200]], [[10, 100]]]);
+  check('T-A3-23 two stretches heard from one minute count both', open(cut([mark('00:10', 'IN CORSO', 'altro', { quanto: 'tratto', fino: '00:30' }), mark('00:10', 'IN CORSO', 'altro', { quanto: 'tratto', fino: '02:00' })], [OPENING, [100, 'la seduta è sospesa'], [150, 'parole']], 160)), [[10, 160]]);
+  check('T-A3-23 a mark holds for all the words of the act heard there, never for the silence it is in', [cut([mark('00:50', 'IN CORSO', 'altro')], [OPENING, [50, 'la seduta è chiusa'], ...talk(60, 100), RESUMED, [110, 'parole']], 120), cut([mark('00:14', 'IN CORSO', 'altro')], [OPENING, [200, 'dichiaro ripresa la seduta'], [210, 'parole']], 220)].map(open), [[[10, 54], [100, 120]], [[10, 15], [200, 220]]]);
+  check('T-A3-23 a closure the program and a person heard makes sure what was inferred before it', guess([70, 'la seduta è chiusa'], mark('01:10', 'FERMA', 'altro')), [[10, 74]]);
+  const reopened = (stop) => [[], [mark('01:00', 'FERMA', 'altro')]].map((x) => open(cut(x, [[10, 'passiamo al secondo punto'], [30, VOTE], ...talk(40, 60), [stop.startsWith('dopo') ? 58 : 60, stop], [100, 'dichiaro aperta la seduta'], [110, 'parole']], 120)));
+  check('T-A3-23 so when it is opened again later, also after a suspension declared; not after one only spoken of', ['la seduta è chiusa', 'la seduta è sospesa', 'dopo la sospensione della seduta'].map(reopened), [[[[10, 64], [100, 120]], [[10, 64], [100, 120]]], [[[10, 60], [100, 120]], [[10, 60], [100, 120]]], [[[100, 120]], [[100, 120]]]]);
+  check('T-A3-23 heard at a word of an act, all of the act stays; a stretch is asked up to where a person began to hear it', [open(cut([mark('00:31', 'IN CORSO', 'altro')], [OPENING, [30, VOTE], ...talk(40, 100), RESUMED, [110, 'parole']], 120)), left(cut([mark('16:40', 'IN CORSO', 'altro', { quanto: 'tratto', fino: '21:40' })], [OPENING, ...talk(20, 1300), [1300, 'la seduta è chiusa']], 1310))], [[[10, 33], [100, 120]], ['00:10 17 minuti aperti senza un atto della seduta']]);
+  check('T-A3-23 that it goes on at the end opens nothing that had stopped', open(cut([mark('02:00', 'IN CORSO', 'altro', { quanto: 'tratto', fino: '02:00' })], [OPENING, [60, 'la seduta è sospesa'], ...talk(70, 119)], 120.4)), [[10, 60]]);
+  check('T-A3-23 an act in a stretch that goes on proves it all the same', left(cut([mark('00:20', 'IN CORSO', 'altro', { quanto: 'tratto', fino: '10:00' })], [OPENING, ...talk(20, 500), [500, VOTE], ...talk(520, 1300), [1300, 'la seduta è chiusa']], 1310)), []);
+  check('T-A3-23 heard going on, it stays up to there also when a suspension is only spoken of later', open(cut([mark('00:30', 'IN CORSO', 'altro')], [OPENING, ...talk(20, 60), [60, 'dopo la sospensione della seduta'], [70, 'parole']], 80)), [[10, 31]]);
+  check('T-A3-23 heard open again while the words that close it are said, no second is there twice', open(cut([mark('00:50', 'FERMA', 'altro'), mark('00:52', 'IN CORSO', 'ripresa')], [OPENING, [50, 'la seduta è chiusa'], ...talk(60, 100)], 100)), [[10, 54], [54, 100]]);
+  const inferred = [[10, 'passiamo al secondo punto'], [30, VOTE], ...talk(40, 60)];
+  const LATER = [[90, 'la seduta è sospesa'], [130, 'dichiaro aperta la seduta'], [140, 'parole']];
+  check('T-A3-23 heard stopped before a suspension declared, what was inferred stays up to there; without anybody, a doubtful stop before it proves nothing', [open(cut([mark('01:00', 'FERMA', 'altro')], [...inferred, ...LATER], 150)), open(cut([], [...inferred, [60, 'dopo la sospensione della seduta'], ...LATER], 150))], [[[10, 60], [130, 150]], [[130, 150]]]);
+  check('T-A3-23 the second of a stretch is the one of its word', cut([mark('00:10', 'IN CORSO', 'altro', { quanto: 'tratto', fino: '01:00' })], [[10.6, 'dichiaro aperta la seduta'], ...talk(20, 100)], 110).ascolto[0].come_il_programma, true);
+  check('T-A3-23 so its end; and that it does not go on at the end is as the program had it when it had stopped', [[60.6, '01:00', '01:40'], [60, '02:00', '02:00'], [130, '02:00', '02:00']].map(([stop, x, fino]) => cut([mark(x, 'FERMA', 'altro', { quanto: 'tratto', fino })], [OPENING, [stop, 'la seduta è sospesa'], [stop + 5, 'parole']], 140).ascolto[0].come_il_programma), [true, true, false]);
+  check('T-A3-23 a resumption only hinted at withdraws nothing that was inferred', open(cut([], [...inferred, [90, 'rieccoci'], [100, 'parole']], 110)), [[10, 33], [90, 110]]);
+  // a mark is at a whole second, and the first word after a silence is not
+  const tenths = [[0, 'dichiaro aperta la seduta'], [60, VOTE], ...talk(64, 90), [250.6, 'dichiaro ripresa la seduta'], [260, 'parole']];
+  check('T-A3-23 heard going on from the first word after a silence, the silence stays, and what is said before it too', [250, 250.6].map((x) => open(cut([mark('04:10', 'IN CORSO', 'altro', { quanto: 'tratto', fino: '04:20' })], tenths.map(([at, y]) => [at === 250.6 ? x : at, y]), 300))), [[[0, 66], [250, 300]], [[0, 66], [250.6, 300]]]);
+  // the measure looks at every part of a stretch
+  const same = (x, risposta, minuto, fino) => cut([mark('03:20', 'IN CORSO', 'ripresa'), mark(minuto, risposta, 'altro', { quanto: 'tratto', fino })], x, 1420).ascolto[1].come_il_programma;
+  const far = [OPENING, ...talk(20, 100), [100, 'la seduta è sospesa'], ...talk(110, 1400), [1400, VOTE]];
+  check('T-A3-23 a stretch is as the program had it when the program had the same in all of it', [['IN CORSO', '03:20', '23:20'], ['IN CORSO', '00:20', '01:30'], ['IN CORSO', '00:20', '02:00'], ['FERMA', '00:20', '02:00'], ['FERMA', '01:40', '23:20'], ['FERMA', '00:20', '01:30']].map((x) => same(far, ...x)), [false, true, false, false, true, false]);
   check('T-A3-15 a note goes nowhere', /MARCA/.test(JSON.stringify(cut([Object.assign({ nota: 'MARCA' }, TITLE)]))), false);
+}
+
+console.log('T-A3-23 — short sittings with one mark or two, one in so many of all there are, against plain rules');
+{
+  const ACTS = { apre: 'dichiaro aperta la seduta', riprende: 'dichiaro ripresa la seduta', sospesa: 'la seduta è sospesa', chiusa: 'la seduta è chiusa', punto: 'passiamo al secondo punto', voto: 'pongo in votazione il documento', chiede: 'chiedo una pausa', silenzio: null, niente: 'parole parole' };
+  const STARTS = ['apre', 'riprende'];
+  const secs = (mark) => { const [a, b] = mark.split(':').map(Number); return a * 60 + b; };
+  /** The words of a few acts, forty seconds each, and where each begins; a silence, from the last word on. */
+  const sitting = (names) => {
+    const [parts, at] = [[[0, 'parole']], []];
+    let t = 10;
+    for (const name of names) {
+      const quiet = name === 'silenzio';
+      at.push({ name, from: quiet ? parts.reduce((x, [s, p]) => Math.max(x, s + p.split(' ').length), 0) : t, to: t += quiet ? 140 : 40 });
+      if (!quiet) parts.push([t - 40, ACTS[name]], [t - 20, 'parole']);
+    }
+    return { parts: words(parts), at, end: t };
+  };
+  const mark = (s, risposta, sentito, fino) => Object.assign({ minuto: m.minute(s), risposta, sentito, quanto: fino ? 'tratto' : 'minuto' }, fino ? { fino: m.minute(fino) } : {}, { chi: 'owner', quando: '2026-12-24T08:15:00Z' });
+  const marksFor = ({ at, end }) => {
+    const all = [...new Set(at.flatMap(({ name, from }) => [from, from + (name === 'silenzio' ? 70 : 20)]))].sort((a, b) => a - b);
+    return all.flatMap((s, i) => [mark(s, 'IN CORSO', 'altro'), mark(s, 'IN CORSO', 'ripresa'), mark(s, 'FERMA', 'altro'), mark(s, 'FERMA', 'pausa')].concat([...all.slice(i + 1), end].filter((z) => z > s).flatMap((z) => [mark(s, 'IN CORSO', 'altro', z), mark(s, 'FERMA', 'altro', z)])));
+  };
+  /** For each second, whether it is in the open sitting. */
+  const seconds = (list, end) => Array.from({ length: end }, (_, s) => list.some((x) => s >= x.da_s && s < x.a_s));
+  const broken = {};
+  const tried = { uno: 0, due: 0 };
+  const rules = (names, { parts, at, end }, base, marks) => {
+    const c = m.boundary(parts, null, end, marks);
+    const [now, was] = [seconds(c.aperta, end), seconds(base.aperta, end)];
+    const fail = (rule) => { broken[rule] = broken[rule] || `${names.join(' ')} | ${marks.map((x) => [x.minuto, x.fino, x.risposta, x.sentito].join(' ')).join(' | ')}`; };
+    const all = (x, a, b, value) => x.slice(a, b).every((y) => y === value);
+    const goes = marks.filter((x) => x.risposta === 'IN CORSO');
+    const endOf = (x) => (x.fino ? secs(x.fino) : secs(x.minuto) + 1);
+    if (!goes.every((x) => all(now, secs(x.minuto), endOf(x), true))) fail('heard going on, it is in');
+    for (const x of marks.filter((y) => y.risposta === 'FERMA' && !y.fino)) {
+      const s = secs(x.minuto);
+      if (at.some((y) => y.name === 'chiusa' && y.from === s)) continue; // the words that close it are of the sitting
+      const again = Math.min(end, ...at.filter((y) => y.from > s && [...STARTS, 'punto', 'voto'].includes(y.name)).map((y) => y.from), ...goes.map((y) => secs(y.minuto)).filter((y) => y > s));
+      if (!all(now, s, again, false)) fail('heard stopped, it is out until something resumes it');
+    }
+    if (JSON.stringify(c.programma) !== JSON.stringify(base.aperta)) fail('`programma` is the boundary without marks');
+    for (const x of c.ascolto) {
+      const closes = !x.fino && at.some((y) => y.name === 'chiusa' && y.from === secs(x.minuto)); // compared after its words
+      if (!closes && x.come_il_programma !== all(was, secs(x.minuto), endOf(x), x.risposta === 'IN CORSO')) fail('as the program had it: the same in every second');
+    }
+    if (c.da_ascoltare.some((x) => !x.fino && marks.some((y) => !y.fino && y.minuto === x.minuto))) fail('a minute heard is not asked');
+    if (goes.length === marks.length && marks.every((x) => x.sentito === 'altro') && was.some((x, s) => x && !now[s])) fail('that it goes on takes nothing out');
+    // before the first mark, or the silence it is in, only the open stretch it is in may change; after the last one, nothing from a declared start on
+    const first = Math.min(...marks.map((x) => { const quiet = at.find((y) => y.name === 'silenzio' && x.risposta === 'IN CORSO' && secs(x.minuto) < y.to && endOf(x) > y.from); return quiet ? Math.min(quiet.from, secs(x.minuto)) : secs(x.minuto); }));
+    const act = Math.max(0, ...at.filter((x) => x.from < first && !['niente', 'chiede'].includes(x.name)).map((x) => x.from));
+    if (now.some((x, s) => s < act && x !== was[s] && !all(now, s, first, true) && !all(was, s, first, true))) fail('far before a mark nothing changes');
+    const start = at.find((x) => STARTS.includes(x.name) && x.from >= Math.max(...marks.map(endOf)));
+    if (start && JSON.stringify(now.slice(start.from)) !== JSON.stringify(was.slice(start.from))) fail('from the next declared start on nothing changes');
+  };
+  const names = Object.keys(ACTS);
+  const some = (list, k, from = 0) => list.filter((_, i) => (i + from) % k === 0);
+  for (const [i, [a, b]] of names.flatMap((x) => names.map((y) => [x, y])).entries()) {
+    const two = sitting([a, b]);
+    const base = m.boundary(two.parts, null, two.end);
+    if (JSON.stringify(m.boundary(two.parts, null, two.end, [])) !== JSON.stringify(base)) broken['no marks'] = `${a} ${b}`;
+    for (const x of some(marksFor(two), 5, i)) { rules([a, b], two, base, [x]); tried.uno += 1; }
+  }
+  for (const three of [['punto', 'voto', 'riprende'], ...some(names.flatMap((a) => names.flatMap((b) => names.map((c) => [a, b, c]))), 97)]) {
+    const it = sitting(three);
+    const base = m.boundary(it.parts, null, it.end);
+    const list = marksFor(it);
+    for (const x of some(list, 3)) { rules(three, it, base, [x]); tried.uno += 1; }
+    const pairs = list.flatMap((x, i) => list.slice(i + 1).map((y) => [x, y]))
+      .filter(([x, y]) => x.risposta === y.risposta || !((x.minuto === y.minuto && x.quanto === y.quanto) || [[x, y], [y, x]].some(([o, n]) => o.fino && o.risposta === 'IN CORSO' && !n.fino && secs(n.minuto) >= secs(o.minuto) && secs(n.minuto) < secs(o.fino))));
+    for (const x of some(pairs, 61)) { rules(three, it, base, x); tried.due += 1; }
+  }
+  check(`T-A3-23 ${tried.uno} boundaries with one mark and ${tried.due} with two: what is heard counts at its place, and nowhere else`, broken, {});
 }
 
 console.log('the n8n adapter');

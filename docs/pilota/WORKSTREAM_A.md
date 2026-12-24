@@ -523,11 +523,16 @@ builder, PROVVISORIE.
   posto di quella di prima per lo stesso minuto. Se nella tabella ci sono due risposte diverse per lo
   stesso minuto, nessuna diventa un segno: restano tutte e due, con la richiesta di lasciarne una. Così
   una risposta incompleta o che non torna: resta con la richiesta di correggerla, anche se la domanda
-  era già chiusa. Fino ad allora la registrazione non è `libera`. Un silenzio vale per tutti i suoi
-  minuti: se in uno di essi una persona sente la seduta in corso, quel silenzio non la ferma. Se lì
-  sente una ripresa, prima si era fermata. Un inizio o una ripresa sentiti quando la seduta è già
-  aperta lasciano una domanda: se si era fermata, manca il minuto in cui si ferma. Una chiusura o una
-  seduta segreta sentita come «ferma» resta tale: dopo riapre solo un atto dichiarato, o una persona.
+  era già chiusa. Fino ad allora la registrazione non è `libera`, e la risposta corretta resta nella
+  tabella finché il confine non l'ha. Nessun atto del programma toglie un secondo in cui una persona
+  sente la seduta in corso. In un tratto sentito in corso niente la ferma. Un'apertura solo dedotta cade
+  se dopo se ne sente una dichiarata, ma resta il tratto in cui una persona ha sentito la seduta in
+  corso; se lì ha sentito una ripresa, resta da lì. Un silenzio vale per tutti i suoi minuti: se in uno
+  di essi una persona sente la seduta in corso, quel silenzio non la ferma. Se lì sente una ripresa,
+  prima si era fermata. Nella misura un tratto è come il programma solo se lo è in ogni sua parte.
+  Un inizio o una ripresa sentiti quando la seduta è già aperta lasciano una domanda: se si era
+  fermata, manca il minuto in cui si ferma. Una chiusura o una seduta segreta sentita come «ferma»
+  resta tale: dopo riapre solo un atto dichiarato, o una persona.
 - **Un tratto lungo** si ascolta tutto. Se la seduta si ferma, chi ascolta aggiunge una riga per ogni
   minuto in cui si ferma o riprende; finché non ci sono, il tratto resta da ascoltare. Una riga aggiunta
   che non si legge ferma il nodo, che ne dice il numero: nessun'altra domanda la richiederebbe. Una
@@ -921,8 +926,9 @@ A3:
   Ogni corsa di Apify, anche fallita, ha il suo file di costo (CONTRATTI, sezione 7 A,
   «Costi»), e nessuna richiesta porta cookie o un login.
 - T-A3-23 l'ascolto (sezione 5): un segno vale per il suo minuto e il confine si rifà da lì; tratto
-  lungo e registrazione intera; un silenzio in cui la seduta va avanti; un segno fuori forma, due
-  risposte diverse, o una sosta dentro un tratto che va avanti, fermano il nodo.
+  lungo e registrazione intera; un silenzio in cui la seduta va avanti; un'apertura dedotta che una
+  persona conferma; molte sedute brevi con uno o due segni, contro regole semplici; un segno fuori
+  forma, due risposte diverse, o una sosta dentro un tratto che va avanti, fermano il nodo.
 
 A4, primo passo (sezione 5): T-A4-01…T-A4-08 e T-A4-10…T-A4-18 in `tests/test_sitting_facts.js`,
 T-A4-09 in `tests/test_workflow_exports.js`, T-A4-19 e T-A4-20 in `tests/test_sitting_listening.js`,

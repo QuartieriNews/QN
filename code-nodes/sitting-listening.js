@@ -24,7 +24,7 @@ const ANSWERS = Object.freeze(['IN CORSO', 'FERMA']);
 const HEARD = Object.freeze({ 'appello e inizio': 'IN CORSO', pausa: 'FERMA', ripresa: 'IN CORSO', 'titolo di un atto': null, altro: null });
 /** The rules a sitting is cut with today, as text-run.js writes them (`regole_confine`): the test fails when
  *  this is not the session-boundary.js of the repository. */
-const BOUNDARY_RULES = 'session-boundary.js a090226d4bf9';
+const BOUNDARY_RULES = 'session-boundary.js b82f76ceade9';
 /** Seconds to hear before and after a minute. */
 const BEFORE_S = 30;
 const AFTER_S = 90;
@@ -149,23 +149,29 @@ const wrongOf = (said) => said.filter(({ mark: m }) => !m || said.some(({ mark: 
 const inFile = (sitting, mark) => (sitting.confine.ascolto || []).some((x) => ['minuto', 'risposta', 'sentito', 'quanto', 'fino'].every((k) => x[k] === mark[k]));
 
 /** The table: one row for each open question of the first group, with the columns a person fills in empty,
- *  or as `filled` has them, then the rows they added, until the boundary has them. The answers to put right
- *  stay, each with the request to do it. What the program did is not in it: it would suggest the answer. */
+ *  or as `filled` has them, then the answers to questions already closed and the rows they added, until the
+ *  boundary has them. The answers to put right stay, each with the request to do it. What the program did is not in it: it would suggest the answer. */
 function table(sittings, filled) {
   const old = new Map((filled || []).filter(asked).map((r) => [r.id, r]));
   const places = ordered(sittings);
   const added = addedBy(places, filled);
-  const fix = new Map(places.flatMap((x) => wrongOf(saidOf(x, filled, added)).map(({ row, mark }) => [row, mark ? TWO : WRONG])));
+  const said = places.map((x) => ({ sitting: x.sitting, rows: saidOf(x, filled, added) }));
+  const fix = new Map(said.flatMap(({ rows }) => wrongOf(rows).map(({ row, mark }) => [row, mark ? TWO : WRONG])));
+  const stay = said.flatMap(({ sitting, rows }) => rows.filter(({ row, mark }) => fix.has(row) || !inFile(sitting, mark)).map(({ row }) => row));
   const shown = new Set();
-  const told = (row) => Object.assign({}, row, { che_cosa_decidere: fix.get(row) });
+  /** The row with the request to put it right, or without the one of before. */
+  const told = (row) => {
+    const ask = String(row.che_cosa_decidere || '');
+    const before = [TWO, WRONG].find((x) => ask.startsWith(x)) || '';
+    return fix.has(row) || before ? Object.assign({}, row, { che_cosa_decidere: `${fix.get(row) || ''} ${ask.slice(before.length).trim()}`.trim() }) : row;
+  };
   return places.filter((x) => x.place <= FIRST_GROUP).flatMap(({ sitting, place, whole }) => questionsOf(sitting, whole).map((q) => {
     const id = [sitting.recording_ref, q.kind, q.at].join('|');
     const was = old.get(id) || {};
     shown.add(was);
     return { numero: place, organo: sitting.organo, municipio: sitting.municipality_code, giorno: String(sitting.ora_riferimento_utc).slice(0, 10), collegamento: linkAt(sitting, q.da),
       minuto: q.at, ascolta_da: minute(q.da), ascolta_a: minute(q.a), che_cosa_decidere: fix.has(was) ? `${fix.get(was)} ${q.ask}` : q.ask, risposta: was.risposta || '', che_cosa_si_sente: was.che_cosa_si_sente || '', nota: was.nota || '', id };
-  })).concat([...fix.keys()].filter((row) => !shown.has(row) && !added.some((x) => x.row === row)).map(told),
-    added.filter((x) => fix.has(x.row) || !inFile(x.sitting, x.mark)).map(({ row }) => (fix.has(row) ? told(row) : row.che_cosa_decidere === TWO ? Object.assign({}, row, { che_cosa_decidere: '' }) : row)));
+  })).concat(stay.filter((row) => !shown.has(row) && !added.some((x) => x.row === row)).map(told), added.filter((x) => stay.includes(x.row)).map(({ row }) => told(row)));
 }
 
 /** What a person heard on each recording that has new answers, as session-boundary.js takes it (`ascolto`):
@@ -182,7 +188,7 @@ function marksOf(sittings, filled, by) {
     const now = said.filter((x) => !wrong.includes(x) && !inFile(sitting, x.mark)).map((x) => Object.assign({}, x.mark, by));
     // a stop heard now inside a stretch said to go on before: the stretch is asked again
     const stopped = (o) => o.quanto === 'tratto' && o.risposta === 'IN CORSO' && now.some((m) => m.risposta === 'FERMA' && secondsOf(m.minuto) >= secondsOf(o.minuto) && secondsOf(m.minuto) < secondsOf(o.fino));
-    const kept = (sitting.confine.ascolto || []).filter((o) => !stopped(o) && !now.some((m) => m.minuto === o.minuto && m.quanto === o.quanto)).map(({ motivo, come_il_programma, ...o }) => o);
+    const kept = (sitting.confine.ascolto || []).filter((o) => !stopped(o) && !now.some((m) => m.minuto === o.minuto && m.quanto === o.quanto && (m.risposta !== o.risposta || secondsOf(m.fino) >= secondsOf(o.fino)))).map(({ motivo, come_il_programma, ...o }) => o);
     const da_correggere = [...new Set(wrong.map(({ at }) => at))];
     return Object.assign({ recording_ref: sitting.recording_ref, ascolto: now.length || wrong.length ? kept.concat(now) : [] }, wrong.length ? { da_correggere } : {});
   }).filter((x) => x.ascolto.length || x.da_correggere);

@@ -32,7 +32,7 @@ const REWRITER = Object.freeze(Object.assign({}, READER, { max: 3000 }));
 const TRIES = 3;
 /** The rules a sitting must be cut with, as text-run.js writes them (`regole_confine`): the test fails
  *  when session-boundary.js changes and this does not. */
-const BOUNDARY_RULES = 'session-boundary.js a090226d4bf9';
+const BOUNDARY_RULES = 'session-boundary.js b82f76ceade9';
 const SCHEMA = 'pilot-sitting-facts-0.4';
 const MAX_FACTS = 8;
 const MAX_MARKS = 4;
