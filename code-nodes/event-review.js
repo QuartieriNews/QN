@@ -253,16 +253,16 @@ function romeText(iso) {
   return iso ? new Intl.DateTimeFormat('it-IT', { timeZone: 'Europe/Rome', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(iso)) : '';
 }
 
-/** The dates a request shows: the next three of a series, without the one its source cancels, or the two
- *  ends of a period. */
+/** The dates a request shows: the next three of a series, without those its source cancels, or the two ends
+ *  of a period. */
 function shownDates(item, now) {
   const x = object(item.extra);
   const read = object(x.dates);
   if (read.reading === 'period') return { dates: [read.start_at_utc], end: read.end_at_utc };
   if (!x.has_child_events) return { dates: [item.start_at_utc], end: null };
-  const own = item.is_cancelled_source_flag ? item.start_at_utc : null;
-  const all = [item.start_at_utc, ...(x.child_events || []).map((c) => c.start_at_utc)].filter((d) => d && d !== own);
-  return { dates: [...new Set(all)].sort().filter((d) => Date.parse(d) >= Date.parse(now)).slice(0, 3), end: null };
+  const all = [{ start_at_utc: item.start_at_utc, is_cancelled: item.is_cancelled_source_flag }, ...(x.child_events || [])];
+  const off = all.filter((d) => d.is_cancelled).map((d) => d.start_at_utc);
+  return { dates: [...new Set(all.map((d) => d.start_at_utc))].filter((d) => d && !off.includes(d) && Date.parse(d) >= Date.parse(now)).sort().slice(0, 3), end: null };
 }
 function dates(item, now) {
   const { dates: starts, end } = shownDates(item, now);

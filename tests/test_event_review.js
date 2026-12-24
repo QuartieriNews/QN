@@ -145,6 +145,8 @@ console.log('The source is data');
   const series = event({ extra: { has_child_events: true, event_frequency: 'WEEKLY', child_events: ['2026-08-01', '2026-10-02', '2026-10-09', '2026-10-16'].map((d) => ({ start_at_utc: `${d}T18:00:00.000Z` })) } });
   check('T37: a series shows its next three dates, not the past ones', r.sourceText(series, ctx.now).split('Rome time: ')[1].split('\n')[0].split(' · ').map((d) => d.split(' ')[1]), ['25', '2', '9']);
   check('and not one its source cancels', r.verifiedRecord(Object.assign({ review: {}, is_cancelled_source_flag: true }, series), ctx.now).dates.map((d) => d.slice(5, 10)), ['10-02', '10-09', '10-16']);
+  const rowsOff = Object.assign({}, series, { review: {}, extra: Object.assign({}, series.extra, { child_events: series.extra.child_events.map((d, i) => Object.assign({ is_cancelled: i === 1 }, d)) }) });
+  check('nor one that another of its rows says is off', r.verifiedRecord(rowsOff, ctx.now).dates.map((d) => d.slice(5, 10)), ['09-25', '10-09', '10-16']);
   const show = event({ extra: { has_child_events: true, event_frequency: 'CUSTOM', child_events: [], dates: { reading: 'period', start_at_utc: '2026-10-06T08:00:00.000Z', end_at_utc: '2027-04-11T17:00:00.000Z' } } });
   const asked = r.next(Object.assign({}, show, { review: { calls: [], tries: {}, class: LOCAL, title: TITLE.title } }), ctx).call.body.messages[1].content;
   check('Phase 3.4: a period is shown by its two ends, in the source and in the record, and is not recurring', [asked.match(/from martedì 6 ottobre 2026 alle ore 10:00 to domenica 11 aprile 2027 alle ore 19:00/g).length, asked.includes('Recurring: no')], [2, true]);
