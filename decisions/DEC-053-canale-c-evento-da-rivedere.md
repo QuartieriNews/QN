@@ -1,7 +1,11 @@
 # DEC-053 — Canale C: un evento senza immagine, o che forse è un doppione, esce o aspetta?
 
-Status: OPEN (24 dicembre 2026, coordinatore) — `OWNER_DECISION_REQUIRED`
-Blocks: la pubblicazione degli eventi segnati «da rivedere» (`requires_review`) per uno di questi due motivi.
+Status: DECIDED (24 dicembre 2026, owner nella sessione del coordinatore, sul consiglio posto dal
+coordinatore): **B** per tutti e due i motivi.
+Supersedes in part: DEC-042, regola 1, solo per questi due motivi: l'evento va in coda e intanto esce,
+se ha passato la seconda verifica.
+Precisa: DEC-025, regola 4: il doppione dubbio non si fonde, va in coda e intanto esce.
+Blocks: nothing.
 
 Question: un evento a cui manca solo l'immagine, o che forse è lo stesso di un altro, esce sulla pagina
 mentre una persona lo controlla, oppure aspetta?
@@ -31,10 +35,14 @@ B. Escono, e una persona li controlla dopo. Il lettore può vedere due volte lo 
 Claude recommendation: B. Segue la seconda frase di DEC-025 e quello che dice il gazetteer. Un motivo nuovo,
 che nessuno ha previsto, aspetta.
 
+Owner's words, 24 dicembre 2026: «Applica i tre consigli», in risposta a tre domande poste insieme. Questa diceva:
+«Evento senza foto, o che forse è un doppione: consiglio di farlo uscire e di controllarlo dopo. Si può vedere due
+volte lo stesso evento, ma non se ne perde uno vero. Per ogni altro dubbio aspetta.»
+
 Impact:
-- Le pagine di prova, private, seguono B in via provvisoria. Nessun evento è pubblicato oggi.
+- Le pagine di prova, private, seguivano già B in via provvisoria: ora è la regola. Nessun evento è pubblicato oggi.
 - B chiede che ogni segno dica il suo motivo: la fusione lo fa già, gli altri passi vanno controllati.
 - Cambiano CONTRATTI, sezione 7 C, e la specifica alla voce `requires_review`.
 
-Decided by: — · Date: — · Affected components: `tools/site/project_events.py`,
+Decided by: owner · Date: 24 dicembre 2026 · Affected components: `tools/site/project_events.py`,
 `code-nodes/merge-duplicate-events.js`, `docs/pilota/CONTRATTI.md` (sezione 7 C), DEC-025, DEC-042.

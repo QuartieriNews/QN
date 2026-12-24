@@ -1,6 +1,7 @@
 # DEC-025 — Precedenza fra le fonti per lo stesso evento (doppioni)
 
 Status: DECIDED (9 novembre 2026, owner nella sessione del builder, sulle opzioni poste dal builder)
+Precisata da DEC-053 (24 dicembre 2026): il doppione dubbio della regola 4 va in coda e intanto esce.
 Blocks: nothing.
 
 Context:
