@@ -28,7 +28,7 @@ const event = (over) => Object.assign({
   source_event_id: '1', source_name: 'Facebook', source_url: 'https://www.facebook.com/events/1/', event_name: 'Il mercato racconta', source_description: 'Un incontro inventato sulla storia del mercato rionale, aperto a tutti.',
   start_at_utc: '2026-09-25T18:00:00.000Z', location: { name: 'Biblioteca Inventata', address: 'Via Inventata 10', city: 'Roma', latitude: null, longitude: null }, organizer: { name: 'Associazione Inventata' },
   retrieved_at: '2026-08-31T10:00:00.000Z', source_image_url: 'https://cdn.example/a.jpg', event: { end_at_utc: '2026-09-25T20:00:00.000Z', date_precision: 'exact' },
-  extra: { has_child_events: false, child_events: [] }, geo: { needs_model: false, reject_reason: null },
+  extra: { has_child_events: false, child_events: [] }, own_address: true, geo: { needs_model: false, reject_reason: null },
   geography: { publication_zone_id: 'prati', municipality_code: 'I', geo_level: 'zone' },
 }, over);
 const reply = (content, over) => Object.assign({ statusCode: 200, headers: {}, statusMessage: 'OK', body: { choices: [{ finish_reason: 'stop', message: { content: typeof content === 'string' ? content : JSON.stringify(content) } }],
@@ -72,6 +72,7 @@ console.log('DEC-015 — the two models');
   const at = (over) => /^Place: (.*)$/m.exec(r.next(event(Object.assign({ review: { calls: [], tries: {}, class: LOCAL, title: TITLE.title } }, over)), ctx).call.body.messages[1].content)[1];
   check('it is given the place as the source has it, with the Municipio of the gazetteer', at({}), 'Biblioteca Inventata, Via Inventata 10, Roma, Municipio I');
   check('an event without a Municipio, and one without a place', [at({ geography: { publication_zone_id: '', geo_level: 'city' } }), at({ location: null, geography: null })], ['Biblioteca Inventata, Via Inventata 10, Roma', 'none']);
+  check('T-GEO-20 nor one whose zone lies in two Municipi', at({ geography: { publication_zone_id: 'eur', geo_level: 'zone', municipality_code: null, municipality_candidates: ['IX', 'VIII'] } }), 'Biblioteca Inventata, Via Inventata 10, Roma');
   const page = (geography) => /^Page: (.*)$/m.exec(r.next(event({ geography, review: { calls: [], tries: {}, class: LOCAL, title: TITLE.title } }), ctx).call.body.messages[1].content)[1];
   check('it is shown the page, by the name readers see: two pages of one Municipio are two records', [page({ publication_zone_id: 'prati', municipality_code: 'I' }), page({ publication_zone_id: 'trastevere', municipality_code: 'I' }), page({ geo_level: 'city' }), page({})], ['Prati', 'Trastevere', 'the whole city', 'none']);
   check('it is not asked to choose it: that is the gazetteer\'s', /zones>|which zone|which page/i.test(verify.messages[0].content), false);
@@ -180,7 +181,7 @@ console.log('No contact of a person leaves for a model (AGENTS.md, personal data
   const P = `${F}people/x/61550000000000/`;
   check('a surname or a first name that is also a word of a body does not make one', ['Nome Secondo Villa', 'Nome Secondo Terzo Casa', 'NOME SECONDO ROMA', 'nome villa', 'Villa Nome', 'Casa Secondo Nome', 'Roma Nome', 'Italia Inventata', 'Roma Nome Villa'].filter((n) => organiser(n, P) !== '[nome]'), []);
   check('but it does in a name that is not a person\'s', ['Amici di Villa Inventata', 'Gente di Roma', 'Una Sigla Con Questa Casa', 'Circolo Nome Villa', 'Villa Inventata Onlus', 'Inventata Italia', 'Una Inventata Italia'].filter((n) => organiser(n, P) !== n), []);
-  const bodies = [['Associazione Inventata', `${F}people/Associazione-Inventata/61550000000000/`], ['Teatro Roma', `${F}profile.php?id=61550000000000`], ['Banda Inventata band', null], ['Teatro Inventato', `${F}teatro.inventato.5`], ['Associazione Inventata', `${F}associazione.inventata`], ['Teatro Inventato', `${F}teatro.inventato`], ['Nome Inventato', `${F}nomeinventato`], ['Nome Inventato', `${F}altro.nome`], ['INVENTATA live', `${F}inventata.live`], ['Prenome Inventato', `${F}nome.inventato`], ['Nome Di Una Sigla Inventata', `${F}nome.sigla.inventata`]];
+  const bodies = [['Associazione Inventata', `${F}people/Associazione-Inventata/61550000000000/`], ['Teatro Roma', `${F}profile.php?id=61550000000000`], ['Banda Inventata band', null], ['Pro Loco Inventata', null], ['Teatro Inventato', `${F}teatro.inventato.5`], ['Associazione Inventata', `${F}associazione.inventata`], ['Teatro Inventato', `${F}teatro.inventato`], ['Nome Inventato', `${F}nomeinventato`], ['Nome Inventato', `${F}altro.nome`], ['INVENTATA live', `${F}inventata.live`], ['Prenome Inventato', `${F}nome.inventato`], ['Nome Di Una Sigla Inventata', `${F}nome.sigla.inventata`]];
   check('PROVISIONAL (DEC-049): not the name of a body, whatever its address, nor of a page', bodies.map((x) => organiser(...x)), bodies.map(([name]) => name));
   const step = (name, text, before) => r.next(Object.assign(by(name, null), { source_description: text }, before), ctx).call.body.messages[1].content;
   check('the withheld name is in none of the texts, however it is written', ['Con Nome Inventato, che', 'NOME  INVENTATO', 'di Inventato Nome.', 'Nome\nInventato'].map((t) => /inventato/i.test(step('Nome Inventato', `${t} racconta.`))), Array(4).fill(false));
@@ -204,6 +205,50 @@ console.log('No contact of a person leaves for a model (AGENTS.md, personal data
   check('a place or a body given the same way stays', ['Teatro Inventato', 'Associazione Nome Inventato'].map((n) => whose({ organizedBy: `Event by ${n}` })), ['Teatro Inventato', 'Associazione Nome Inventato'].map((n) => Array(3).fill(n)));
   check('and with no organiser at all the line is empty', whose({}), Array(3).fill(''));
   check('a name inside a longer word stays, and so does a name of one word', [step('Nome Inventato', 'Il Nome Inventatore, il Prenome Inventato.').includes('Il Nome Inventatore, il Prenome Inventato.'), step('Domenica', 'Ogni domenica.').includes('Ogni domenica.')], [true, true]);
+}
+
+console.log('AGENTS.md, personal data — the name of a private organiser, however it is written');
+{
+  const text = (name, t, over) => /^Text: (.*)$/m.exec(r.next(Object.assign(event({ extra: { has_child_events: false, organizers: [{ name, url: null }] }, source_description: t }), over), ctx).call.body.messages[1].content)[1];
+  const gone = (name, t, left, over) => check(`${name}: «${t}»`, text(name, t, over), left);
+  gone('Nicolò Inventàto', 'Con Nicolo INVENTATO, e Nicolò Inventato.', 'Con [nome], e [nome].');
+  gone('Nome Inventato', 'Con 𝐍𝐨𝐦𝐞 𝐈𝐧𝐯𝐞𝐧𝐭𝐚𝐭𝐨 e No\u200Dme Inventa\u0301to: ½ ora, 2º piano.', 'Con [nome] e [nome]: ½ ora, 2º piano.');
+  gone('Nome Inventato', 'Con Nome Maria Inventato, Inventato, Nome e nome_inventato #NomeInventato2026', 'Con [nome], [nome] e [nome] #[nome]');
+  gone('Nome Maria Inventato', 'Con Nome Inventato, Maria Inventato e Nome Maria, poi Inventato Nome, inventatonome.', 'Con [nome] e [nome], poi [nome], [nome].');
+  gone('Nome Della Inventata', 'La sede della Inventata, con Nome D. Inventata.', 'La sede della Inventata, con [nome].');
+  gone('Nome Donna Inventata', 'In via Donna Inventata con Nome Inventata.', 'In via Donna Inventata con [nome].', { location: { name: 'Sala', address: 'Via Donna Inventata 3', city: 'Roma' } });
+  gone('Quelli Del Tango - Nome', 'Quelli del tango e il tango Nome, i Quelli del Tango -- Nome.', 'Quelli del tango e il tango Nome, i [nome].');
+  const short = (name, of) => check(`${name}, written short: ${of.join(', ')}`, of.filter((t) => text(name, `Con ${t}, che racconta.`) !== 'Con [nome], che racconta.'), []);
+  short('Nome Seconda De Inventati', ['Seconda De Inventati', 'Seconda Deinventati', 'Nome De Inventati', 'De Inventati Seconda', 'De Inventati Nome Seconda', 'Seconda Inventati', 'Inventati Seconda', 'Inventati Nome', 'SECONDA DE INVENTATI', 'Nome Seconda']);
+  for (const n of ["D'Inventati", 'D’Inventati', 'Van Inventati', 'Lo Inventati', 'Di San Inventati', 'Degli Inventati', "Dall'Inventati", 'de Inventati']) short(`Nome Seconda ${n}`, [`Seconda ${n}`, `${n} Seconda`, `Nome ${n}`, 'Seconda Inventati']);
+  short('De Inventati Nome Seconda', ['Seconda De Inventati', 'De Inventati Nome', 'Nome Inventati']);
+  const quick = (name, n) => { const from = Date.now(); text(name, `${'de '.repeat(n)}sera.`); return Date.now() - from < 2000; };
+  check('a surname with a particle twice, or with two ways to read one, does not stop the run on a text full of them', ['Nome De Inventati De Ultimi', 'Nome D E De Inventati'].map((name) => quick(name, 25) && quick(name, 3900)), [true, true]);
+  short('Nome De Inventati Ultimi', ['Nome De Inventati', 'De Inventati Nome', 'Nome De Inventati Ultimi']);
+  short('Nome Seconda Terza Inventati', ['Seconda Inventati', 'Inventati Seconda', 'Terza Seconda', 'Nome Terza Inventati']);
+  gone('Nome Seconda De Inventati', 'La sera De Inventati in via Seconda, De Inventati.', 'La sera De Inventati in via Seconda, De Inventati.', { location: { name: 'Sala', address: 'Via Seconda De’ Inventati 3', city: 'Roma' } });
+  const particles = ["D'", 'D ', 'Da ', 'Du ', 'Del ', 'Den ', 'Degli ', 'Dello ', 'Dal ', 'Dalla ', 'Lo ', 'Le ', 'El ', 'San ', 'Santa ', 'Van ', 'Von '];
+  check('a surname alone stays, whatever it begins with, and written twice', particles.filter((p) => text(`Nome Seconda ${p}Inventati`, `Qui ${p}Inventati, ${p}Inventati.`) !== `Qui ${p}Inventati, ${p}Inventati.`), []);
+  for (const street of ['Via Nome Secondaria', 'Via Pronome Seconda']) gone('Nome Seconda Inventati', 'Con Nome Seconda.', 'Con [nome].', { location: { name: 'Sala', address: street, city: 'Roma' } });
+  for (const place of [{ name: 'Nome Seconda' }, { name: 'Sala', city: 'Nome Seconda' }]) gone('Nome Seconda Inventati', 'Al Nome Seconda.', 'Al Nome Seconda.', { location: place });
+  gone('La Sera Dei Nomi', 'La festa nomi della sera.', 'La festa nomi della sera.');
+  gone('Quelli Della Sera con Nome', 'La sera, con Nome e con quelli.', 'La sera, con Nome e con quelli.');
+  gone('Nome Inventata', 'Nome, nome.', 'Nome, nome.');
+  gone('La Nome', 'La nome e il nome.', '[nome] e il nome.');
+  // A whole name is found as it is, backwards and with its last words first, also when it is not written like a person's: all capitals, all small, five words.
+  gone('NOME SECONDO INVENTATO', 'Con Inventato Secondo Nome, INVENTATO NOME SECONDO e Secondo Inventato Nome.', 'Con [nome], [nome] e [nome].');
+  // A colon between its words, and a sign that is made of letters, attached to it or in the organiser itself.
+  gone('Nome Inventato', 'Nome: Inventato, Inventato: Nome, Nome Inventato™ e ℅Nome Inventato.', '[nome], [nome], [nome]™ e ℅[nome].');
+  gone('Nome Inventato™', 'Con Nome Inventato e Inventato Nome.', 'Con [nome] e [nome].');
+  gone('nome secondo della inventata', 'Con Inventata Della Secondo Nome e Della Inventata Nome Secondo.', 'Con [nome] e [nome].');
+  gone('NOME SECONDO INVENTATO', 'Il secondo nome della sera, un secondo inventato.', 'Il secondo nome della sera, un secondo inventato.');
+  for (const t of ['Inventato', 'Nome', 'il Sig. Inventato', 'N. Inventato', 'Nome I.', 'Nome Uno Due Inventato', 'Nome – – – Inventato', 'visitanomeinventato', 'Nome Іnventato']) gone('Nome Inventato', `KNOWN LIMIT: ${t}.`, `KNOWN LIMIT: ${t}.`);
+  const line = (over) => /^Organiser: (.*)$/m.exec(r.sourceText(event(over), ctx.now))[1];
+  const alone = (name) => ({ extra: { has_child_events: false, organizers: [] }, organizer: { name } });
+  check('a name without a list of organisers says no page', ['Nome Inventato', 'Associazione Inventata', null].map((name) => line(alone(name))), ['[nome]', 'Associazione Inventata', '']);
+  gone('Altro', 'Con Nome Inventato.', 'Con [nome].', alone('Nome Inventato'));
+  const two = (list) => line({ extra: { has_child_events: false, organizers: list }, organizer: { name: 'Teatro Inventato' } });
+  check('the line shows the first organiser, private or not', [two([null, { name: 'Teatro Inventato', url: null }, { name: 'Nome Inventato', url: null }]), two([{ name: 'Nome Inventato', url: null }, { name: 'Teatro Inventato', url: null }])], ['Teatro Inventato', '[nome]']);
 }
 
 console.log('Our marks, and the brackets of the source');
@@ -236,6 +281,17 @@ console.log('DEC-015 — who answered');
 console.log('A provider that refuses');
 {
   check('an error is no answer, whatever comes with it', run(event(), [reply(LOCAL), reply(TITLE), ...[1, 2].map(() => reply(OK, { statusCode: 502, body: Object.assign({ model: r.MODELS.second.id }, reply(OK).body) }))]).done.verification.flags, ['second_verification_missing']);
+  const limit = (message, code) => { const x = run(event(), [reply(LOCAL), reply('', { statusCode: 429, body: { error: { message, code } } }), reply(TITLE), reply(OK)]); return [x.steps.length, x.item.review.no_answer]; };
+  check('a limit of the day is not asked again, one of the minute is; a step without an answer is named',
+    [limit('Rate limit reached on requests per day (RPD): Limit 100'), limit('You exceeded your quota', 'insufficient_quota'), limit('on tokens per minute (TPM)')], [[2, ['title']], [2, ['title']], [4, undefined]]);
+  const unused = (...replies) => run(event(), replies).item.review.no_answer;
+  check('an answer that cannot be used is none: a field missing, a value out of its list, a title of three words', [unused(reply({ editorial_class: 'local_interest' })), unused(reply({ ...LOCAL, editorial_class: 'altro' })), unused(reply(LOCAL), reply({ title: 'Il mercato racconta' })), unused(reply(LOCAL), reply(TITLE), reply({ ...OK, date: 'forse' }))],
+    [['class'], ['class'], ['title'], ['verify']]);
+  check('an empty title and a «no» of the second model are answers', [unused(reply(LOCAL), reply({ title: '' })), unused(reply(LOCAL), reply(TITLE), reply({ ...OK, title: 'no', date: 'unsure' }))], [undefined, undefined]);
+  const zones = { geo: { needs_model: true, prompt: { system: 's', user: 'u', schema: { type: 'object', properties: { publication_zone: { type: 'string', enum: ['', 'Prati'] }, geo_basis: { type: 'string', enum: ['context'] } } } } }, review: { calls: [], tries: {}, class: LOCAL } };
+  const placed = (a) => { const n = r.next(Object.assign(event(), zones), ctx); const { geo_answers, review } = r.answer(Object.assign({}, n, by(reply(a), 'gpt-6-luna')), ctx); return [geo_answers, review.no_answer]; };
+  check('a zone out of the list too; no zone is an answer', [{ publication_zone: 'Altrove', geo_basis: 'context' }, { publication_zone: 'Prati' }, { publication_zone: '', geo_basis: 'context' }].map((a) => placed(a)[1]), [['zone'], ['zone'], undefined]);
+  check('and the geography still reads it as it is', placed({ publication_zone: 'Altrove', geo_basis: 'context' })[0], [{ publication_zone: 'Altrove', geo_basis: 'context' }]);
   const again = run(event(), [reply('', { statusCode: 429, body: { error: {} } }), reply(LOCAL), reply(TITLE), reply(OK)]);
   check('is asked again once', [again.steps, again.done.verification.passed], [['class', 'class', 'title', 'verify'], true]);
   const twice = run(event(), [reply(LOCAL), reply(TITLE), { statusCode: 503, body: {} }, { error: 'timeout' }, reply(OK)]);
@@ -272,8 +328,9 @@ console.log('Costs (CONTRATTI.md, section 5)');
 console.log('n8n adapter branch — exact committed file, stubbed $input and $');
 {
   const code = source;
+  let started = null;
   const node = (jsons, g = gazetteer) => new Function('$input', '$', '$workflow', '$execution', 'URL', code)({ all: () => jsons.map((json) => ({ json })) },
-    (name) => { if (name !== 'Gazetteer') throw new Error(name); return { first: () => ({ json: g }) }; }, { name: 'staging_C_prova' }, { id: '7' }, undefined).map((o) => o.json);
+    (name) => { if (name === 'Richiesta' && started) return { first: () => ({ json: { started_at: started } }) }; if (name !== 'Gazetteer') throw new Error(name); return { first: () => ({ json: g }) }; }, { name: 'staging_C_prova' }, { id: '7' }, undefined).map((o) => o.json);
   const [one] = node([event({ stage: 'next', start_at_utc: '2099-09-25T18:00:00.000Z' })]);
   check('next: the request, for the node of its provider', [one.call.servizio, one.call.body.model, one.call.body.response_format.type], ['openai', 'gpt-6-luna', 'json_schema']);
   const [two] = node([Object.assign({}, one, by(reply(LOCAL), 'gpt-6-luna'), { stage: 'answer' })], { data: JSON.stringify(gazetteer) });
@@ -289,6 +346,12 @@ console.log('n8n adapter branch — exact committed file, stubbed $input and $')
   const pair = node([broken, Object.assign({}, one, by(reply(LOCAL), 'gpt-6-luna'), { stage: 'answer' })]);
   check('answer: one broken event stops alone, and the answer paid for the other is kept', [typeof pair[0].failed, pair[1].review.class], ['string', LOCAL]);
   check('next: an event whose date cannot be written stops alone', node([event({ stage: 'next', start_at_utc: 'presto' }), event({ stage: 'next' })]).map((j) => [typeof j.failed, Boolean(j.call)]), [['string', false], ['undefined', true]]);
+  const late = (seconds) => { started = new Date(Date.now() - seconds * 1000).toISOString(); const [j] = node([Object.assign({}, two, { stage: 'next' })]); started = null; return [Boolean(j.call), j.failed, j.review.calls.length]; };
+  check('next: a run that is late asks nothing more, and keeps the calls it paid', [late(100), late(250)], [[true, undefined, 1], [false, 'no time left in the run', 1]]);
+  started = new Date(0).toISOString();
+  check('an event that has all its answers is finished all the same', node([Object.assign({}, run(event(), [reply(LOCAL), reply(TITLE), reply(OK)]).item, { stage: 'next' })]).map((j) => [j.failed, j.article.title]), [[undefined, TITLE.title]]);
+  started = null;
+  check('and an event the run left asks nothing', node([{ source_event_id: '9', skipped: 'ended', stage: 'next' }]), [{ source_event_id: '9', skipped: 'ended', stage: 'next' }]);
   let stopped = false; try { node([{ stage: 'altro' }]); } catch (e) { stopped = /stage/.test(e.message); }
   check('any other stage stops', stopped, true);
 }

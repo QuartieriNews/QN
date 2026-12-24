@@ -2,6 +2,7 @@
 
 Status: DECIDED (24 dicembre 2026, owner nella sessione del coordinatore, sulle opzioni poste dal
 coordinatore): **1B, 2B, 3B, 4A e 5B**.
+Che cosa è «minore» (domanda 4) lo dice DEC-060.
 Supersedes in part: DEC-039, punto 2 (domande 1, 2 e 3), e DEC-034, solo per R-C07 (domande 4 e 5).
 Blocks: l'avvio in esercizio del raggruppamento (B-R2, `docs/pilota/B_RAGGRUPPAMENTO.md`, sezione 9), finché il
 codice non segue queste scelte e il traguardo della domanda 3 non è raggiunto.

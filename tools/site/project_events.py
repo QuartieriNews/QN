@@ -29,6 +29,9 @@ ROME = ZoneInfo("Europe/Rome")
 SCHEMA_VERSION = "2.0"
 SMALL_HOURS = 6
 GAZETTEER = os.path.join(os.path.dirname(__file__), "..", "..", "gazetteer", "gazetteer.json")
+# DEC-053: the codes an event may be on the pages with while a person looks at it. Any other waits,
+# also one the gazetteer does not let block.
+SHOWN_IN_REVIEW = frozenset({"no_image", "duplicate_suspected"})
 
 
 def parse_instant(instant):
@@ -131,12 +134,13 @@ def verified(doc, by_id):
 
 def free_of_doubt(doc, flagging):
     """Nobody has to look at it first (DEC-015, DEC-042): it is not in the queue, or the only
-    reasons for the review are a code of `flagging`, which the gazetteer does not let block, and
-    a doubt between two copies, which hides neither, in the queue or not (DEC-025, rule 4)."""
+    reasons for the review are a code of SHOWN_IN_REVIEW (`flagging`: the gazetteer does not let
+    it block) and a doubt between two copies, which hides neither, in the queue or not (DEC-053;
+    DEC-025, rule 4). A review without a reason waits."""
     quality, pilot = doc.get("quality") or {}, doc.get("pilot") or {}
     reason, asked, flags = quality.get("reject_reason"), quality.get("requires_review"), quality.get("review_flags")
     # `geo_recompute`: the fusion changed the place, the zone is still the old one.
-    if pilot.get("geo_recompute") or not (reason is None or reason in flagging):
+    if pilot.get("geo_recompute") or not (reason is None or reason in SHOWN_IN_REVIEW & flagging):
         return False
     if asked is False:
         return not pilot.get("review_pending")

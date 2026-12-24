@@ -98,7 +98,7 @@ prova degli Actor, sezione 6). Gli id delle esecuzioni sono quelli delle sonde
 | Nodi Code della sezione 5, con i test | quelli di A2 FATTI, provati con dati inventati; gli altri DA COSTRUIRE | A2 (sezione 5); A3–A5 |
 | `staging_A_elenco` | PRESENTE per RomaTV, spento (16/11) | provato il 16/11 sulle versioni che hanno portato a quella esportata: 1341 (i controlli di `robots.txt` e 87 righe nuove), 1344 (righe già presenti), 1347 (una riga ricreata); 1348, sulla versione 2026-11-16.4 (la presa tenuta da un'altra corsa: attesa, poi presa; i nodi della presa sono gli stessi della versione esportata, a parte la riga `deferred_rows` di `recording-state.js`, che la presa non usa; la versione esportata aggiunge `deferred_rows` e toglie il riprovare ad «Aggiorna scheda», il tetto delle schede c'era già); 1350, sulla versione 2026-11-16.5 (una riga nuova con la scheda nuova, una ricreata con la scheda aggiornata, una cambiata, una seduta nuova vera); 1355, sulla versione esportata 2026-11-16.6, che ha i nodi Code di `main` dopo la #58, a parte l'orario, la scadenza di prova e il salvataggio delle corse riuscite (quattro cataloghi completi, sei sedute nuove). Il salto della fonte, con la presa tenuta oltre l'attesa, non è provato su n8n. Le corse riuscite non si salvano su n8n: ne resta il registro in `letture/` |
 | `staging_A_testo` | PRESENTE per i testi della piattaforma, spento (24/12) | una versione precedente provata il 24/12 su un Consiglio del V e uno del X (esecuzione 3883). Quella esportata non è mai stata eseguita in n8n: chiederebbe i testi alla fonte, ed è provata solo con i test. Il testo dall'audio è DA COSTRUIRE (A3) |
-| `staging_A_lettura` | PRESENTE come primo passo, spento (24/12) | la versione esportata provata il 24/12 su cinque parti di Consigli, una corsa ciascuna (esecuzioni 4036, 4038, 4041, 4042 e 4043). Sezione 5, «La lettura, primo passo» |
+| `staging_A_lettura` | PRESENTE come primo passo, spento (24/12) | la versione `e68b5c2f` provata il 24/12 su cinque parti di Consigli, una corsa ciascuna (esecuzioni 4036, 4038, 4041, 4042 e 4043); quella con la seconda scrittura su due di quelle parti (4049 e 4050); la sola verifica con le due domande due volte su una (4056 e 4058); tutto il flusso, con la risposta intera del servizio, su due (4079 e 4083); una copia di prova, `staging_A_lettura_prova`, su una seduta ritagliata con due segni (4107). Quella esportata cambia da quella copia solo in «mezzo», letto come numero nella seconda scrittura; i numeri della seconda scrittura sono provati solo con i test. Sezione 5, «La lettura, primo passo» |
 | `staging_A_elementi` | DA COSTRUIRE | A5 |
 | `staging_A_avviso` | PRESENTE, acceso (16/11) | provato con un errore forzato; esportato in `workflows/` |
 | Fixture dei test | DA COSTRUIRE | byte e testi inventati (DEC-109), mai presi da una fonte |
@@ -195,12 +195,7 @@ di CONTRATTI, sezione 7 A, «Costi»).
 **La ripresa del confine.** Anche dopo il testo, nessun passo che spende o cancella si fida della
 riga: prima lascia un file con un nome che dipende solo da che cosa è, e una corsa riparte dai
 file (sezione 5, «Il confine»).
-- Ogni chiamata del modello del confine scrive subito la risposta e l'uso in un suo file di
-  `temporanei/`, con un nome che dipende solo dalla registrazione, dal modello e dall'inizio del
-  tratto letto. Una corsa che trova quel file non rifà la chiamata, e il controllo delle spese
-  legge questi file come quelli dei pezzi. Come per i pezzi, una corsa che muore fra la risposta
-  e il file fa rifare quella sola chiamata, e quella spesa non arriva in `costi/`: i token di un
-  tratto.
+- Il confine lo fissa il codice, senza un modello: non spende niente, e rifarlo dà lo stesso esito.
 - Il testo della seduta aperta va in `originali/` con un nome che dipende solo dalla
   registrazione, ed è il segno che il confine è fatto. Una corsa che lo trova per una riga ancora
   in `testo_in_corso` o `testo_completo` non chiede audio, non chiama OpenAI e non rifà il
@@ -434,8 +429,8 @@ proposte: li fissa la PR che li porta.
 
 **Il confine (A3).** `session-boundary.js` cerca nel testo con i tempi gli atti formali di
 `SPECIFICA_NOMI_E_TERRITORIO.md`, sezione 2, e ne ricava gli intervalli della seduta aperta.
-Dove le formule mancano o si contraddicono, un modello legge solo i tratti intorno ai candidati
-(costo nella riga della lettura, sezione 7). Le parti di una seduta divisa si legano in ordine
+Lo fa senza un modello e senza spesa: che cosa succede dove le formule mancano o si contraddicono lo
+dicono le letture del builder, qui sotto. Le parti di una seduta divisa si legano in ordine
 (lo stato alla fine di una parte è lo stato all'inizio della successiva, e una parte aspetta la
 precedente) solo quando la fonte le dichiara: stesso catalogo, organo e giorno di Roma; titoli
 che dicono la parte («parte 1», «I parte», «seconda parte») con numeri che si seguono; nessuna
@@ -454,13 +449,12 @@ può entrare, se un atto si riconosce dove non c'è (sotto, «Da ascoltare»). I
 parte aspetta la precedente solo finché questa può finire: se la precedente è `scartata` o in
 `errore`, la successiva non aspetta più, si fa come una registrazione a sé, e il registro lo
 dice; se la precedente riparte a mano più tardi, la successiva resta com'è. Se il confine non si
-fissa: DEC-036, punto 5. Le spese del modello che legge i tratti intorno ai candidati vanno in
-`costi/` come quelle della trascrizione (CONTRATTI, sezione 7 A, «Costi»), e ogni sua risposta va
-prima in un file (sezione 4, «La ripresa del confine»).
+fissa: DEC-036, punto 5.
 
 Letture del builder sul confine (A3, 24 dicembre 2026), PROVVISORIE: le conferma l'owner, e un
-merge del coordinatore non vale come conferma (DEC-049). `session-boundary.js` non chiama un modello.
-Un atto dubbio lascia fuori; una formula fuori elenco non viene vista, e il testo che segue entra.
+merge del coordinatore non vale come conferma (DEC-049). Quando la seduta comincia e riprende l'ha
+deciso l'owner (DEC-052, 1A e 2A). Un atto dubbio lascia fuori; una formula fuori elenco non viene
+vista, e il testo che segue entra.
 - **La rete.** Ogni parola del fermarsi (sospendere, interrompere, fermarsi, pausa, chiudere,
   concludere, finire, rinviare, togliere…) vicina a una parola della seduta, o detta alla prima
   persona senza un oggetto, è un'uscita dubbia. Le eccezioni sono un elenco chiuso nel nodo: la
@@ -486,11 +480,12 @@ Un atto dubbio lascia fuori; una formula fuori elenco non viene vista, e il test
   due atti formali distanti fra 10 secondi e 15 minuti: parola data, voto, verbale approvato,
   benvenuto a un ospite (solo come primo), chiusura dichiarata (solo come secondo). Il tratto
   comincia dal primo e porta il segno `desunto`, con l'atto, il minuto e la prova; con un atto solo
-  resta fuori ed è scritto «ripresa possibile». L'appello, da solo, mai. Per aprire, in una
-  registrazione a sé, valgono anche il numero legale constatato e il passaggio a un punto, e come
-  primo un «prego» con il nome di chi parla; per riprendere nessuno dei tre, né come primo né come
-  secondo. Una parte che finisce dentro una seduta segreta, o che l'ha annunciata senza mai aprire,
-  finisce `segreta`, e nella seguente riapre ancora solo un atto dichiarato.
+  resta fuori ed è scritto «ripresa possibile». L'appello, da solo, mai. Il passaggio a un punto
+  dell'ordine del giorno vale come gli altri atti, primo o secondo, per aprire e per riprendere;
+  «passiamo ora la proposta agli uffici» non è un passaggio. Per aprire, in una registrazione a sé,
+  valgono anche il numero legale constatato e, come primo, un «prego» con il nome di chi parla; per
+  riprendere nessuno dei due. Una parte che finisce dentro una seduta segreta, o che l'ha annunciata
+  senza mai aprire, finisce `segreta`, e nella seguente riapre ancora solo un atto dichiarato.
 - **La prova.** Un'apertura o una ripresa sentite a seduta aperta tolgono il tratto dall'ultimo atto
   formale; se la seduta era aperta solo per atti desunti, tolgono tutto il tratto desunto. Una
   sospensione detta prima dell'apertura non fa di quello che segue una ripresa.
@@ -501,20 +496,81 @@ Un atto dubbio lascia fuori; una formula fuori elenco non viene vista, e il test
   ma non si riapre. La parte che segue una chiusa è una registrazione a sé.
 - **Da ascoltare.** L'esito elenca i minuti che una persona ascolta per primi: aperture e riprese
   desunte o possibili, riaperture dopo una chiusura, chiusure contraddette, pause chieste, tratti
-  aperti da più di 15 minuti senza un atto, la fine a seduta aperta. Finché DEC-052 è aperta nessun
-  fatto delle sedute è pubblicabile; il codice apre dal primo atto formale (domanda 1, A) e non
-  riprende dal passaggio a un punto (domanda 2, B); chi ascolta e che cosa lo decide l'owner (domanda 3).
+  aperti da più di 15 minuti senza un atto, la fine a seduta aperta. Il programma non sa chi parla:
+  se a far riprendere la seduta è un passaggio a un punto, quel minuto è fra questi, anche quando è
+  il secondo dei due atti. Chi li ascolta, e che cosa succede dopo: «L'ascolto», più sotto.
 - **I tempi del testo** (`recording-text.js`). I tratti vanno per ora d'inizio, ognuno con le sue
   parole vicine. Si toglie una parola già letta allo stesso tempo e una parola sola che salta in
   avanti; se più di una su dieci non ha un tempo buono, la fonte non è letta e si prova la seconda.
   Il testo ha un segno di tempo almeno ogni dieci secondi, e uno nuovo dove un tratto torna
   indietro.
 
+**L'ascolto (DEC-052, 3B; 24 dicembre 2026).** Per le prime venti registrazioni una persona ascolta i
+minuti dubbi, e quattro le ascolta per intero. Il codice c'è, ma nessun flusso lo usa ancora: portare
+la tabella a chi ascolta e riportare le risposte è DA COSTRUIRE. Le scelte qui sotto sono del
+builder, PROVVISORIE.
+- **La tabella** (`sitting-listening.js`): una riga per domanda, con la registrazione, il
+  collegamento, il minuto, da dove a dove ascoltare e che cosa decidere. Le risposte sono due, «IN
+  CORSO» e «FERMA», e si dice che cosa si sente: appello e inizio, pausa, ripresa, titolo di un atto,
+  altro. La nota resta nella tabella. Che cosa aveva deciso il programma non c'è scritto, perché
+  suggerirebbe la risposta. Il collegamento va al secondo giusto solo su YouTube; per RomaTV il minuto si cerca a mano.
+- **Quali registrazioni:** le prime venti nell'ordine in cui il loro testo è stato salvato; per intero
+  la 1, la 6, la 11 e la 16. Sono fissate prima, così nessun esito le sceglie.
+- **Il segno.** Una risposta diventa un segno in `confine.ascolto`: minuto, risposta, che cosa si è
+  sentito, il ruolo di chi ha ascoltato (mai il nome) e quando. `session-boundary.js` rifà il confine da
+  lì. Il segno vale per quel minuto e basta: gli altri dubbi restano da ascoltare, e il nuovo confine
+  può farne nascere altri. A ogni giro i segni già nel file restano, e una risposta nuova prende il
+  posto di quella di prima per lo stesso minuto. Se nella tabella ci sono due risposte diverse per lo
+  stesso minuto, nessuna diventa un segno: restano tutte e due, con la richiesta di lasciarne una. Così
+  una risposta incompleta o che non torna: resta con la richiesta di correggerla, anche se la domanda
+  era già chiusa. Fino ad allora la registrazione non è `libera`, e la risposta corretta resta nella
+  tabella finché il confine non l'ha. Nessun atto del programma toglie un secondo in cui una persona
+  sente la seduta in corso. In un tratto sentito in corso niente la ferma. Un'apertura solo dedotta cade
+  se dopo se ne sente una dichiarata, ma resta il tratto in cui una persona ha sentito la seduta in
+  corso; se lì ha sentito una ripresa, resta da lì. Un silenzio vale per tutti i suoi minuti: se in uno
+  di essi una persona sente la seduta in corso, quel silenzio non la ferma. Se lì sente una ripresa,
+  prima si era fermata. Nella misura un tratto è come il programma solo se lo è in ogni sua parte.
+  Un inizio o una ripresa sentiti quando la seduta è già aperta lasciano una domanda: se si era
+  fermata, manca il minuto in cui si ferma. Una chiusura o una seduta segreta sentita come «ferma»
+  resta tale: dopo riapre solo un atto dichiarato, o una persona.
+- **Un tratto lungo** si ascolta tutto. Se la seduta si ferma, chi ascolta aggiunge una riga per ogni
+  minuto in cui si ferma o riprende; finché non ci sono, il tratto resta da ascoltare. Una riga aggiunta
+  che non si legge ferma il nodo, che ne dice il numero: nessun'altra domanda la richiederebbe. Una
+  risposta incompleta a una domanda invece non ferma il nodo: resta da correggere. Per una
+  registrazione ascoltata per intero valgono solo i minuti detti dalla persona, e se non finiscono
+  come dice la risposta il confine non si fissa.
+- **Quando i fatti possono uscire.** Una registrazione è `libera` quando è stata ritagliata con tutte le
+  risposte, con le regole di oggi e dal testo intero, e non le resta niente da ascoltare. Dopo la
+  ventesima nessuna è libera finché l'owner non ha visto la misura e non ha detto che è buona. `libera`
+  non rende pubblicabile un fatto: gli altri controlli restano, e `pubblicabile` oggi è sempre falso.
+- **La misura:** quante risposte sono come quelle del programma, per tipo di domanda, e nelle
+  registrazioni ascoltate per intero quanti secondi il programma ha messo dentro o lasciato fuori
+  per errore.
+- **Il testo che manca.** Una risposta può far rientrare un tratto che il primo taglio ha tolto, e
+  `originali/` tiene solo la seduta aperta (DEC-036). Se al file mancano minuti che il confine dice
+  aperti, la registrazione non è `libera` e non entra nella misura. Il nodo lo vede solo dai minuti delle
+  righe: più di 30 secondi vuoti all'inizio di un tratto aperto, più di 135 dopo. Un buco più corto non
+  lo vede, e un silenzio lungo che una persona dice «in corso» gli sembra un buco. Perciò il flusso che
+  ritaglia dovrà scrivere quali tratti copriva il testo di partenza: DA COSTRUIRE. Per la prima
+  registrazione il testo è stato ripreso dalla cronologia del file su Drive, l'ultima volta con il sì
+  dell'owner, che vale solo per quella e per una volta. Per le altre non si fa finché l'owner non decide
+  (sezione 9).
+
 Il 24 dicembre una versione precedente del nodo ha letto 24 parti di Consigli del V e del X, con la
-trascrizione della piattaforma. Nei cinque testi tenuti, ripassati con le regole di qui, nessuna
-apertura o ripresa è dichiarata: restano 13.772 parole su 16.700, e 2.183 le toglie una sola pausa
-chiesta (sezione 9). I punti da ascoltare sono 8; altri 3 («fine a seduta aperta») escono solo
+trascrizione della piattaforma. Nei cinque testi tenuti, ripassati con le regole di prima di DEC-052,
+nessuna apertura o ripresa è dichiarata: restano 13.772 parole su 16.700, e 2.183 le toglie una sola
+pausa chiesta. I punti da ascoltare sono 8; altri 3 («fine a seduta aperta») escono solo
 perché quella corsa aveva già tagliato lì. Che i minuti siano quelli giusti non è verificato.
+
+Quella pausa è il primo minuto ascoltato: non era una pausa, era il titolo di un atto che chiede di
+sospendere un'altra cosa. Il 24 dicembre l'owner ha ascoltato, della stessa registrazione, anche 01:32
+(appello e inizio), 05:25 (la seduta riprende) e il tratto 08:42–24:18 (va avanti senza pause). Con questi
+quattro segni il programma dà la seduta aperta da 01:32 a 24:50. Resta una domanda: se fra l'inizio, 01:32,
+e la ripresa, 05:25, la seduta si era fermata. Finché non c'è la risposta la registrazione non è `libera`.
+Il taglio fatto con i primi due segni aveva tolto il pezzo da 01:32 a 05:25: con il sì dell'owner è stato
+ripreso, e il file ha tutto il testo fra 01:32 e 24:50 (2.788 parole sulle 2.918 del primo). In quel pezzo
+c'era l'oggetto di un atto votato dopo, che la lettura fatta senza non aveva potuto dire. Le altre quattro
+vanno ritagliate con le regole di oggi, e per riprendere il loro testo manca la decisione (sezione 9).
 
 **La misura (24 dicembre 2026).** `tests/test_session_boundary_corpus.js` prova il confine su 1.000
 frasi inventate e su 31.084 generate da verbo, riempitivo, oggetto e tempo. Delle parole di fuori
@@ -524,27 +580,28 @@ testo. Questi numeri dicono solo che le frasi note sono coperte.
 
 Su frasi di uscita mai viste, provate una volta sola, ci sono tre numeri, che misurano cose diverse:
 - 33 su 98 e poi, aggiunte quelle all'elenco, 34 su 105 di un lotto nuovo fanno entrare testo. Il
-  builder le ha cercate apposta fuori dalle forme del nodo; un revisore, dopo aver letto il nodo, ne
-  ha trovate 18 su 28. Dicono quanto regge il nodo quando le parole non sono quelle previste, e che
-  aggiungere formule non basta.
-- 1 su 60 (53 non erano nell'elenco) fa entrare testo. Le ha scritte il revisore prima di leggere il
+  builder le ha cercate apposta fuori dalle forme del nodo; altre, scritte da chi il nodo l'aveva
+  letto, sono passate 18 volte su 28. Dicono quanto regge il nodo quando le parole non sono quelle
+  previste, e che aggiungere formule non basta.
+- 1 su 60 (53 non erano nell'elenco) fa entrare testo. Le ha scritte chi non aveva ancora letto il
   nodo. Dicono quanto il nodo copre il modo in cui una persona immagina che si fermi una seduta.
-- 10 su 45 di un lotto successivo dello stesso revisore, scritto prima di leggere il nodo corretto:
+- 10 su 45 di un lotto successivo della stessa mano, scritto prima di leggere il nodo corretto:
   8 pause chieste su 30 e 2 altre uscite su 15. Quattro delle 8 non hanno nessuna parola del
   fermarsi. Corretto il nodo ne restano 6, 7 senza punteggiatura, ma ora quelle frasi sono note.
 
 Nessuno dei tre è la quota in un'aula vera, che si misura solo su registrazioni ascoltate. Il verso
-opposto, dello stesso revisore: 4 riprese su 12 non riconosciute; 10 frasi di un dibattito normale su
+opposto, della stessa mano: 4 riprese su 12 non riconosciute; 10 frasi di un dibattito normale su
 40, e 7 su 15 in cui la seduta continua dopo una richiesta, che tolgono testo fino all'atto dopo.
 Quindici uscite note non si sentono ancora: il test le elenca (`sfugge`). Il nodo limita il danno:
 una ripresa dichiarata taglia dall'ultimo atto formale, e i minuti dubbi, compresa la fine di una
-registrazione che si chiude aperta, sono fra quelli da ascoltare. Chi li ascolta, e se prima di
-pubblicare, è la domanda 3 di DEC-052 («Da ascoltare», sopra).
+registrazione che si chiude aperta, sono fra quelli da ascoltare. Solo le quattro registrazioni
+ascoltate per intero contano le uscite che il nodo non sente («L'ascolto», sopra).
 
 **La lettura, primo passo (A4, 24 dicembre 2026).** `sitting-facts.js` e `staging_A_lettura` leggono
 le sedute aperte di `originali/` indicate in «Inizio», una per corsa, e scrivono i fatti candidati in
-`letture/`, `fatti__<chiave>.json`, in parole nostre e con i minuti. Finché DEC-052 è aperta ogni
-fatto ha `pubblicabile` falso, senza niente che lo apra. Le scelte sono del builder,
+`letture/`, `fatti__<chiave>.json`, in parole nostre e con i minuti. Ogni fatto ha `pubblicabile`
+falso, senza niente che lo apra: che una registrazione sia stata ascoltata lo dice `libera`
+(«L'ascolto», sopra), e nessun flusso lo porta ancora fin qui. Le scelte sono del builder,
 PROVVISORIE: le conferma l'owner, e un merge del coordinatore non vale come conferma (DEC-049):
 - un modello legge (`gpt-6.1-terra`) e un altro (`gpt-6.2-sol`) rilegge la stessa seduta e giudica
   ogni fatto e la sua nota, senza vedere la qualità data dal primo. I fatti gli arrivano in un
@@ -571,7 +628,42 @@ PROVVISORIE: le conferma l'owner, e un merge del coordinatore non vale come conf
   civico (gli stessi di sopra), con otto parole di seguito uguali alla trascrizione (i nomi dei suoi
   luoghi non contano) o con un nome dopo una carica o una parola come «cittadina», «famiglia»,
   «maestra»; del fatto scartato resta solo il motivo. Una nota, una spiegazione o un luogo che non
-  rispettano le stesse regole si tolgono, e il file lo dice;
+  rispettano le stesse regole si tolgono, e il file lo dice. Due nomi di via di fila, con «tra» ed
+  «e» in mezzo, non sono una copia nemmeno se fanno otto parole (4050): scelta PROVVISORIA;
+- un fatto scartato solo per parole copiate si scrive una seconda volta: una richiesta in più per
+  lettura, al primo modello, per tutti quelli che hanno posto fra gli otto. Il modello riceve
+  titolo, sintesi e luoghi, non la seduta. Il fatto resta scartato se il testo nuovo copia ancora o
+  viola un'altra regola, se cambiano i numeri o i mesi, se c'è un «non» in più o in meno, se compare
+  una via, una piazza o il numero romano di un Municipio che prima non c'era, o se la chiamata
+  fallisce. I numeri si confrontano per valore, in cifre o a parole: «2.500» e
+  «duemilacinquecento» sono lo stesso.
+  Altrimenti perde la sua nota, il secondo modello lo giudica sulla seduta e va in `da_rivedere`.
+  I fatti già tenuti non cambiano numero: quello scritto due volte va in coda e prende il primo mai
+  usato in quella lettura (CONTRATTI, sezione 7 A, «Identità»), anche se nella seduta viene prima;
+  la ripresa di una lettura salvata lascia i numeri che trova.
+  **Il codice non vede il resto**: due numeri scambiati fra loro, una richiesta che diventa una
+  decisione, un ente al posto di un altro, un luogo tolto, una negazione detta senza «non»
+  («un voto», «nessun voto»), un ordinale o una parte («il terzo lotto», «la metà»), «il doppio» o
+  «il triplo», un'unità di misura, un numero romano che non è di un Municipio, o
+  che sta con «MUNICIPIO» in maiuscolo o «Mun.». Al contrario «quinto Municipio» che diventa
+  «Municipio V» si scarta, anche se è lo stesso;
+- verso i modelli parte mascherato tutto, non solo la trascrizione: organo, titoli, sintesi, luoghi,
+  atti e note, in tutte e tre le richieste (CONTRATTI, sezione 6);
+- `riscrittura` dice quanti fatti sono stati riscritti e quanti tenuti; `null` vuol dire che la
+  richiesta non è partita, o che la corsa in cui è partita si è fermata prima di finire senza tenere
+  niente. La richiesta parte solo se la prima risposta ha lasciato 3.000 token del suo tetto di
+  12.000, quindi le risposte di una corsa non costano mai più dei due tetti di prima; l'entrata in
+  più è di circa 2.000 token (0,002 $). Aspetta al massimo 30 secondi: la corsa ne ha 300. Nelle
+  corse vere le seconde scritture sono due (4049 e 4079), un fatto ciascuna, riscritto e tenuto: sono
+  di prima che i numeri si leggessero per valore;
+- di chi non ha un incarico pubblico i modelli non devono scrivere chi è, nemmeno senza nome:
+  mestiere, parentela, storia, malattia, morte. Chi parla per un comitato, un'associazione o
+  un'impresa tiene quel ruolo (DEC-105), una scelta PROVVISORIA. Di un'intitolazione scrivono il
+  luogo, il giorno e che cosa cambia. Lo chiede il testo per i modelli (`prompts/CHANGELOG.md`), e il
+  codice non lo controlla;
+- «all'unanimità» si scrive solo se la trascrizione lo dice. Se nessuna riga della seduta aperta ha
+  quella parola, il fatto che la porta va in `da_rivedere`, anche quando la scrive solo il secondo
+  modello; da un atto escluso si toglie. Il codice non vede se è detta di un altro voto;
 - il controllo dei nomi è parziale. Va in `da_rivedere` il fatto con una maiuscola dentro la frase
   che non è di un luogo, di un ente noto o di un `luogo` intero del fatto, e quello con un `luogo`
   che può essere una persona: il motivo dice le parole e il campo in cui stanno. Un nome rimasto nel
@@ -590,7 +682,49 @@ PROVVISORIE: le conferma l'owner, e un merge del coordinatore non vale come conf
 - un fatto che nomina solo Roma o il Municipio porta il segno `senza_luogo`; il minuto è quello in cui
   si sente ciò che dice il titolo, e lo giudica anche il secondo modello; se il primo non lo dà, è il
   primo dei suoi segni e il fatto va fra quelli `da_rivedere`; il tratto dice se l'apertura o la
-  ripresa è dichiarata o desunta, o se la seduta continua dalla parte prima;
+  ripresa è dichiarata, ascoltata da una persona o desunta, o se la seduta continua dalla parte prima;
+- per un atto votato al secondo modello basta il minuto dell'esito di quell'atto: il titolo può
+  sentirsi in un altro. «Minuto sbagliato» da solo vale «dubbio», e lo impone il codice; il minuto
+  giusto, se il modello lo dà, va in `da_rivedere`;
+- un particolare vero che si sente a un minuto che il fatto non ha non gli toglie niente. Il minuto
+  sta sempre in `verifica`; va anche in `da_rivedere` se dista più di 60 secondi da tutti quelli del
+  fatto e da quello giusto, o se il minuto è sbagliato e il modello non dice quello giusto. Oltre 5
+  minuti il particolare può essere di un'altra cosa, e l'esito è almeno «dubbio». Le due soglie sono
+  una scelta, non una misura;
+- questa regola allenta il controllo in tre punti: un particolare di un'altra cosa, detto entro 5
+  minuti, può passare per vero; l'esito del voto di un altro atto può passare per il suo; i minuti di
+  appoggio non li controlla più nessuno;
+- prima di giudicare il secondo modello risponde a due domande, una volta per la seduta e una per
+  titolo e sintesi: iniziato, ripreso o finito? già fatto, in corso o ancora da fare? Se le due
+  risposte non sono uguali il codice mette almeno «dubbio» e le scrive in `da_rivedere`; se titolo e
+  sintesi non ne parlano va bene. Le risposte sono del modello: se legge male la seduta, o sbaglia le
+  due nello stesso modo, il codice non lo vede;
+- la seconda verifica così fatta è stata provata due volte sulla stessa prima lettura, quella di
+  4050 (esecuzioni 4056 e 4058), con un tetto di 3.300 token di risposta: gli 8 esiti sono gli
+  stessi. I lavori «iniziati» ora sono smentiti, con la fase diversa; il fatto fermato a torto per
+  il suo minuto (40:55) è confermato. Riletta la trascrizione, 5 degli 8 fatti sono giusti: 4
+  passano, e 67:43 è smentito perché la sintesi ha una frase inesatta. Due giri su una seduta non
+  dicono che la verifica sia stabile, e la regola nasce dagli errori di questa stessa seduta. I
+  minuti in più erano in 7 e 6 fatti su 8: le soglie qui sopra vengono da lì;
+- poi, con le istruzioni di adesso, le sono stati dati errori messi apposta, con le attese scritte
+  prima. Dodici fatti falsi, uno sbaglio ciascuno: nessuno confermato, 11 smentiti e uno «dubbio»
+  (quello con i minuti di un altro punto). Cinque veri: tutti confermati. Sono 7 richieste
+  (4064-4068, 4070 e 4071), 0,19 $. Che cosa non dice questa prova:
+  - 8 falsi e 4 veri sono della seduta da cui è nata la regola. Gli altri sono di un'altra seduta, ma
+    con un argomento solo, 4 versioni false e una vera;
+  - i falsi li ha scritti chi ha scritto la regola, e i veri erano già stati confermati una volta
+    dallo stesso modello: che non fermi fatti veri mai visti non è provato;
+  - ogni richiesta è partita una volta. Le due domande hanno visto solo i due falsi sulla fase: gli
+    altri li ha visti il giudizio del modello, che nessun codice controlla;
+- le due corse vere di tutto il flusso (4079 e 4083, 0,1138 $) hanno dato 9 fatti: 6 confermati, 2
+  «dubbio», 1 smentito. Confrontati con il testo, 7 sono giusti e 2 hanno un particolare che il testo
+  non prova. Uno dei 2 era confermato: un nome storpiato dalla trascrizione, e una parola di
+  procedura che nel testo citato non c'è. Quel nome era già in `da_rivedere`, ma come «forse un nome
+  di persona», non come nome sbagliato. Il secondo modello legge la stessa trascrizione, quindi un
+  nome sentito male non lo vede, e nessun codice lo cerca: farlo ascoltare è DA COSTRUIRE;
+- il tetto di otto fatti pesa. In una seduta letta due volte chi rilegge la trascrizione
+  trova almeno quattro argomenti mai usciti (05:06, 21:05-21:57, 22:48 e 34:19), e nessun file dice
+  che mancano: `atti_non_elencati` vale solo per i voti. Il passo dopo è questo;
 - una lettura o una verifica fallita non fa una seduta letta: scrive `lettura_errore__`, con lo
   stato HTTP, e ferma la corsa in errore, così parte l'avviso. Il tentativo si scrive prima di
   aprire la seduta (`lettura_tentativo__`), quindi conta anche se la corsa muore o il file non si
@@ -599,16 +733,29 @@ PROVVISORIE: le conferma l'owner, e un merge del coordinatore non vale come conf
   si salva con i suoi costi prima della seconda chiamata (`lettura__`): se fallisce la verifica, si
   rifà solo quella. Una chiamata partita senza dire quanto ha usato costa `null`; una rifiutata non
   costa;
+- un 429 parla del conto e non della seduta: vale per la lettura e per la verifica, e il tentativo
+  non conta. Nessun file si cancella: `lettura_attesa__`, con lo stesso numero di esecuzione, toglie
+  dal conto il suo `lettura_tentativo__`, e le sedute che hanno aspettato meno passano avanti. Se il
+  credito è finito (`insufficient_quota`) la corsa non chiede altro, finisce bene e scrive
+  `AVVISO_A_<ora>_credito_openai.json`, che dice di ricaricare: uno per corsa, finché il credito
+  manca. Con un limite di frequenza finisce in errore, così l'avviso parte lo stesso: scelta
+  PROVVISORIA. Dell'errore si salvano lo stato HTTP e i nomi che gli dà il servizio (`type` e
+  `code`), mai il messaggio. Se il credito finisce alla seconda scrittura, la verifica non si chiede
+  e alla corsa dopo si fa solo quella; i fatti che copiavano restano scartati. La lettura si rifà, e
+  si ripaga, solo quando erano tutti copie e non c'è niente da verificare. Tutto questo è provato
+  con risposte finte, mai con un 429 vero;
 - un fatto resta «bozza non verificata» anche quando il secondo modello lo conferma. Mancano il
   riscontro, la geografia, la coda e il merge della seconda verifica (DEC-042, punto 2). Il secondo
-  modello non è una prova: nelle cinque parti lette il 24/12 una volta ha scritto che un voto era
-  all'unanimità, che la trascrizione non dice, e un'altra ha dato per sbagliato un minuto giusto;
+  modello non è una prova. Una seduta letta due volte, con richieste diverse (4043 e 4050), ha 7
+  argomenti in comune su 8, e 4 cambiano giudizio. Riletta la trascrizione, dei 7 fatti confermati
+  almeno una volta nessuno è sbagliato; dei 5 confermati una volta sola, l'altra lettura 1 non l'ha
+  trovato, 2 li ha scritti male e 2 li ha fermati a torto la verifica, che non ha visto i due errori
+  veri («all'unanimità», e lavori «iniziati» e non ripresi);
 - la riga della registrazione resta in `confini_fissati`: la porta a `letta` la lettura completa.
 
 Non ci sono ancora: la chiamata dal testo a fine corsa; la presa; il costo di una corsa uccisa da n8n
-durante una chiamata; una seconda scrittura del fatto scartato solo per parole copiate; la lettura
-unita delle parti di una seduta (si leggono una alla volta, e un voto rifatto in una parte dopo non si
-vede); il confronto dei modelli (sezione 6).
+durante una chiamata; la lettura unita delle parti di una seduta (si leggono una alla volta, e un
+voto rifatto in una parte dopo non si vede); il confronto dei modelli (sezione 6).
 
 **Il riscontro (A4 e A5).** `novita_rispetto_agli_atti` di `SPECIFICA_VIDEO.md` (l'emendamento del
 16 settembre) vale `solo dal parlato` solo quando il fatto non compare in nessun atto e in nessuna notizia
@@ -717,7 +864,8 @@ A3:
   `youtube_asr`.
 - T-A3-09 confine: apertura, sospensione, ripresa e chiusura a minuti inventati; resta solo la
   seduta aperta; del resto esistenza, minuto e durata.
-- T-A3-10 ripresa non dichiarata: dal primo atto formale, con atto, minuto e motivo scritti;
+- T-A3-10 ripresa non dichiarata: dal primo atto formale, anche il passaggio a un punto (DEC-052, 2A),
+  con atto, minuto e motivo scritti;
   «sospesa» come argomento non sospende; «fuori verbale» non sospende.
 - T-A3-11 seduta divisa: la seconda parte di una seduta legata comincia aperta se la prima finisce
   aperta; una registrazione non legata comincia fuori seduta fino al primo atto formale; con la
@@ -757,9 +905,7 @@ A3:
   dopo chiama la lettura, che prende quella riga; una riga presa da una lettura viva non si
   prende due volte.
 - T-A3-21 la ripresa del confine (sezione 4), con un Drive e un OpenAI finti: la corsa muore
-  dopo il file di una chiamata del modello del confine; la corsa dopo non rifà quella chiamata
-  e ne scrive la spesa una volta, con l'id della corsa morta. La corsa muore dopo il testo della
-  seduta aperta in `originali/` e prima della riga, con i pezzi cancellati tutti, in parte o per
+  dopo il testo della seduta aperta in `originali/` e prima della riga, con i pezzi cancellati tutti, in parte o per
   niente; la corsa dopo non chiede audio, non chiama OpenAI, fa il controllo delle spese,
   cancella i file rimasti e mette la riga in `confini_fissati`, con gli stessi minuti da ascoltare,
   nella riga e nel registro, di una corsa che non muore.
@@ -779,15 +925,30 @@ A3:
   Nessun Actor di YouTube parte finché `fonte:youtube_elenco` ha un `apify_run_id` (sezione 4).
   Ogni corsa di Apify, anche fallita, ha il suo file di costo (CONTRATTI, sezione 7 A,
   «Costi»), e nessuna richiesta porta cookie o un login.
+- T-A3-23 l'ascolto (sezione 5): un segno vale per il suo minuto e il confine si rifà da lì; tratto
+  lungo e registrazione intera; un silenzio in cui la seduta va avanti; un'apertura dedotta che una
+  persona conferma; molte sedute brevi con uno o due segni, contro regole semplici; un segno fuori
+  forma, due risposte diverse, o una sosta dentro un tratto che va avanti, fermano il nodo.
 
-A4, primo passo (sezione 5): T-A4-01…T-A4-08 e T-A4-10…T-A4-12 in `tests/test_sitting_facts.js`,
-T-A4-09 in `tests/test_workflow_exports.js`, con sedute e risposte inventate:
+A4, primo passo (sezione 5): T-A4-01…T-A4-08 e T-A4-10…T-A4-18 in `tests/test_sitting_facts.js`,
+T-A4-09 in `tests/test_workflow_exports.js`, T-A4-19 e T-A4-20 in `tests/test_sitting_listening.js`,
+con sedute e risposte inventate:
 - T-A4-01 e T-A4-04 le due domande: recinti, forma stretta, che cosa vede il secondo modello.
 - T-A4-02, T-A4-03 e T-A4-10 i fatti che tengono, quelli scartati, gli atti votati ed esclusi.
 - T-A4-05 e T-A4-06 l'esito della verifica e una risposta che non è una risposta.
 - T-A4-07 i costi, anche quando la quantità non si conosce o la chiamata è rifiutata.
 - T-A4-08, T-A4-11 e T-A4-12 i file di una corsa, la ripresa dopo una verifica fallita, quale seduta.
+- T-A4-13 che cosa parte per i modelli: niente contatti e case, in nessun campo.
+- T-A4-15 la seconda scrittura: quando si chiede, che cosa riceve, quando il fatto resta scartato,
+  i numeri dei fatti che non cambiano, e i numeri delle parole letti per valore, anche davanti
+  all'apostrofo.
+- T-A4-16 «all'unanimità» che la trascrizione non dice.
+- T-A4-17 che cosa basta alla seconda verifica, e che cosa ne fa il codice.
+- T-A4-18 un 429 non è un tentativo; il flusso esportato, intero, con risposte 429 finte.
 - T-A4-09 il flusso esportato: le espressioni si eseguono su dati inventati.
+- T-A4-19 la tabella di chi ascolta: quali registrazioni, una domanda per ogni motivo, niente testo.
+- T-A4-20 le risposte: i segni, le righe aggiunte a mano, il secondo giro, quando una registrazione è
+  libera, il testo che manca, una ripresa a seduta aperta, le risposte da correggere, la misura.
 
 **Prove in staging** su n8n, con fonti vere e tutto privato: niente di queste prove entra nel
 repository. Totale atteso circa 1,2 € più la corsa dell'elenco di YouTube, tetto 2 €, dentro
@@ -846,7 +1007,7 @@ converte il totale del mese con il tasso della BCE (CONTRATTI, sezione 5; DEC-03
 |---|---|---|
 | Trascrizione nostra | 165,4 ore, con le 42,1 del Municipio I (DEC-037), a 0,157 $ l'ora (misura di giugno: 318 registrazioni, 227,7 ore, 35,76 $) | circa 24 |
 | Apify, per l'audio di YouTube | 77 video e 42,1 ore a giugno, ai prezzi di listino letti il 15 novembre e riletti uguali il 19: 0,006 $ a video (`datapipe/youtube-video-downloader`) o 0,002 $ al minuto (`lurkapi/youtube-to-mp3-audio-downloader`), più 0,00005 $ per GB di memoria all'avvio. Alla prova (sezione 6) tutti e due hanno fatto pagare anche l'uso della piattaforma: una corsa senza audio è costata da 0,004 a 0,055 $, e quanto aggiunge l'uso a una corsa riuscita non è misurato | da 0,4 a 4,6, più l'uso |
-| Lettura e confine | circa 178 ore di testo (nostro e della piattaforma; di YouTube solo in ultima riserva) con un modello di fascia media, al prezzo di `gpt-4.1-mini`, che si spegne il 14 gennaio 2027 (sezione 6): il prezzo si rilegge con il modello che sceglie A4 | 2–3 |
+| Lettura | circa 178 ore di testo (nostro e della piattaforma; di YouTube solo in ultima riserva) con un modello di fascia media, al prezzo di `gpt-4.1-mini`, che si spegne il 14 gennaio 2027 (sezione 6): il prezzo si rilegge con il modello che sceglie A4 | 2–3 |
 | Apify, per l'elenco di YouTube | `grow_media/youtube-channel-video-scraper`, scelto alla prova (sezione 6): 0,0002 $ a video, più 0,00005 $ per GB di memoria all'avvio, senza l'uso della piattaforma (prova: 0,01605 $ per 80 video). Una corsa al giorno, una seconda se la prima non riesce, con al più 300 video (A2; CONTRATTI, sezione 7 A, «Raccolta»): a finestra piena circa 9.000 video al mese, circa 1,8 $, sotto la soglia di 0,60 $ ogni 1.000 video (DEC-036, punto 6) | circa 1,7 |
 | Imprevisti | 20 % | da 6 a 7 |
 | Totale | | da circa 34 a circa 40, sopra la quota di A di 33 € (CONTRATTI, sezione 5) |
@@ -936,8 +1097,9 @@ canale letto. Il grosso è la trascrizione, non Apify.
 | Come una pagina pilota mostra i fatti di livello città e di livello Municipio (DEC-106, DEC-006); come un elemento porta più pagine e la portata | owner | A5 |
 | Immagini degli elementi: nessuna regola decisa per questo blocco (DEC-101 è per gli eventi) | owner | A5 |
 | Citazioni testuali del parlato | owner | A4 |
-| Quando una seduta è aperta o ripresa se nessuno lo dichiara, e chi ascolta che cosa prima di pubblicare: DEC-052, OPEN. Che cosa fa il codice intanto: sezione 5, «Da ascoltare» | owner | prima di pubblicare il primo fatto di una seduta |
-| La pausa chiesta al minuto 08:42 della registrazione `ed5891e3` (V, 21 dicembre): la forma sembra il titolo di un atto che chiede di sospendere altro, ma nessuno l'ha ascoltata. Alternativa solo se l'ascolto lo conferma: «richiesta sospensione», senza articolo e seguita da una cosa che non è la seduta, un tempo o chi la chiede, non vale come uscita; rientrerebbero 2.183 parole e i fatti dei minuti 18:41 e 19:01 | una persona ascolta, poi il builder | con il primo ascolto |
+| Deciso il 24 dicembre 2026: la seduta comincia e riprende dal primo atto formale, compreso il passaggio a un punto, e per le prime venti registrazioni una persona ascolta i minuti dubbi (DEC-052: 1A, 2A e 3B; sezione 5, «L'ascolto»). Restano due scelte: chi ascolta, e quanto deve essere buona la misura | owner | prima di pubblicare il primo fatto di una seduta; la seconda quando la misura c'è |
+| Dove sta il testo intero di una registrazione finché non ha le sue risposte: se una risposta fa rientrare un tratto tolto, quel testo serve ancora, e DEC-036 lo vuole cancellato. Il builder propone di tenerlo in `temporanei/` fino alle risposte, solo per le prime venti. Intanto la cronologia di Drive conserva per un po' anche i testi tolti da un ritaglio | owner | prima di ascoltare le registrazioni nuove |
+| Una regola per la richiesta di sospendere che sta nel titolo di un atto. Il primo minuto ascoltato dall'owner, il 24 dicembre, era questo (sezione 5). Un caso solo non basta: il codice continua a fermarsi, e il minuto si ascolta | il builder propone, l'owner decide | quando ci sono altri casi ascoltati |
 | Atti capitolini (ordini del giorno, convocazioni) per verificare i fatti: fuori da DEC-033, che copre gli atti dei Municipi I, V e X | owner | A4 |
 | Prati: deciso con DEC-037 (15 novembre). Il testo viene dall'audio; l'elenco e l'audio da Apify. L'elenco è provato (20 novembre, sezione 6); l'audio no: YouTube ha bloccato tutti e due gli Actor, su due video. Un'altra prova di giorno, una corsa per Actor, avviata da n8n come vuole DEC-037, punto 2, con la spesa dichiarata prima | builder | dal 20 novembre |
 | Gli Actor di Apify per YouTube: quello dell'elenco è scelto (`grow_media/youtube-channel-video-scraper`, `LIST_ACTOR` di `youtube-list.js`, con i suoi campi in `ACTOR_FIELDS` e `actorInput`; 20 novembre, sezione 6), e la credenziale Apify è usabile da una corsa di un flusso `staging_A` (sezione 3). Restano, per l'audio, principale e riserva, dopo una prova che riesca; come arrivano i sottotitoli di ultima riserva; per A3, che una corsa dell'audio riuscita senza audio è una corsa fallita (sezione 6) e che anche quella si paga. La cadenza dell'elenco l'ha fissata A2 (CONTRATTI, sezione 7 A, «Raccolta») | builder | prima di A3 |
