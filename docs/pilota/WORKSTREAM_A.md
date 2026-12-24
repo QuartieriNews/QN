@@ -482,6 +482,31 @@ apertura o ripresa è dichiarata: restano 13.772 parole su 16.700, e 2.183 le to
 chiesta (sezione 9). I punti da ascoltare sono 8; altri 3 («fine a seduta aperta») escono solo
 perché quella corsa aveva già tagliato lì. Che i minuti siano quelli giusti non è verificato.
 
+**La misura (24 dicembre 2026).** `tests/test_session_boundary_corpus.js` prova il confine su 1.000
+frasi inventate e su 31.084 generate da verbo, riempitivo, oggetto e tempo. Delle parole di fuori
+non ne entra nessuna; di quelle di dentro se ne perdono 120 su 17.370 nelle prime, nessuna nelle
+seconde. Senza punteggiatura, 18 uscite su 548 e una ripresa solo annunciata su 147 fanno entrare
+testo. Questi numeri dicono solo che le frasi note sono coperte.
+
+Su frasi di uscita mai viste, provate una volta sola, ci sono tre numeri, che misurano cose diverse:
+- 33 su 98 e poi, aggiunte quelle all'elenco, 34 su 105 di un lotto nuovo fanno entrare testo. Il
+  builder le ha cercate apposta fuori dalle forme del nodo; un revisore, dopo aver letto il nodo, ne
+  ha trovate 18 su 28. Dicono quanto regge il nodo quando le parole non sono quelle previste, e che
+  aggiungere formule non basta.
+- 1 su 60 (53 non erano nell'elenco) fa entrare testo. Le ha scritte il revisore prima di leggere il
+  nodo. Dicono quanto il nodo copre il modo in cui una persona immagina che si fermi una seduta.
+- 10 su 45 di un lotto successivo dello stesso revisore, scritto prima di leggere il nodo corretto:
+  8 pause chieste su 30 e 2 altre uscite su 15. Quattro delle 8 non hanno nessuna parola del
+  fermarsi. Corretto il nodo ne restano 6, 7 senza punteggiatura, ma ora quelle frasi sono note.
+
+Nessuno dei tre è la quota in un'aula vera, che si misura solo su registrazioni ascoltate. Il verso
+opposto, dello stesso revisore: 4 riprese su 12 non riconosciute; 10 frasi di un dibattito normale su
+40, e 7 su 15 in cui la seduta continua dopo una richiesta, che tolgono testo fino all'atto dopo.
+Quindici uscite note non si sentono ancora: il test le elenca (`sfugge`). Il nodo limita il danno:
+una ripresa dichiarata taglia dall'ultimo atto formale, e i minuti dubbi, compresa la fine di una
+registrazione che si chiude aperta, sono fra quelli da ascoltare. Chi li ascolta, e se prima di
+pubblicare, è la domanda 3 di DEC-052 («Da ascoltare», sopra).
+
 **Il riscontro (A4 e A5).** `novita_rispetto_agli_atti` di `SPECIFICA_VIDEO.md` (l'emendamento del
 16 settembre) vale `solo dal parlato` solo quando il fatto non compare in nessun atto e in nessuna notizia
 già estratta. Nello studio il riscontro era sugli atti di un mese chiuso; nel pilota gli atti
