@@ -68,6 +68,8 @@ contratto canonico non li ha.
 | `attribuzioni` | le testate e le fonti citate, ciascuna con un link (DEC-108) |
 | `nomi` | le persone nominate, ognuna con la decisione che lo consente: DEC-105 per le fonti amministrative ufficiali, DEC-108 per la stampa (sezione 6) |
 | `costo` | servizio, unità (minuti, eventi, token) ed euro, quando c'è una spesa |
+| `verifica` | in `pilot`, in ogni canale: l'esito della seconda verifica di DEC-042, scritto dal passo che la fa. `stato` è `verificato` o `bozza non verificata`; negli eventi conta anche i codici che bloccano (sezione 7 C). Le altre chiavi le fissa la PR che porta la verifica di ogni canale. Se manca, l'elemento è una bozza |
+| `pubblicazione` | in `pilot`: se le regole del canale lasciano uscire l'elemento, `pubblicabile` `true` o `false`. È un dato diverso dalla verifica: su una pagina va solo un elemento verificato **e** pubblicabile. Nelle notizie dice solo che cosa permettono le fonti, e l'elemento esce se lo permette anche il raggruppamento (`groupingAllows`, sezione 7 B). Per sedute e atti la regola la fissa la PR del canale; finché il campo manca, l'elemento non esce. Gli eventi non hanno il campo: lo ricava la proiezione (sezione 7 C, «Che cosa esce») |
 
 `title` e il testo pubblicabile sono sempre scritti da noi. L'`excerpt` della fonte e gli
 originali restano nello staging su Drive (sezione 3).
@@ -388,6 +390,10 @@ sono, il canale non scrive elementi: la raccolta salva gli originali e le sue le
 | `content_id`, `source_hash` | specifica, fasi 2.1 e 2.2; `code-nodes/compute-source-hash.js` |
 | Colonne della coda | `source_channel = fb_event`; le altre come in `docs/REVIEW_QUEUE.md` |
 | Aggiunte del pilota | un oggetto `pilot` al primo livello del file, con `workstream` (`C`), `registro_id` quando c'è, `costo`, `source_title`, il nome dell'evento alla fonte (`event_name` dell'evento sorgente) su cui lavora la fusione dei doppioni (DEC-025, regola 1), e `first_written_at`, l'ora UTC della prima scrittura del file, che poi non cambia (regola 3). Le chiavi della specifica non cambiano |
+| Verifica | `pilot.verifica` (sezione 2) ha `stato` e `passed`, sempre presenti; le altre chiavi sono quelle che dà la PR della verifica. `stato` è `verificato` solo se la verifica è passata e nessun codice che blocca ferma l'evento. Un evento fuso è verificato solo se lo sono anche la copia che comanda (`pilot.lead`) e quelle che gli hanno dato un campo (`pilot.filled_from`) |
+| Che cosa esce | un evento verificato, attivo e senza un codice che blocca, che nessuno deve prima guardare (DEC-042, regola 1: nel dubbio va in coda). Nel pilota un `requires_review` lo tiene quindi fuori dalle pagine, mentre nel modello operativo della specifica non ferma la pubblicazione: lettura provvisoria del coordinatore, che l'owner deve confermare. Fanno eccezione i casi in cui le sole ragioni sono un `reject_reason` con `blocks_publication: false` nel gazetteer o `duplicate_doubt`, perché due eventi pubblicati entrambi sono un difetto minore di uno nascosto (DEC-025, regola 4): scelta provvisoria, la domanda è aperta in DEC-053. I segnali che l'evento aveva già prima che la fusione chiedesse la revisione (`pilot.merge_review.flags`) e `merge_deferred`, che è un'attesa, non sono ragioni. Non esce finché ha `pilot.geo_recompute`, né finché ha `pilot.review_pending`, salvo quando le sole ragioni sono quelle due |
+| Eventi trovati leggendo una pagina Facebook del registro | non si scrivono in `C Eventi/`: arrivano all'owner come elenco (DEC-024, punto 3), e uno entra nel canale quando l'owner ne raccoglie l'indirizzo (DEC-102). Se un file viene lo stesso da lì (`source.discovery_strategy` = `registry_page`), `pilot.da_approvare` è `true`, porta un codice che blocca e `owner_url_required` in `quality.review_flags`, e non entra nelle pagine né nella fusione. `da_approvare` è `false` per un evento raccolto dall'owner. Se manca, il file non dice come è stato raccolto: vale come raccolto dall'owner; se una lettura di pagina lo riscrive, passa a `true`. Non riguarda `web_event` |
+| Originale | `pilot.originale` è il nome del file in `C Eventi/originali/` da cui viene l'ultima lettura che ha riscritto l'evento, o `null` |
 | Fusione dei doppioni | con il canale `web_event`, qui sotto, «La fusione dei doppioni» |
 | URL delle fonti | raccolti a mano (DEC-102) |
 | Proiezione per il prototipo | `tools/site/project_events.py`, con i test in `tests/test_project_events.py` |
@@ -425,6 +431,12 @@ l'ora di creazione del file su Drive); `review_pending`, che il flusso mette a `
 della fusione quando l'elemento ha nella coda una riga non ancora decisa. Un file senza
 `source_title` o senza `first_written_at` ferma la fusione con il suo `content_id`. Il `title`
 dell'articolo non entra mai nel confronto.
+
+Un file con `pilot.da_approvare` vero, o con `source.discovery_strategy` = `registry_page`,
+resta fuori dal confronto: non dà campi né link, non nasconde altri elementi e non ferma la
+fusione (DEC-024, punto 3). Un elemento che una corsa precedente aveva legato a uno di questi
+perde i collegamenti e i campi presi dalla fusione, anche con `review_pending`: è la sola
+eccezione a «Corse ripetute» e «La coda».
 
 **Lo stesso evento.** I criteri partono da quelli stretti del foglio di ottobre
 (`tools/fonti/lavoro-2026-10/doppioni.py`, PR #21):
