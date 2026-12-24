@@ -292,15 +292,19 @@ schede: certa. Il fatto resta `qn:roma:nws:<chiave del comunicato>-f1`, con due 
   I file non letti fino in fondo, o rimasti oltre il massimo della corsa, stanno nella riga `lettura`
   (`in_attesa`); i giorni chiesti da una corsa interrotta stanno con la presa (`finestre`). La corsa
   dopo li legge per primi, qualunque giorno chieda, e finché non li ha letti trattengono i record dei
-  file dopo di loro. Una corsa che trova la presa occupata non scrive niente: i giorni che chiedeva
-  li richiede la corsa dopo. Si ripagano tutte le
+  file dopo di loro. L'effetto è voluto: il primo giorno chiesto (`da`) non serve più a saltare i file
+  rimasti indietro; per provare solo certi giorni si chiude anche l'ultimo (`a`), o si parte da
+  tabelle vuote. Una corsa che trova la presa occupata non scrive niente: i giorni che chiedeva li
+  richiede la corsa dopo. Un record la cui pagina non è arrivata in tre corse si ferma, e non occupa
+  più il posto di uno di quelli da chiedere. Si ripagano tutte le
   chiamate non ancora salvate: le schede chieste dalla corsa, o i giudizi del giro in corso. I posti
   già scritti restano, con i loro id; la corsa dopo mette solo le schede che mancano, e un articolo
   più vecchio letto dopo si unisce al fatto che trova.
 - Un record che aspetta la risposta trattiene quelli dopo di lui, e il rapporto dice quale
   (`trattiene`: il record, o `file <inizio>` per un file ancora da leggere). Se il suo file non c'è
   più, non si legge o non lo contiene più, diventa `fermo` (`record_non_trovato`); un file in attesa
-  che non c'è più va fra i `fermi` del rapporto (`file_non_trovato`) e, se torna, si legge.
+  che non c'è più va fra i `fermi` del rapporto (`file_non_trovato`): se torna, lo legge una corsa che
+  chiede il suo giorno.
 - Gira un raggruppamento alla volta, con una presa nella tabella dei fatti che scade dopo 10 minuti e
   non si rinnova (proposta del builder): una corsa fermata finisce di scrivere il nodo in corso, e
   nella prova del 24 dicembre 2026 lo ha fatto per 12 secondi dopo lo stop. Il flusso è

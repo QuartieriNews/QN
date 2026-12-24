@@ -509,6 +509,16 @@ console.log('T-B-R2-34 a page or a file that does not come');
   check('T-B-R2-34 after three runs it stops, with its motive, and the others go on', [last.rapporto.fermi.map((x) => [x.record_id.split('/').pop(), x.motivo]), last.rapporto.segnalibro, facts(w, 'esercizio').length, last.rapporto.record_senza_pagina],
     [[['due', 'pagina_non_arrivata']], null, 2, 0]);
   check('T-B-R2-34 …and its file is not read any more', run(w, { pages }).plan.files, []);
+  const many = Object.assign({}, DRIVE, { [F[0]]: ['a', 'b', 'c', 'd'].map((x) => record('abit', x, F[0], 'droga|via Comete|30|1')).concat(DRIVE[F[0]]) });
+  many[F[0]].slice(0, 4).forEach((r, i) => { r.page = `originali/notizie_abitarearoma.it_${F[0]}_${i + 2}.xml`; });
+  const some = pagesOf(many).filter((p) => !/_[2345]\.xml$/.test(p.name));
+  const slow = world();
+  const turns = Array.from({ length: 9 }, () => run(slow, { drive: many, pages: some, max_record: 2 }).rapporto);
+  check('T-B-R2-34 more records without their page than `max_record`: after three runs they leave their place to the ones after them', [turns.map((x) => x.record_senza_pagina).join(' '), turns[8].segnalibro, turns[8].fermi.map((x) => x.motivo), both(slow)],
+    ['2 2 0 2 2 0 0 0 0', null, Array(4).fill('pagina_non_arrivata'), CLEAN]);
+  const files = slow.schede.find((r) => r.chiave === 'lettura');
+  files.risposta = JSON.stringify(Object.assign(JSON.parse(files.risposta), { letti: [F[1], F[2]] }));
+  check('T-B-R2-34 …and are asked again when a hand takes their file out of the ones read', run(slow, { drive: many }).rapporto.chiamate.schede, 4);
   const broken = world();
   const out = run(broken, { drive: Object.assign({}, DRIVE, { [F[1]]: '{"records": [' }) });
   check('T-B-R2-34 a file that does not read stops alone', [out.rapporto.fermi.map((x) => [x.inizio, x.motivo]), facts(broken, 'esercizio').length], [[[F[1], 'file_illeggibile']], 3]);

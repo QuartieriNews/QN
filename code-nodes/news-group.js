@@ -1097,9 +1097,11 @@ const beforeOf = (row) => (row ? { tentativi: row.tentativi, usd: row.usd, uso: 
 
 /** The records to ask the model about, at most `max_record`, and the searches on Drive for the
  *  pages they were read in. A record id already in the table from another file stops, as within
- *  one list of files. A record restarted by hand keeps its sign (section 5). */
+ *  one list of files. A record restarted by hand keeps its sign (section 5). One whose page did not
+ *  come in TENTATIVI runs takes no place, or it would keep out the ones after it (`withoutRow`). */
 function toAsk({ records, rows, cartella, permesso, max_record }) {
   const saved = new Map(answersOf(rows, 'schede').map((r) => [r.record_id, r]));
+  const { senza_pagina } = reading(rows);
   const chiedi = [];
   const fermi = [];
   for (const r of records) {
@@ -1107,7 +1109,7 @@ function toAsk({ records, rows, cartella, permesso, max_record }) {
     const stop = (motivo, primo) => fermi.push(Object.assign({ record_id: r.record_id || null, inizio: r.inizio, index: r.index, motivo }, primo ? { primo } : {}));
     if (r.stato !== 'pronto') stop(r.motivo, r.primo);
     else if (row && row.inizio !== r.inizio) stop('record_ripetuto', { inizio: row.inizio, index: object(row.record).index });
-    else if (!row || row.stato === 'mancata') chiedi.push(Object.assign({}, r, row && object(row.record).ripartito ? { ripartito: true } : {}, { salvata: beforeOf(row) }));
+    else if (row ? row.stato === 'mancata' : !(senza_pagina[r.record_id] >= TENTATIVI)) chiedi.push(Object.assign({}, r, row && object(row.record).ripartito ? { ripartito: true } : {}, { salvata: beforeOf(row) }));
   }
   if (permesso && !permesso.ok) return { chiedi: [], fermi, ricerche: [], rimandati: chiedi.length };
   const now = chiedi.slice(0, max_record === undefined ? chiedi.length : max_record).map((r, i) => Object.assign(r, { ordine: i + 1 }));
@@ -1254,6 +1256,7 @@ function closeRun({ rows: read, tabelle, stato, files, persi, records, fermi, se
   const before = reading(rows);
   const done = (files || []).map((f) => f.inizio).filter((i) => !open.has(i));
   const lost = perse.map((r) => ({ record_id: r.record_id, inizio: r.inizio, index: r.index, motivo: 'pagina_non_arrivata' }));
+  for (const r of perse) if (done.includes(r.inizio)) delete pagine[r.record_id]; // its file is finished: read again by hand, it starts from none
   const gone = (persi || []).filter((i) => !before.letti.includes(i)).map((inizio) => ({ record_id: null, inizio, index: -1, motivo: 'file_non_trovato' }));
   const lettura = { letti: [...new Set([...before.letti, ...done])].sort(), in_attesa: [...open].sort(),
     fermi: [...before.fermi.filter((f) => !done.includes(f.inizio)), ...(fermi || []).concat(lost).filter((f) => done.includes(f.inizio)), ...gone], senza_pagina: pagine };
