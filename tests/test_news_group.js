@@ -856,6 +856,12 @@ console.log('T-B-R1-21 publication and the day\'s doubts (owner choice 3(b))');
   check('T-B-R1-21 a fact of the comparison rule never', g.groupingAllows(Object.assign({}, t[0], { regola: 'confronto' }), pub).motivo, 'regola_confronto');
   const press = open([], one(rec('faro', 'b', '2026-11-10T07:00:00Z'), {}));
   check('T-B-R1-21 a press fact of one source: what news-fact.js says', g.groupingAllows(press[0], factNode.factSources(g.factRecords(press[0]))).motivo, 'fonti');
+  // T-B-SG (DEC-046, point 1): the threshold is news-fact.js's; the grouping only passes it on.
+  const two = join(press, one(rec('abit', 'b2', '2026-11-10T08:00:00Z'), {}), press[0].content_id)[0];
+  const say = (records) => g.groupingAllows(two, factNode.factSources(records));
+  check('T-B-SG-09 two open outlets joined in one fact: below the threshold', say(g.factRecords(two)).motivo, 'fonti');
+  check('T-B-SG-09 …with a closed outlet of a third publisher it may be published', say([...g.factRecords(two),
+    { source_id: 'romatoday.it', source_channel: 'news_index', url: 'https://romatoday.it/fatto-inventato.html', published_at_utc: null }]), { pubblicabile: true, motivo: null });
   const d1 = g.applyDecision([], one(rec('abit', 'c', '2026-11-10T07:00:00Z'), {}), { azione: 'apri', stato: 'in_dubbio',
     motivi: [{ content_id: null, motivo: 'lista_tagliata' }] }, '2026-11-15T22:30:00Z', 'esercizio');
   const d2 = g.applyDecision(d1, one(rec('abit', 'd', '2026-11-10T07:00:00Z'), {}), { azione: 'apri', stato: 'in_dubbio',
