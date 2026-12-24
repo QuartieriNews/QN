@@ -281,6 +281,43 @@ console.log('T38 — one date of a series cancelled at source');
   check('when no date is left the series is cancelled', [over.lifecycle.status, over.series.next_occurrence, ...published(over)], ['cancelled_at_source', null, false]);
 }
 
+console.log('Phase 3.4 — an exhibition that Facebook gives as its first and its last day (PROVISIONAL)');
+{
+  const day = (d, from = '08:00', to = '17:00') => ({ id: `9${d.replace(/-/g, '')}`, utcStartDate: `${d}T${from}:00.000Z`, utcEndDate: `${d}T${to}:00.000Z` });
+  // Facebook shows one of the dates as the event's own: here the last.
+  const of = (dates, description, name = 'I colori del fiume') => ({ name, description: `${description} Una mostra inventata al museo del quartiere.`, duration: '9 hr', hasChildEvents: true, eventFrequency: 'CUSTOM', childEvents: dates, utcStartDate: dates[dates.length - 1].utcStartDate });
+  const read = (...a) => c.sourceObject(raw(of(...a)), RUN).extra.dates.reading;
+  const two = [day('2026-10-06'), day('2027-04-11')];
+  const shown = of(two, "Dal 6 ottobre all'11 aprile 2027.");
+  const d = doc(shown);
+  check('the announcement says the period: one event, from the first day to the last', [d.event.start_at_utc, d.event.end_at_utc, d.event.effective_end_utc, d.event.date_precision, d.event.local_date, d.series, d.occurrences],
+    ['2026-10-06T08:00:00.000Z', '2027-04-11T17:00:00.000Z', '2027-04-11T17:00:00.000Z', 'exact', '2026-10-06', null, null]);
+  check('T37: its identity stays the one of the series', [d.content_id.endsWith('-series'), d.quality.review_flags, published(d)], [true, [], [true]]);
+  check('its end comes from the last day, whatever the source says of the duration', doc(Object.assign({}, shown, { duration: null })).event.date_precision, 'exact');
+  for (const [t, name] of [["da martedì 6 ottobre a domenica 11 aprile"], ['Dal 06/10/2026 al 11/04/2027'], ['Dal 6 ottobre, fino all’11 aprile 2027'], ['', 'I colori del fiume | 6 ottobre 2026 – 11 aprile 2027']]) check(`the same, written «${name || t}»`, read(two, t, name), 'period');
+  check('extended: three dates, a short first day, and the new last day in the text', read([day('2025-12-20', '13:00', '18:00'), day('2026-10-11'), day('2027-02-07')], 'Fino al 7 febbraio 2027'), 'period');
+
+  const silent = doc(of(two, 'Cento opere.'));
+  check('the text says no period: in the queue, with a flag to read and without a next date', [silent.quality.review_flags, silent.quality.requires_review, silent.series.next_occurrence, silent.occurrences.length, published(silent)], [['period_or_repeats_unclear'], true, null, 2, [false]]);
+  check('nor does a period that closes on another day, or two periods', [read(two, 'Dal 6 ottobre al 10 aprile 2027'), read(two, "Dal 6 ottobre all'11 aprile 2026"), read(two, "Dal 6 ottobre al 13 dicembre 2026, prorogata fino all'11 aprile 2027")], ['unclear', 'unclear', 'unclear']);
+  const evening = (...dates) => dates.map((x) => day(x, '18:00', '19:30'));
+  check('a period in the text of short dates is not certain either', read(evening('2026-10-25', '2026-11-22', '2026-12-13').slice(0, 2), 'Dal 25 ottobre al 22 novembre'), 'unclear');
+
+  check('two concerts 33 days apart are repeats', read([day('2026-11-01', '20:00', '21:00'), day('2026-12-04', '18:30', '19:30')], 'Al lume di candela.'), 'repeats');
+  check('three walks up to 168 days apart are repeats', read(evening('2026-04-18', '2026-10-03', '2026-11-22'), '18 aprile, 3 ottobre, 22 novembre 2026'), 'repeats');
+  check('two whole days in a row, a weekly course and a day alone are repeats', [read([day('2026-11-07'), day('2026-11-08')], "Dal 7 all'8 novembre"), read(['01', '08', '15', '22'].map((x) => day(`2026-10-${x}`)), 'Dal 1 al 22 ottobre'), read([day('2026-11-15')], 'Fino al 15 novembre')], ['repeats', 'repeats', 'repeats']);
+  check('and so is a market that comes back four times, two months apart', read(['2026-09-06', '2026-11-08', '2027-01-10', '2027-03-14'].map((x) => day(x)), 'Dal 6 settembre al 14 marzo'), 'repeats');
+  check('Phase 1.4: a series whose start cannot be read stops alone, as before', prepared([raw(Object.assign(of(two, 'x'), { utcStartDate: 'presto' }))]).report.start_unparseable.length, 1);
+  check('and their next date is the one of today', doc(of([day('2026-10-06'), day('2026-10-07')], 'Due giorni.')).series.next_occurrence, '2026-10-06T08:00:00.000Z');
+
+  const state = (over, now) => c.claim(prepared([raw(Object.assign({}, shown, over))]).items[0], now);
+  check('Phase 1.4: it is on until its last day', [state({}, '2027-01-01T00:00:00Z').action, state({}, '2027-04-12T00:00:00Z').action, state({}, '2027-04-30T00:00:00Z').action], ['process', 'ended', 'archived']);
+  check('T31: cancelled at source, it is cancelled whole', state({ isCanceled: true }, '2026-09-01T00:00:00Z').action, 'cancelled_at_source');
+  const before = doc(of(two, 'Cento opere.'));
+  const after = canonical(shown, undefined, RUN, before).doc;
+  check('a file written as a series keeps its identity when it becomes a period', [after.content_id === before.content_id, before.series !== null, after.series, after.occurrences, after.pilot.first_written_at], [true, true, null, null, before.pilot.first_written_at]);
+}
+
 console.log('Phase 2.1 — the identity of an event does not change');
 {
   const first = canonical(series('2026-09-25'));
