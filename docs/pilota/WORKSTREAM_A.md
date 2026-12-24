@@ -98,7 +98,7 @@ prova degli Actor, sezione 6). Gli id delle esecuzioni sono quelli delle sonde
 | Nodi Code della sezione 5, con i test | quelli di A2 FATTI, provati con dati inventati; gli altri DA COSTRUIRE | A2 (sezione 5); A3–A5 |
 | `staging_A_elenco` | PRESENTE per RomaTV, spento (16/11) | provato il 16/11 sulle versioni che hanno portato a quella esportata: 1341 (i controlli di `robots.txt` e 87 righe nuove), 1344 (righe già presenti), 1347 (una riga ricreata); 1348, sulla versione 2026-11-16.4 (la presa tenuta da un'altra corsa: attesa, poi presa; i nodi della presa sono gli stessi della versione esportata, a parte la riga `deferred_rows` di `recording-state.js`, che la presa non usa; la versione esportata aggiunge `deferred_rows` e toglie il riprovare ad «Aggiorna scheda», il tetto delle schede c'era già); 1350, sulla versione 2026-11-16.5 (una riga nuova con la scheda nuova, una ricreata con la scheda aggiornata, una cambiata, una seduta nuova vera); 1355, sulla versione esportata 2026-11-16.6, che ha i nodi Code di `main` dopo la #58, a parte l'orario, la scadenza di prova e il salvataggio delle corse riuscite (quattro cataloghi completi, sei sedute nuove). Il salto della fonte, con la presa tenuta oltre l'attesa, non è provato su n8n. Le corse riuscite non si salvano su n8n: ne resta il registro in `letture/` |
 | `staging_A_testo` | PRESENTE per i testi della piattaforma, spento (24/12) | una versione precedente provata il 24/12 su un Consiglio del V e uno del X (esecuzione 3883). Quella esportata non è mai stata eseguita in n8n: chiederebbe i testi alla fonte, ed è provata solo con i test. Il testo dall'audio è DA COSTRUIRE (A3) |
-| `staging_A_lettura` | PRESENTE come primo passo, spento (24/12) | la versione esportata provata il 24/12 su cinque parti di Consigli, una corsa ciascuna (esecuzioni 4036, 4038, 4041, 4042 e 4043). Sezione 5, «La lettura, primo passo» |
+| `staging_A_lettura` | PRESENTE come primo passo, spento (24/12) | la versione `e68b5c2f` provata il 24/12 su cinque parti di Consigli, una corsa ciascuna (esecuzioni 4036, 4038, 4041, 4042 e 4043); quella con la seconda scrittura su due di quelle parti (4049 e 4050); la sola verifica con le due domande due volte su una (4056 e 4058); tutto il flusso, con la risposta intera del servizio, su due (4079 e 4083). Quella esportata cambia ancora la maschera e i numeri della seconda scrittura, provati solo con i test. Sezione 5, «La lettura, primo passo» |
 | `staging_A_elementi` | DA COSTRUIRE | A5 |
 | `staging_A_avviso` | PRESENTE, acceso (16/11) | provato con un errore forzato; esportato in `workflows/` |
 | Fixture dei test | DA COSTRUIRE | byte e testi inventati (DEC-109), mai presi da una fonte |
@@ -524,17 +524,17 @@ testo. Questi numeri dicono solo che le frasi note sono coperte.
 
 Su frasi di uscita mai viste, provate una volta sola, ci sono tre numeri, che misurano cose diverse:
 - 33 su 98 e poi, aggiunte quelle all'elenco, 34 su 105 di un lotto nuovo fanno entrare testo. Il
-  builder le ha cercate apposta fuori dalle forme del nodo; un revisore, dopo aver letto il nodo, ne
-  ha trovate 18 su 28. Dicono quanto regge il nodo quando le parole non sono quelle previste, e che
-  aggiungere formule non basta.
-- 1 su 60 (53 non erano nell'elenco) fa entrare testo. Le ha scritte il revisore prima di leggere il
+  builder le ha cercate apposta fuori dalle forme del nodo; altre, scritte da chi il nodo l'aveva
+  letto, sono passate 18 volte su 28. Dicono quanto regge il nodo quando le parole non sono quelle
+  previste, e che aggiungere formule non basta.
+- 1 su 60 (53 non erano nell'elenco) fa entrare testo. Le ha scritte chi non aveva ancora letto il
   nodo. Dicono quanto il nodo copre il modo in cui una persona immagina che si fermi una seduta.
-- 10 su 45 di un lotto successivo dello stesso revisore, scritto prima di leggere il nodo corretto:
+- 10 su 45 di un lotto successivo della stessa mano, scritto prima di leggere il nodo corretto:
   8 pause chieste su 30 e 2 altre uscite su 15. Quattro delle 8 non hanno nessuna parola del
   fermarsi. Corretto il nodo ne restano 6, 7 senza punteggiatura, ma ora quelle frasi sono note.
 
 Nessuno dei tre è la quota in un'aula vera, che si misura solo su registrazioni ascoltate. Il verso
-opposto, dello stesso revisore: 4 riprese su 12 non riconosciute; 10 frasi di un dibattito normale su
+opposto, della stessa mano: 4 riprese su 12 non riconosciute; 10 frasi di un dibattito normale su
 40, e 7 su 15 in cui la seduta continua dopo una richiesta, che tolgono testo fino all'atto dopo.
 Quindici uscite note non si sentono ancora: il test le elenca (`sfugge`). Il nodo limita il danno:
 una ripresa dichiarata taglia dall'ultimo atto formale, e i minuti dubbi, compresa la fine di una
@@ -571,7 +571,42 @@ PROVVISORIE: le conferma l'owner, e un merge del coordinatore non vale come conf
   civico (gli stessi di sopra), con otto parole di seguito uguali alla trascrizione (i nomi dei suoi
   luoghi non contano) o con un nome dopo una carica o una parola come «cittadina», «famiglia»,
   «maestra»; del fatto scartato resta solo il motivo. Una nota, una spiegazione o un luogo che non
-  rispettano le stesse regole si tolgono, e il file lo dice;
+  rispettano le stesse regole si tolgono, e il file lo dice. Due nomi di via di fila, con «tra» ed
+  «e» in mezzo, non sono una copia nemmeno se fanno otto parole (4050): scelta PROVVISORIA;
+- un fatto scartato solo per parole copiate si scrive una seconda volta: una richiesta in più per
+  lettura, al primo modello, per tutti quelli che hanno posto fra gli otto. Il modello riceve
+  titolo, sintesi e luoghi, non la seduta. Il fatto resta scartato se il testo nuovo copia ancora o
+  viola un'altra regola, se cambiano i numeri o i mesi, se c'è un «non» in più o in meno, se compare
+  una via, una piazza o il numero romano di un Municipio che prima non c'era, o se la chiamata
+  fallisce. I numeri si confrontano per valore, in cifre o a parole: «2.500» e
+  «duemilacinquecento» sono lo stesso.
+  Altrimenti perde la sua nota, il secondo modello lo giudica sulla seduta e va in `da_rivedere`.
+  I fatti già tenuti non cambiano numero: quello scritto due volte va in coda e prende il primo mai
+  usato in quella lettura (CONTRATTI, sezione 7 A, «Identità»), anche se nella seduta viene prima;
+  la ripresa di una lettura salvata lascia i numeri che trova.
+  **Il codice non vede il resto**: due numeri scambiati fra loro, una richiesta che diventa una
+  decisione, un ente al posto di un altro, un luogo tolto, una negazione detta senza «non»
+  («un voto», «nessun voto»), un ordinale o una parte («il terzo lotto», «la metà»), «il doppio» o
+  «il triplo», un'unità di misura, un numero romano che non è di un Municipio, o
+  che sta con «MUNICIPIO» in maiuscolo o «Mun.». Al contrario «quinto Municipio» che diventa
+  «Municipio V» si scarta, anche se è lo stesso;
+- verso i modelli parte mascherato tutto, non solo la trascrizione: organo, titoli, sintesi, luoghi,
+  atti e note, in tutte e tre le richieste (CONTRATTI, sezione 6);
+- `riscrittura` dice quanti fatti sono stati riscritti e quanti tenuti; `null` vuol dire che la
+  richiesta non è partita, o che la corsa in cui è partita si è fermata prima di finire senza tenere
+  niente. La richiesta parte solo se la prima risposta ha lasciato 3.000 token del suo tetto di
+  12.000, quindi le risposte di una corsa non costano mai più dei due tetti di prima; l'entrata in
+  più è di circa 2.000 token (0,002 $). Aspetta al massimo 30 secondi: la corsa ne ha 300. Nelle
+  corse vere le seconde scritture sono due (4049 e 4079), un fatto ciascuna, riscritto e tenuto: sono
+  di prima che i numeri si leggessero per valore;
+- di chi non ha un incarico pubblico i modelli non devono scrivere chi è, nemmeno senza nome:
+  mestiere, parentela, storia, malattia, morte. Chi parla per un comitato, un'associazione o
+  un'impresa tiene quel ruolo (DEC-105), una scelta PROVVISORIA. Di un'intitolazione scrivono il
+  luogo, il giorno e che cosa cambia. Lo chiede il testo per i modelli (`prompts/CHANGELOG.md`), e il
+  codice non lo controlla;
+- «all'unanimità» si scrive solo se la trascrizione lo dice. Se nessuna riga della seduta aperta ha
+  quella parola, il fatto che la porta va in `da_rivedere`, anche quando la scrive solo il secondo
+  modello; da un atto escluso si toglie. Il codice non vede se è detta di un altro voto;
 - il controllo dei nomi è parziale. Va in `da_rivedere` il fatto con una maiuscola dentro la frase
   che non è di un luogo, di un ente noto o di un `luogo` intero del fatto, e quello con un `luogo`
   che può essere una persona: il motivo dice le parole e il campo in cui stanno. Un nome rimasto nel
@@ -591,6 +626,47 @@ PROVVISORIE: le conferma l'owner, e un merge del coordinatore non vale come conf
   si sente ciò che dice il titolo, e lo giudica anche il secondo modello; se il primo non lo dà, è il
   primo dei suoi segni e il fatto va fra quelli `da_rivedere`; il tratto dice se l'apertura o la
   ripresa è dichiarata o desunta, o se la seduta continua dalla parte prima;
+- per un atto votato al secondo modello basta il minuto dell'esito di quell'atto: il titolo può
+  sentirsi in un altro. «Minuto sbagliato» da solo vale «dubbio», e lo impone il codice; il minuto
+  giusto, se il modello lo dà, va in `da_rivedere`;
+- un particolare vero che si sente a un minuto che il fatto non ha non gli toglie niente. Il minuto
+  sta sempre in `verifica`; va anche in `da_rivedere` se dista più di 60 secondi da tutti quelli del
+  fatto e da quello giusto, o se il minuto è sbagliato e il modello non dice quello giusto. Oltre 5
+  minuti il particolare può essere di un'altra cosa, e l'esito è almeno «dubbio». Le due soglie sono
+  una scelta, non una misura;
+- questa regola allenta il controllo in tre punti: un particolare di un'altra cosa, detto entro 5
+  minuti, può passare per vero; l'esito del voto di un altro atto può passare per il suo; i minuti di
+  appoggio non li controlla più nessuno;
+- prima di giudicare il secondo modello risponde a due domande, una volta per la seduta e una per
+  titolo e sintesi: iniziato, ripreso o finito? già fatto, in corso o ancora da fare? Se le due
+  risposte non sono uguali il codice mette almeno «dubbio» e le scrive in `da_rivedere`; se titolo e
+  sintesi non ne parlano va bene. Le risposte sono del modello: se legge male la seduta, o sbaglia le
+  due nello stesso modo, il codice non lo vede;
+- la seconda verifica così fatta è stata provata due volte sulla stessa prima lettura, quella di
+  4050 (esecuzioni 4056 e 4058), con un tetto di 3.300 token di risposta: gli 8 esiti sono gli
+  stessi. I lavori «iniziati» ora sono smentiti, con la fase diversa; il fatto fermato a torto per
+  il suo minuto (40:55) è confermato. Riletta la trascrizione, 5 degli 8 fatti sono giusti: 4
+  passano, e 67:43 è smentito perché la sintesi ha una frase inesatta. Due giri su una seduta non
+  dicono che la verifica sia stabile, e la regola nasce dagli errori di questa stessa seduta. I
+  minuti in più erano in 7 e 6 fatti su 8: le soglie qui sopra vengono da lì;
+- poi, con le istruzioni di adesso, le sono stati dati errori messi apposta, con le attese scritte
+  prima. Dodici fatti falsi, uno sbaglio ciascuno: nessuno confermato, 11 smentiti e uno «dubbio»
+  (quello con i minuti di un altro punto). Cinque veri: tutti confermati. Sono 7 richieste
+  (4064-4068, 4070 e 4071), 0,19 $. Che cosa non dice questa prova:
+  - 8 falsi e 4 veri sono della seduta da cui è nata la regola. Gli altri sono di un'altra seduta, ma
+    con un argomento solo, 4 versioni false e una vera;
+  - i falsi li ha scritti chi ha scritto la regola, e i veri erano già stati confermati una volta
+    dallo stesso modello: che non fermi fatti veri mai visti non è provato;
+  - ogni richiesta è partita una volta. Le due domande hanno visto solo i due falsi sulla fase: gli
+    altri li ha visti il giudizio del modello, che nessun codice controlla;
+- le due corse vere di tutto il flusso (4079 e 4083, 0,1138 $) hanno dato 9 fatti: 6 confermati, 2
+  «dubbio», 1 smentito. Confrontati con il testo, 7 sono giusti e 2 hanno un particolare che il testo
+  non prova. Uno dei 2 era confermato: un nome storpiato dalla trascrizione, e una parola di
+  procedura che nel testo citato non c'è. Il secondo modello legge la stessa trascrizione, quindi un
+  nome sentito male non lo vede, e nessun codice lo cerca: farlo ascoltare è DA COSTRUIRE;
+- il tetto di otto fatti pesa. In una seduta letta due volte chi rilegge la trascrizione
+  trova almeno quattro argomenti mai usciti (05:06, 21:05-21:57, 22:48 e 34:19), e nessun file dice
+  che mancano: `atti_non_elencati` vale solo per i voti. Il passo dopo è questo;
 - una lettura o una verifica fallita non fa una seduta letta: scrive `lettura_errore__`, con lo
   stato HTTP, e ferma la corsa in errore, così parte l'avviso. Il tentativo si scrive prima di
   aprire la seduta (`lettura_tentativo__`), quindi conta anche se la corsa muore o il file non si
@@ -599,16 +675,29 @@ PROVVISORIE: le conferma l'owner, e un merge del coordinatore non vale come conf
   si salva con i suoi costi prima della seconda chiamata (`lettura__`): se fallisce la verifica, si
   rifà solo quella. Una chiamata partita senza dire quanto ha usato costa `null`; una rifiutata non
   costa;
+- un 429 parla del conto e non della seduta: vale per la lettura e per la verifica, e il tentativo
+  non conta. Nessun file si cancella: `lettura_attesa__`, con lo stesso numero di esecuzione, toglie
+  dal conto il suo `lettura_tentativo__`, e le sedute che hanno aspettato meno passano avanti. Se il
+  credito è finito (`insufficient_quota`) la corsa non chiede altro, finisce bene e scrive
+  `AVVISO_A_<ora>_credito_openai.json`, che dice di ricaricare: uno per corsa, finché il credito
+  manca. Con un limite di frequenza finisce in errore, così l'avviso parte lo stesso: scelta
+  PROVVISORIA. Dell'errore si salvano lo stato HTTP e i nomi che gli dà il servizio (`type` e
+  `code`), mai il messaggio. Se il credito finisce alla seconda scrittura, la verifica non si chiede
+  e alla corsa dopo si fa solo quella; i fatti che copiavano restano scartati. La lettura si rifà, e
+  si ripaga, solo quando erano tutti copie e non c'è niente da verificare. Tutto questo è provato
+  con risposte finte, mai con un 429 vero;
 - un fatto resta «bozza non verificata» anche quando il secondo modello lo conferma. Mancano il
   riscontro, la geografia, la coda e il merge della seconda verifica (DEC-042, punto 2). Il secondo
-  modello non è una prova: nelle cinque parti lette il 24/12 una volta ha scritto che un voto era
-  all'unanimità, che la trascrizione non dice, e un'altra ha dato per sbagliato un minuto giusto;
+  modello non è una prova. Una seduta letta due volte, con richieste diverse (4043 e 4050), ha 7
+  argomenti in comune su 8, e 4 cambiano giudizio. Riletta la trascrizione, dei 7 fatti confermati
+  almeno una volta nessuno è sbagliato; dei 5 confermati una volta sola, l'altra lettura 1 non l'ha
+  trovato, 2 li ha scritti male e 2 li ha fermati a torto la verifica, che non ha visto i due errori
+  veri («all'unanimità», e lavori «iniziati» e non ripresi);
 - la riga della registrazione resta in `confini_fissati`: la porta a `letta` la lettura completa.
 
 Non ci sono ancora: la chiamata dal testo a fine corsa; la presa; il costo di una corsa uccisa da n8n
-durante una chiamata; una seconda scrittura del fatto scartato solo per parole copiate; la lettura
-unita delle parti di una seduta (si leggono una alla volta, e un voto rifatto in una parte dopo non si
-vede); il confronto dei modelli (sezione 6).
+durante una chiamata; la lettura unita delle parti di una seduta (si leggono una alla volta, e un
+voto rifatto in una parte dopo non si vede); il confronto dei modelli (sezione 6).
 
 **Il riscontro (A4 e A5).** `novita_rispetto_agli_atti` di `SPECIFICA_VIDEO.md` (l'emendamento del
 16 settembre) vale `solo dal parlato` solo quando il fatto non compare in nessun atto e in nessuna notizia
@@ -780,13 +869,20 @@ A3:
   Ogni corsa di Apify, anche fallita, ha il suo file di costo (CONTRATTI, sezione 7 A,
   «Costi»), e nessuna richiesta porta cookie o un login.
 
-A4, primo passo (sezione 5): T-A4-01…T-A4-08 e T-A4-10…T-A4-12 in `tests/test_sitting_facts.js`,
+A4, primo passo (sezione 5): T-A4-01…T-A4-08 e T-A4-10…T-A4-18 in `tests/test_sitting_facts.js`,
 T-A4-09 in `tests/test_workflow_exports.js`, con sedute e risposte inventate:
 - T-A4-01 e T-A4-04 le due domande: recinti, forma stretta, che cosa vede il secondo modello.
 - T-A4-02, T-A4-03 e T-A4-10 i fatti che tengono, quelli scartati, gli atti votati ed esclusi.
 - T-A4-05 e T-A4-06 l'esito della verifica e una risposta che non è una risposta.
 - T-A4-07 i costi, anche quando la quantità non si conosce o la chiamata è rifiutata.
 - T-A4-08, T-A4-11 e T-A4-12 i file di una corsa, la ripresa dopo una verifica fallita, quale seduta.
+- T-A4-13 che cosa parte per i modelli: niente contatti e case, in nessun campo.
+- T-A4-15 la seconda scrittura: quando si chiede, che cosa riceve, quando il fatto resta scartato,
+  i numeri dei fatti che non cambiano, e i numeri delle parole letti per valore, anche davanti
+  all'apostrofo.
+- T-A4-16 «all'unanimità» che la trascrizione non dice.
+- T-A4-17 che cosa basta alla seconda verifica, e che cosa ne fa il codice.
+- T-A4-18 un 429 non è un tentativo; il flusso esportato, intero, con risposte 429 finte.
 - T-A4-09 il flusso esportato: le espressioni si eseguono su dati inventati.
 
 **Prove in staging** su n8n, con fonti vere e tutto privato: niente di queste prove entra nel

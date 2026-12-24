@@ -100,6 +100,8 @@ come R-C05 si applica dentro DEC-108.
   che tocca chi ci vive: reati con luogo, incidenti con feriti o chiusure, incendi,
   crolli, controlli con esiti, sgomberi, soccorsi rilevanti. Vanno a livello città
   (T) le operazioni senza luogo, i servizi e le campagne. Fuori dal Comune (F): esclusi.
+  Una persona sola fermata per un fatto minore, e un fatto in parte fuori dal Comune: DEC-055,
+  domande 4 e 5.
   I fatti senza esito e senza luogo (un controllo «a campione» senza risultati) non si
   pubblicano.
 - **R-C08 · Tempestività.** Si pubblica entro 48 ore dalla fonte primaria. Un fatto più

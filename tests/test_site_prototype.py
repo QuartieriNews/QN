@@ -140,6 +140,12 @@ def test_venue_collapses_above_three():
     assert [(r["venue"], len(r["events"])) for r in rows] == [("Teatro", 4), (None, 1), (None, 1), (None, 1)], rows
 
 
+def test_dec_054_the_dates_of_a_venue_stay_together_when_only_some_have_a_municipality():
+    # T-GEO-20
+    evs = [ev(f"v{i}", "za", ("V", None)[i % 2], venue="Teatro", start=f"2026-12-{25 + i}") for i in range(4)]
+    assert [(r["venue"], len(r["events"])) for r in section(evs)["rows"]] == [("Teatro", 4)]
+
+
 def test_two_venues_with_one_name_in_two_zones_stay_two():
     evs = [ev(f"{z}{i}", z, "V", venue="Parrocchia", start=f"2026-12-{25 + i}") for z in ("zb", None) for i in range(4)]
     assert [len(r["events"]) for r in section(evs, "municipality")["rows"]] == [4, 4]
@@ -176,6 +182,16 @@ def test_every_item_carries_its_zone_label():
     for item, label in ((ev("z1", "za", "V"), "Za"), (ev("m1", "zb", "V"), "Zb"), (ev("m2", None, "V", "municipality"), "Municipio V"),
                         (ev("c1", None, None, "city"), "Roma")):
         assert re.search(rf'<span class="tag( here)?">{label}</span>', b.event_li(item, ZONES, "za", REF)), label
+
+
+def test_dec_054_a_zone_in_two_municipalities_has_its_page_and_no_other():
+    # T-GEO-20: no municipality is known, so the item is under none, and no page says «Municipio None»
+    evs = [ev("a cavallo", "zb", None, "zone"), ev("quartiere", "zb", None, "neighbourhood"), ev("noto", "zb", "V")]
+    assert ids(section(evs, "zone", "zb")) == ["a cavallo", "noto", "quartiere"]
+    assert ids(section(evs, "municipality", "za")) == ["noto"] and levels(evs[:2], "za") == []
+    for shown, zone in ((evs, "zb"), (evs, "za"), (evs, "zc")):
+        assert not re.search(r"\b(None|null)\b", text(page(shown, zone))), zone
+    assert '<span class="tag">Zb</span>' in b.event_li(evs[0], ZONES, "za", REF)
 
 
 def test_no_date_in_the_past_and_every_date_has_its_year():
@@ -261,6 +277,19 @@ def test_dec_019_the_method_says_what_is_true_today():
         assert part in seen, part
 
 
+def test_dec_102_every_page_says_where_to_write():
+    six = "prati,centocelle,ostia,garbatella,monteverde,montesacro"
+    link = '<a href="mailto:info@quartierinews.it">info@quartierinews.it</a>'
+    with tempfile.TemporaryDirectory() as out:
+        build([], six, out)
+        for path in ["index.html"] + [os.path.join(z, "index.html") for z in six.split(",")]:
+            assert read(out, path).split("<footer>")[1].count(link) == 1, path
+        note = read(out, "index.html").split('id="metodo"')[1].split("</section>")[0]
+        assert note.count(link) == 1 and "chiedere di togliere una voce" in note, note
+        for said in (note.split("Per segnalare")[1].split("</p>")[0], b.REPORT):  # DEC-020: no time promised
+            assert not re.search(r"entro|subito|\bor[ae]\b|giorn|settiman|\d ?h\b", said), said
+
+
 def test_the_organiser_and_the_source_are_credited_dec_102():
     seen = text(page([ev("z1", "za", "V", organizer="Associazione inventata", url="https://www.facebook.com/events/1")]))
     assert "Organizza Associazione inventata · Fonte: Facebook" in seen, seen
@@ -342,6 +371,14 @@ def test_dec_108_every_source_is_named_linked_if_it_can_be_and_the_minute_is_of_
     assert 'href="https://example.org/a"' in html and 'href="https://example.org/b"' in html
     assert "Fonti: Testata A, minuto 42 , Testata B , Testata C " in text(html), text(html)
     assert "Commissione di prova · seduta dell’8 dicembre 2026" in text(html) and "Fonte: Testata inventata " in text(page([], news=[told("n", "za", "V")]))
+
+
+def test_dec_054_a_text_without_a_municipality_is_on_its_page_and_on_no_other():
+    # T-GEO-20
+    items = [told("a cavallo", "zb", None)]
+    assert sections_of(items, zone="zb") == [("zone", ["a cavallo"])] and sections_of(items, zone="za") == [] == sections_of(items, whole=True)
+    for zone in ZONES:
+        assert not re.search(r"\b(None|null)\b", text(page([], zone, items, items))), zone
 
 
 def test_a_malformed_item_is_left_out_and_counted_and_the_rest_is_built():
@@ -506,7 +543,7 @@ def test_dec_018_addresses_noindex_and_nothing_loaded():
             assert '<meta name="robots" content="noindex,' in html, path
             assert not re.search(r"<(link|script|img|iframe)\b|@import", html), path
             assert all(u.startswith("data:") for u in re.findall(r"url\(([^)]+)\)", html)), path
-            for href in re.findall(r'href="([^"#]+)"', html):
+            for href in set(re.findall(r'href="([^"#]+)"', html)) - {"mailto:" + b.CONTACT}:
                 here = os.path.join(out, os.path.dirname(path), href)
                 assert href.startswith("https://example.org/") or os.path.isfile(here), (path, href)
 
@@ -519,7 +556,7 @@ def test_one_file_with_every_page_inside():
         found = re.findall(r'\bid="([^"]+)"', html)
         assert len(found) == len(set(found)) and {"home", "ostia", "prati", "ostia-eventi", "metodo"} <= set(found), found
         assert all(re.fullmatch(r"[a-z0-9-]+", i) for i in found), found
-        for href in re.findall(r'href="([^"]+)"', html):
+        for href in set(re.findall(r'href="([^"]+)"', html)) - {"mailto:" + b.CONTACT}:
             assert href[1:] in found if href.startswith("#") else href.startswith("https://"), href
         assert html.count('class="skip"') == 3 and 'class="skip" href="#ostia-contenuto"' in html
         assert html.startswith("<!DOCTYPE html>") and html.count("<h1") == 3 and html.count("Esempi inventati.") == 1

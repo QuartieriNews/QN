@@ -847,14 +847,15 @@ check('the download keeps the run_limit the reading passes', runLimit({ run_limi
   const y = (nm) => node(nm).position[1];
   const into = (name) => Object.entries(L.connections).filter(([, v]) => (v.main || []).some((br) => (br || []).some((x) => x.node === name))).map(([k]) => k);
   // an expression of the export, run on invented data: `data` gives what $('node') has
-  const run = (v, json, data) => new Function('$', '$json', `return (${String(v).replace(/^=\{\{/, '').replace(/\}\}$/, '')});`)((nm) => ({ first: () => ({ json: data[nm] }), item: { json: data[nm] }, all: () => data[nm].map((x) => ({ json: x })) }), json);
+  const run = (v, json, data) => new Function('$', '$json', `return (${String(v).replace(/^=\{\{/, '').replace(/\}\}$/, '')});`)((nm) => ({ isExecuted: nm in data, first: () => ({ json: data[nm] }), item: { json: data[nm] }, all: () => data[nm].map((x) => ({ json: x })) }), json);
   const cond = (nm, json, data) => !!run(node(nm).parameters.conditions.conditions[0].leftValue, json, data);
   const raw = (nm, json, data) => JSON.parse(run(node(nm).parameters.jsonOutput, json, data));
   const codes = L.nodes.filter((n) => n.type === 'n8n-nodes-base.code');
-  check('T-A4-09 lettura: its four Code nodes are sitting-facts.js', codes.length === 4 && codes.every((n) => n.parameters.mode === 'runOnceForEachItem' && n.parameters.jsCode === fs.readFileSync(path.join(CODE, 'sitting-facts.js'), 'utf8')));
+  check('T-A4-09 lettura: its five Code nodes are sitting-facts.js', codes.length === 5 && codes.every((n) => n.parameters.mode === 'runOnceForEachItem' && n.parameters.jsCode === fs.readFileSync(path.join(CODE, 'sitting-facts.js'), 'utf8')));
   const http = L.nodes.filter((n) => n.type === 'n8n-nodes-base.httpRequest');
-  check('T-A4-09 lettura: it asks OpenAI alone, twice, never again on its own; both calls fit in a run', http.map((n) => n.name).sort().join() === 'Prima AI: legge,Seconda AI: rilegge' &&
-    http.every((n) => n.parameters.url === 'https://api.openai.com/v1/chat/completions' && !n.retryOnFail && n.onError === 'continueRegularOutput' && n.parameters.options.timeout <= 110000 && run(n.parameters.jsonBody, { body: { a: 1 } }) === '{"a":1}'));
+  check('T-A4-09 lettura: it asks OpenAI alone, twice and once more to write again, never again on its own; the calls fit in a run', http.map((n) => n.name).sort().join() === 'Prima AI: legge,Prima AI: riscrive,Seconda AI: rilegge' &&
+    http.reduce((s, n) => s + n.parameters.options.timeout, 0) <= 250000 &&
+    http.every((n) => n.parameters.url === 'https://api.openai.com/v1/chat/completions' && !n.retryOnFail && n.onError === 'continueRegularOutput' && run(n.parameters.jsonBody, n.name === 'Prima AI: riscrive' ? { rewrite: { a: 1 }, body: { b: 1 } } : { body: { a: 1 }, rewrite: { b: 1 } }) === '{"a":1}'));
   const drives = L.nodes.filter((n) => n.type === 'n8n-nodes-base.googleDrive');
   check('T-A4-09 lettura: it reads originali/ and letture/, never temporanei/, writes letture/ and costi/, and deletes and changes nothing', !/temporanei/.test(JSON.stringify(L.nodes.filter((n) => n.type !== 'n8n-nodes-base.code'))) &&
     drives.map((n) => `${n.name}:${n.parameters.operation || n.parameters.searchMethod || 'upload'}`).sort().join() === 'Cerca file:query,Salva file giudizi:upload,Salva file lettura:upload,Salva file tentativo:upload,Scarica lettura:download,Scarica seduta:download');
@@ -874,17 +875,127 @@ check('the download keeps the run_limit the reading passes', runLimit({ run_limi
     cond('Lettura già fatta?', {}, { Scelta: { next: { reading_id: 'f1' } } }) && !cond('Lettura già fatta?', {}, { Scelta: { next: { reading_id: null } } }) && out('Lettura già fatta?', 0).join() === 'Scarica lettura' && out('Lettura già fatta?', 1).join() === 'Prepara lettura' &&
     cond('Da leggere?', { ask: 'lettura' }) && !cond('Da leggere?', { ask: 'verifica' }) && out('Da leggere?', 0).join() === 'Prima AI: legge' && out('Da leggere?', 1).join() === 'Seconda AI: rilegge');
   const facts = raw('Prepara fatti', { answer: 1 }, { Domanda: { a: 1, stage: 'read' } });
-  const judged = (ask) => raw('Prepara giudizi', { v: 1 }, { Domanda: { ask, from: 'Domanda' }, Fatti: { from: 'Fatti' } });
+  const judged = (ask, more) => raw('Prepara giudizi', { v: 1 }, Object.assign({ Domanda: { ask, from: 'Domanda' }, Fatti: { from: 'Fatti' } }, more));
   check('T-A4-09 lettura: the answer of a model goes to sitting-facts.js whole, with what came before it', JSON.stringify(facts) === JSON.stringify({ a: 1, stage: 'facts', answer: { answer: 1 } }) &&
     [judged('lettura'), judged('verifica')].every((x, i) => x.from === ['Fatti', 'Domanda'][i] && x.stage === 'verdict' && x.answer.v === 1) && val('Senza giudizi', 'stage') === 'verdict' && node('Senza giudizi').parameters.includeOtherFields === true);
-  check('T-A4-09 lettura: the first costs are saved before the second model is asked, and it is asked only when there is something to check', out('Fatti').join() === 'Un file lettura,Da controllare?' && y('Un file lettura') < y('Da controllare?') &&
+  check('T-A4-09 lettura: the first costs are saved before the second model is asked, and it is asked only when there is something to check', out('Fatti').join() === 'Un file lettura,Da riscrivere?' && y('Un file lettura') < y('Da controllare?') &&
     cond('Da controllare?', { body: {} }) && !cond('Da controllare?', { body: null }) && out('Da controllare?', 0).join() === 'Seconda AI: rilegge' && out('Da controllare?', 1).join() === 'Senza giudizi' && into('Giudizi').sort().join() === 'Prepara giudizi,Senza giudizi');
+  check('T-A4-15 lettura: the second writing is asked after the first costs are saved, its own are saved before the check, and the check reads what came out of it', y('Un file lettura') < y('Da riscrivere?') && cond('Da riscrivere?', { rewrite: {} }) && !cond('Da riscrivere?', { rewrite: null, body: {} }) &&
+    out('Da riscrivere?', 0).join() === 'Prima AI: riscrive' && out('Da riscrivere?', 1).join() === 'Da controllare?' && out('Prima AI: riscrive').join() === 'Prepara riscritti' && out('Prepara riscritti').join() === 'Riscritti' && out('Riscritti').join() === 'Un file lettura,Da controllare?' &&
+    JSON.stringify(raw('Prepara riscritti', { answer: 1 }, { Fatti: { a: 1, stage: 'facts' } })) === JSON.stringify({ a: 1, stage: 'rewritten', answer: { answer: 1 } }) && judged('lettura', { Riscritti: { from: 'Riscritti' } }).from === 'Riscritti');
   check('T-A4-09 lettura: a failure ends the run in error, so that the alert goes, after its files are saved', out('Giudizi').join() === 'Un file giudizi,Errore?' && y('Un file giudizi') < y('Errore?') && cond('Errore?', { error: 'x' }) && !cond('Errore?', { error: null }) &&
     out('Errore?', 0).join() === 'Ferma con errore' && out('Errore?', 1).length === 0 && node('Ferma con errore').type === 'n8n-nodes-base.stopAndError' && node('Ferma con errore').parameters.errorMessage === '={{ $json.error }}');
   check('T-A4-09 lettura: every file goes in its own folder', ['tentativo', 'lettura', 'giudizi'].every((w) => out(`Un file ${w}`).join() === `Testo file ${w}` && out(`Testo file ${w}`).join() === `File ${w}` && out(`File ${w}`).join() === `Salva file ${w}` &&
     ['name:n', 'folder:FC', 'text:{\n "a": 1\n}\n'].every((x) => { const [k, v] = [x.slice(0, x.indexOf(':')), x.slice(x.indexOf(':') + 1)]; return run(val(`Testo file ${w}`, k), { files: { name: 'n', folder: 'costi', body: { a: 1 } } }, { Inizio: { folders: { costi: 'FC', letture: 'FL' } } }) === v; }) &&
     run(node(`Salva file ${w}`).parameters.folderId.value, {}, { [`Testo file ${w}`]: { folder: 'FC' } }) === 'FC'));
   check('T-A4-09 lettura: it moves no row, and the export has no trial in it', !L.nodes.some((n) => n.type === 'n8n-nodes-base.dataTable') && val('Inizio', 'only') === '={{ [] }}' && val('Inizio', 'prova_fino') === '');
+}
+
+// T-A4-18: the whole export of staging_A_lettura, run node by node on a Drive in memory (its own
+// expressions, conditions, links and Code nodes), with the answers of the service given one by one.
+// No call leaves; the sittings and the answers are invented (DEC-109).
+{
+  const L = load('staging_A_lettura');
+  const LINE = 'La fontana di largo Inventato torna in funzione da lunedì prossimo dopo i lavori';
+  const text = `[01:00] MARCA ${LINE}\n[02:15] approvato\n`;
+  const rules = /BOUNDARY_RULES = '([^']+)'/.exec(fs.readFileSync(path.join(CODE, 'sitting-facts.js'), 'utf8'))[1];
+  const [A, B] = ['romatv:00000000-0000-4000-8000-000000000001', 'romatv:00000000-0000-4000-8000-000000000002'];
+  const key = (ref) => ref.replace(':', '__');
+  const F = new Function(`return (${String(L.nodes.find((n) => n.name === 'Inizio').parameters.assignments.assignments.find((a) => a.name === 'folders').value).replace(/^=\{\{|\}\}$/g, '')})`)();
+  let clock = Date.parse('2026-12-01T00:00:00Z');
+  const drive = (copies = 1) => {
+    const files = [];
+    const put = (folder, name, body) => { clock += 1000; const at = new Date(clock).toISOString(); files.push({ id: `f${files.length}`, folder, name, text: body, createdTime: at, modifiedTime: at }); };
+    for (const ref of [A, B]) put(F.originali, `seduta__${key(ref)}.json`, JSON.stringify({ recording_ref: ref, organo: 'Consiglio inventato', municipality_code: 'V', regole_confine: rules, confine: { aperta: [], da_ascoltare: [], atti: [] }, testo: text }));
+    return { files, put, copies };
+  };
+  /** One run. `answers` are the responses of the service in order; 'dies' kills the run while it waits. */
+  const play = (D, id, only, answers) => {
+    const [data, calls, before] = [{}, [], D.files.length];
+    const evaluate = (v, item, i) => (/^=\{\{/.test(v) ? new Function('$', '$json', '$binary', `return (${v.replace(/^=\{\{/, '').replace(/\}\}$/, '')});`)((nm) => ({ isExecuted: nm in data, first: () => data[nm][0], item: (data[nm] || [])[i], all: () => data[nm] }), item.json, item.binary) : v);
+    const http = (n, item, i) => {
+      calls.push([n.name, JSON.parse(evaluate(n.parameters.jsonBody, item, i))]);
+      const r = answers.shift();
+      if (r === 'dies') throw new Error('dies');
+      const o = ((n.parameters.options.response || {}).response) || {};
+      if (r.statusCode >= 400 && !o.neverError) return { error: { message: `${r.statusCode} - ${JSON.stringify(JSON.stringify(r.body))}`, status: r.statusCode, code: 'ERR_BAD_REQUEST' } };
+      return o.fullResponse ? JSON.parse(JSON.stringify(r)) : r.body;
+    };
+    const kinds = {
+      set: (n, item, i) => (n.parameters.mode === 'raw' ? JSON.parse(evaluate(n.parameters.jsonOutput, item, i)) : Object.assign({}, n.parameters.includeOtherFields ? item.json : {}, Object.fromEntries(n.parameters.assignments.assignments.map((a) => [a.name, n.name === 'Inizio' && a.name === 'only' ? only : evaluate(a.value, item, i)])))),
+      code: (n, item) => { const $input = { item: { json: JSON.parse(JSON.stringify(item.json)) } }; return new Function('$input', '$json', '$execution', 'require', n.parameters.jsCode)($input, $input.item.json, { id }, require).json; },
+      httpRequest: http,
+      stopAndError: (n, item, i) => { throw new Error(evaluate(n.parameters.errorMessage, item, i)); },
+      extractFromFile: (n, item) => ({ data: JSON.parse(item.binary.data.text) }),
+    };
+    const many = {
+      splitOut: (n, items) => items.flatMap((x) => x.json[n.parameters.fieldToSplitOut].map((json) => ({ json }))),
+      convertToFile: (n, items) => items.map((x, i) => ({ json: {}, binary: { data: { fileName: evaluate(n.parameters.options.fileName, x, i), text: x.json[n.parameters.sourceProperty] } } })),
+      googleDrive: (n, items) => {
+        const p = n.parameters;
+        if (p.operation === 'download') return items.map((x, i) => ({ json: {}, binary: { data: { text: D.files.find((f) => f.id === evaluate(p.fileId.value, x, i)).text } } }));
+        // Drive's «name contains» is on the start of the name
+        if (p.queryString) { const asked = [...evaluate(p.queryString, items[0], 0).matchAll(/'([^']+)' in parents and \(?((?:name contains '[^']+'(?: or )?)+)/g)].map((q) => [q[1], [...q[2].matchAll(/contains '([^']+)'/g)].map((x) => x[1])]); return D.files.filter((f) => asked.some(([folder, starts]) => f.folder === folder && starts.some((s) => f.name.startsWith(s)))).map((json) => ({ json })); }
+        // a save that is tried again: Drive did it each time
+        for (let c = 0; c < D.copies; c += 1) items.forEach((x, i) => D.put(evaluate(p.folderId.value, x, i), evaluate(p.name, x, i), x.binary.data.text));
+        return items.map(() => ({ json: {} }));
+      },
+    };
+    const go = (name, items) => {
+      const n = L.nodes.find((x) => x.name === name);
+      const kind = n.type.split('.').pop();
+      const input = n.executeOnce ? items.slice(0, 1) : items;
+      let outs;
+      if (kind === 'if') { const yes = input.map((x, i) => !!evaluate(n.parameters.conditions.conditions[0].leftValue, x, i)); outs = [true, false].map((v) => input.filter((x, i) => yes[i] === v)); data[name] = input; } else {
+        const made = kind === 'scheduleTrigger' ? [{ json: {} }] : many[kind] ? many[kind](n, input) : input.map((x, i) => ({ json: kinds[kind](n, x, i) }));
+        outs = [made.length || !n.alwaysOutputData ? made : [{ json: {} }]];
+        data[name] = outs[0];
+      }
+      // executionOrder v1: a branch to its end, the highest first
+      ((L.connections[name] || {}).main || []).forEach((to, o) => { if ((outs[o] || []).length) for (const t of to.slice().sort((a, b) => L.nodes.find((x) => x.name === a.node).position[1] - L.nodes.find((x) => x.name === b.node).position[1])) go(t.node, outs[o]); });
+    };
+    let error = null;
+    try { go('Ogni 2 ore', []); } catch (e) { error = e.message; }
+    const written = D.files.slice(before);
+    const names = written.map((f) => f.name.replace(key(A), 'A').replace(key(B), 'B').replace(/\d{8}T\d{6}Z/, 'ORA').replace(/\.json$/, ''));
+    return { error, asked: calls.map(([nm]) => nm), names, costs: names.filter((x) => x.startsWith('costo_')).length, files: names.filter((x) => !x.startsWith('costo_')), written, body: (start) => JSON.parse((written.find((f) => f.name.startsWith(start)) || { text: '{}' }).text) };
+  };
+  const good = (value) => ({ statusCode: 200, headers: {}, body: { choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(value) } }], usage: { prompt_tokens: 1000, completion_tokens: 200 } } });
+  const refused = (type, code) => () => ({ statusCode: 429, headers: { 'x-request-id': 'SEGNO' }, body: { error: { message: `SEGNO ${LINE}`, type, param: null, code } } });
+  const [credit, limit] = [refused('insufficient_quota', 'credit_balance_exhausted'), refused('tokens', 'rate_limit_exceeded')];
+  const fact = (sintesi) => ({ titolo: 'Riapre la fontana del quartiere', sintesi, luoghi: [], evidenza: ['01:00'], principale: '01:00', tipo: 'altro', qualita: 'media', nota: '' });
+  const OURS = 'Secondo l’assessore l’acqua tornerà la settimana seguente.';
+  const read = (...more) => good({ fatti: [fact(OURS)].concat(more.map(fact)), atti_esclusi: [] });
+  const same = { seduta: 'non si dice', frase: 'non si dice' };
+  const checked = (...n) => good({ giudizi: n.map((x) => ({ n: x, fase: same, tempo: same, esito: 'confermato', motivi: [], minuto_giusto: '', altri_minuti: [], spiegazione: '' })), atti_mancanti: [] });
+  const [READ, AGAIN, CHECK] = ['Prima AI: legge', 'Prima AI: riscrive', 'Seconda AI: rilegge'];
+  const eq = (name, got, wanted) => check(`T-A4-18 lettura: ${name}`, JSON.stringify(got) === JSON.stringify(wanted), JSON.stringify(got));
+  const runs = (D, from, n, only, answer) => Array.from({ length: n }, (_, i) => play(D, from + i, only, [answer()]));
+  const NOTICE = 'AVVISO_A_ORA_credito_openai';
+  const clean = (rs) => !/SEGNO|MARCA|fontana di largo/.test(JSON.stringify(rs.map((r) => [r.error, r.written.map((f) => f.text)])));
+
+  { const D = drive(); const r = play(D, 1, [A], [read(), checked(1)]);
+    eq('a run that goes well', [r.error, r.asked, r.costs, r.files], [null, [READ, CHECK], 4, ['lettura_tentativo__A_1', 'lettura__A_1', 'fatti__A']]); }
+  { const D = drive(); const r = runs(D, 1, 4, [A], () => credit()); const last = play(D, 5, [A], [read(), checked(1)]); const note = r[0].body('AVVISO_A_');
+    eq('no credit for the reader: the run ends well after that call, four times, and the sitting is read when there is some', [r.map((x) => [x.error, x.asked, x.costs]), last.error, last.files], [Array(4).fill([null, [READ], 0]), null, ['lettura_tentativo__A_5', 'lettura__A_5', 'fatti__A']]);
+    eq('it leaves the attempt given back and a notice that says what to do', [r[0].files, last.body('lettura_tentativo__').tentativo, /ricarica il credito/.test(note.che_cosa_fare)], [['lettura_tentativo__A_1', 'lettura_attesa__A_1', NOTICE], 1, true]);
+    eq('the error has the names of the service, never its message or the sitting', [r[0].body('lettura_attesa__').errore, note.errore, clean(r)], [...Array(2).fill('lettura: nessuna risposta: HTTP 429 insufficient_quota credit_balance_exhausted'), true]); }
+  { const D = drive(); const r = runs(D, 1, 4, [A], () => limit());
+    eq('a limit of frequency is no attempt either; it is told as an error, without the notice on the credit', [r.map((x) => [x.error, x.asked.length]), r[3].files, clean(r)], [Array(4).fill([`lettura: nessuna risposta: HTTP 429 tokens rate_limit_exceeded (questo tentativo non conta, ${A})`, 1]), ['lettura_tentativo__A_4', 'lettura_attesa__A_4'], true]); }
+  { const D = drive(); const r = runs(D, 1, 3, [A], () => 'dies'); const last = play(D, 4, [A], []);
+    eq('a run that dies during the call counts: after three nothing is asked', [r.map((x) => x.files), last.asked, last.error], [[1, 2, 3].map((n) => [`lettura_tentativo__A_${n}`]), [], `tentativi finiti, le sedute aspettano una persona: ${A}`]); }
+  { const D = drive(5); const r = ['dies', credit(), 'dies'].map((x, i) => play(D, i + 1, [A], [x])); const last = play(D, 4, [A], [read(LINE), good({ fatti: [Object.assign({ n: 1 }, fact(OURS))] }), limit()]); const end = play(D, 5, [A], [checked(1, 2)]);
+    eq('every file five times in Drive: each run is one attempt or none, and the last reading of a run is checked', [r.map((x) => x.asked.length), [r[2], last, end].map((x) => x.body('lettura_tentativo__').tentativo), end.asked, end.error, end.body('fatti__').fatti.length, play(D, 6, [A], []).asked], [[1, 1, 1], [2, 3, 3], [CHECK], null, 2, []]); }
+  for (const [what, no, error] of [['no credit', credit, null], ['a limit', limit, `verifica: nessuna risposta: HTTP 429 tokens rate_limit_exceeded (questo tentativo non conta, ${A})`]]) {
+    const D = drive(); const first = play(D, 1, [A], [read(), no()]); const r = runs(D, 2, 3, [A], () => no()); const last = play(D, 5, [A], [checked(1)]);
+    eq(`${what} for the check: the reading is kept and paid once, and only the check is asked again`, [first.asked, first.costs, [first, ...r].map((x) => x.error), r.map((x) => [x.asked, x.costs]), last.asked, last.costs, last.files, clean(r)], [[READ, CHECK], 2, Array(4).fill(error), Array(3).fill([[CHECK], 0]), [CHECK], 2, ['lettura_tentativo__A_5', 'fatti__A'], true]);
+  }
+  { const D = drive(); const r = runs(D, 1, 3, [A, B], () => credit());
+    eq('one sitting a run, and the one that waits does not stop the next', [r.map((x) => x.asked.length), r.map((x) => x.files[0])], [[1, 1, 1], ['lettura_tentativo__A_1', 'lettura_tentativo__B_2', 'lettura_tentativo__A_3']]); }
+  { const D = drive(); const r = play(D, 1, [A], [read(LINE), credit()]); const last = play(D, 2, [A], [checked(1)]);
+    eq('no credit for the second writing: the check is not asked; then only the check, and the file says that it failed', [r.asked, r.error, r.files, last.asked, last.body('lettura_tentativo__').tentativo, last.body('fatti__').riscrittura], [[READ, AGAIN], null, ['lettura_tentativo__A_1', 'lettura__A_1', 'lettura__A_1', 'lettura_attesa__A_1', NOTICE], [CHECK], 1, { chiesti: 1, tenuti: 0, errore: 'nessuna risposta: HTTP 429 insufficient_quota credit_balance_exhausted' }]); }
+  { const D = drive(); const copies = () => good({ fatti: [fact(LINE)], atti_esclusi: [] }); const r = play(D, 1, [A], [copies(), credit()]); const last = play(D, 2, [A], [copies(), good({ fatti: [Object.assign({ n: 0 }, fact(OURS))] }), checked(1)]);
+    eq('the same when every fact copied: there is nothing to check, so the reading is asked again', [r.asked, r.error, r.files, last.asked, last.error], [[READ, AGAIN], null, ['lettura_tentativo__A_1', 'lettura_attesa__A_1', NOTICE], [READ, AGAIN, CHECK], null]); }
 }
 
 // The canonical write of channel C (code-nodes/canonical-write.js; workflows/README.md, «The

@@ -1,8 +1,11 @@
 # DEC-055 — Notizie: la regola che unisce due articoli, dopo la prova
 
-Status: OPEN (24 dicembre 2026, coordinatore) — `OWNER_DECISION_REQUIRED`
-Blocks: l'avvio in esercizio del raggruppamento (B-R2, `docs/pilota/B_RAGGRUPPAMENTO.md`, sezione 9) e
-quindi ogni notizia pubblicabile. La PR del codice e la prova in staging vanno avanti.
+Status: DECIDED (24 dicembre 2026, owner nella sessione del coordinatore, sulle opzioni poste dal
+coordinatore): **1B, 2B, 3B, 4A e 5B**.
+Che cosa è «minore» (domanda 4) lo dice DEC-060.
+Supersedes in part: DEC-039, punto 2 (domande 1, 2 e 3), e DEC-034, solo per R-C07 (domande 4 e 5).
+Blocks: l'avvio in esercizio del raggruppamento (B-R2, `docs/pilota/B_RAGGRUPPAMENTO.md`, sezione 9), finché il
+codice non segue queste scelte e il traguardo della domanda 3 non è raggiunto.
 Si affianca a DEC-039, punto 2, e a DEC-043, che chiedono questa scelta all'owner «sui numeri».
 
 Question: cinque scelte che la prova ha fatto vedere.
@@ -94,9 +97,9 @@ A. **Mai una notizia da sola:** conta solo nei numeri di un'operazione. In un qu
 B. **Sì, come oggi, se la fonte è ufficiale;** in più senza nome, età e indirizzo.
 
 Claude recommendation: A. Nella settimana i casi sono 3, tutti fuori dal Comune e nessuno pubblicabile.
-Oggi su `main` né il codice né il prompt hanno questa regola. Fino alla risposta la PR del raggruppamento
-terrà questi fatti non pubblicabili, solo in staging e in via provvisoria (DEC-049, punto 5), e proporrà
-che cosa è «minore»; l'owner lo conferma.
+Quando la domanda è stata posta, su `main` né il codice né il prompt avevano questa regola: la PR del
+raggruppamento l'ha portata in via provvisoria, solo in staging (DEC-049, punto 5). Che cosa è «minore» lo
+conferma l'owner.
 
 ## 5. Un fatto in parte fuori dal Comune
 
@@ -111,18 +114,38 @@ B. **Esce, se è certo che almeno un luogo è nel Comune:** la voce racconta que
 Claude recommendation: B, ma solo quando la geografia è nel flusso e il luogo nel Comune è verificato. Fino ad
 allora A, che la PR del raggruppamento segue in via provvisoria (DEC-049, punto 5).
 
+Owner's words, 24 dicembre 2026:
+- Domanda 1. Fra «Quartiere e un dettaglio» (consigliata), «Basta il quartiere» e «Come oggi» l'owner ha scelto
+  «Basta il quartiere», così descritta: «Stesso quartiere, tipo e date. 13 unioni, tutte giuste; ne perde meno
+  negli altri periodi, ma rischia di più di unire due notizie diverse. La preferisce chi ha controllato la
+  misura.» **Non è il consiglio di Claude, che era C.**
+- Domande 2–5. «Sì, tutti e quattro» a questi quattro punti: «Se i fatti simili sono più di dieci, l'articolo
+  resta in dubbio solo se fra gli esclusi c'è lo stesso luogo o un dettaglio uguale»; «Il traguardo «dubbi sotto
+  il 10%» vale solo per i comunicati ufficiali»; «Una persona sola fermata per un fatto minore non diventa mai
+  una notizia»; «Un fatto in parte fuori Roma esce solo se almeno un luogo è certo nel Comune, e solo quando il
+  controllo geografico è nel flusso».
+
+Letture del coordinatore, che l'owner conferma o cambia:
+- Il segnale dei nomi (DEC-040) resta, come dice la domanda 1 per tutte e tre le opzioni.
+- Le prime 60 unioni circa si controllano una per una, e poi la regola si riguarda (testo della domanda 1).
+- Finché la geografia non è nel flusso, un fatto in parte fuori dal Comune non esce.
+- Che cosa è «minore» è scritto nel prompt della scheda (`prompts/NOTIZIE_SCHEDA.md`, `FATTO_MINORE`), e l'owner
+  lo conferma.
+
 Impact:
+- Oggi su `main` le domande 1 e 2 seguono ancora A. Un fatto minore, o in parte fuori dal Comune, è già fermo
+  (`groupingAllows`).
+- Con 1B e 2B i fatti ufficiali in dubbio nella prova sono 3 su 17. Il traguardo della domanda 3 ne ammette al
+  più 1, quindi non è ancora raggiunto.
 - 1 e 2 cambiano `REGOLE` e la regola della lista in `code-nodes/news-group.js` con i loro test, e
   `docs/pilota/B_RAGGRUPPAMENTO.md`, sezione 5. Le risposte già salvate si riusano: nessuna spesa.
 - 1 (B o C), 2 (B) e 3 (B o C) cambiano DEC-039, punto 2, che riceve il rimando.
-- 4 chiede un campo nella scheda che dica se il fatto riguarda una persona sola ed è minore. Se l'owner
-  sceglie A, o B con i limiti in più, DEC-034 e R-C07 ricevono il rimando.
-- 5: con A o con B, DEC-034 e R-C07 ricevono il rimando. B chiede anche che la geografia guardi i luoghi uno
+- 4: il campo nella scheda c'è già (`fatto_minore`). DEC-034 e R-C07 ricevono il rimando.
+- 5: DEC-034 e R-C07 ricevono il rimando. B chiede anche che la geografia guardi i luoghi uno
   per uno, e cambia il segnale `nel_comune` della scheda e il controllo in `code-nodes/news-group.js`.
-- Qualunque sia la scelta, prima della pubblicazione servono almeno quattro cose che oggi mancano e che
-  nessuna di queste opzioni sostituisce: il filtro dei fatti fuori dal Comune (R-C07), la geografia nel
-  flusso, il passo che scrive la notizia, e la seconda verifica (DEC-042).
+- Prima della pubblicazione servono almeno tre cose che oggi mancano: la geografia nel flusso, il passo che
+  scrive la notizia, e la seconda verifica (DEC-042).
 - Nessun cambio a gazetteer, n8n di produzione, lane gate o CI.
 
-Decided by: — · Date: — · Affected components: canale B del pilota, `code-nodes/news-group.js`,
+Decided by: owner · Date: 24 dicembre 2026 · Affected components: canale B del pilota, `code-nodes/news-group.js`,
 `docs/pilota/B_RAGGRUPPAMENTO.md` (sezioni 5 e 8), DEC-034, DEC-039 (punto 2), DEC-043.
