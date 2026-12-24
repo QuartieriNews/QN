@@ -130,6 +130,7 @@ console.log('geography and Roma Today, DEC-025 rule 2');
   const webV = Object.assign({}, web, { geography: { municipality_code: 'V', publication_zone_id: 'centocelle', geo_verification_status: 'human_verified' } });
   const v = mergeDuplicateEvents([webV, cul]).find((d) => d.content_id === 'w1');
   check('a human_verified geography takes no location evidence and is not recalculated', [v.event.latitude, v.pilot.geo_recompute, v.geography.publication_zone_id], [null, undefined, 'centocelle']);
+  check('and says which place the copy gives', v.pilot.merge_about.geo_verified_conflict.map((x) => Object.keys(JSON.parse(x))), [['venue', 'address', 'latitude', 'longitude']]);
   check('different evidence sends it to the queue', [v.quality.review_flags.includes('geo_verified_conflict'), v.quality.requires_review], [true, true]);
 }
 
@@ -356,6 +357,33 @@ console.log('third Codex review of #30: long Roman numerals, review ownership, r
   const merged = mergeDuplicateEvents([fbOld, lead]).find((d) => d.content_id === 'qn:roma:evt:facebook:6');
   check('the lead\'s time replaces the element\'s', merged.event.start_at_utc, '2026-11-14T18:30:00Z');
   check('and the element\'s own time comes back when the pair splits', mergeDuplicateEvents([merged])[0].event.start_at_utc, '2026-11-14T18:00:00Z');
+}
+
+console.log('an element a person discarded in the queue, or removed on request (review-queue.js; DEC-102; DEC-025 rule 4)');
+{
+  const of = (id, type, title, more) => ev(id, type, title, '2026-11-14T15:00:00Z', Object.assign({ event: { start_at_utc: '2026-11-14T15:00:00Z', venue: 'Sala Esempio' }, quality: { requires_review: false, reject_reason: null, review_flags: [] } }, more));
+  const a = of('qn:roma:evt:facebook:1', 'facebook_event', 'Festa di quartiere 2026');
+  const b = of('qn:roma:evt:web:b', 'web_page', 'Festa di quartiere 2026');
+  const off = (d) => Object.assign({}, d, { lifecycle: { status: 'discarded' } });
+  const [lead, dup] = mergeDuplicateEvents([a, b]);
+  const seen = (d) => [d.pilot.duplicate_of || null, d.quality.review_flags, d.quality.requires_review];
+  const alone = mergeDuplicateEvents([off(lead), dup]);
+  check('its copy is a copy no more, and is asked before it comes out', alone.map(seen), [[null, [], false], [null, ['copy_discarded'], true]]);
+  check('the same at every run, and not when the discarded one is gone', [mergeDuplicateEvents(alone), mergeDuplicateEvents([alone[1]])].map((o) => seen(o[o.length - 1])), [[null, ['copy_discarded'], true], [null, [], false]]);
+  const [hidden, shown] = [lead, dup].sort((d) => (d.pilot.duplicate_of ? -1 : 1));
+  const pending = Object.assign({}, hidden, { pilot: Object.assign({}, hidden.pilot, { review_pending: true }) });
+  const removed = Object.assign({}, lead, { lifecycle: { status: 'removed_on_request' } });
+  check('one removed on request is the same (DEC-102)', mergeDuplicateEvents([removed, dup]).map(seen), alone.map(seen));
+  check('a copy in the queue whose element is no longer here is one no more, and only then', [[pending], [shown, pending]].map((docs) => mergeDuplicateEvents(docs).pop().pilot.duplicate_of || null), [null, shown.content_id]);
+  const c = of('qn:roma:evt:culture:c', 'culture_roma', 'Festa di quartiere 2026');
+  const [x, , z] = mergeDuplicateEvents([a, off(b), c]);
+  check('the other two are one event, asked once, on the element that stays', [seen(z), z.pilot.duplicates, seen(x)], [[null, ['copy_discarded'], true], [a.content_id], [c.content_id, ['duplicate_suspected'], false]]);
+  const about = (docs) => mergeDuplicateEvents(docs).map((d) => d.pilot.merge_about).find(Boolean);
+  const was = (d, status) => `${d.content_id} ${status}`;
+  const both = mergeDuplicateEvents([off(a), off(b), c]);
+  check('each question says which copies it is about, the same at every run, and nothing when it is over', [about([off(a), b, c]), about([removed, b, c]), about([off(a), off(b), c]), about(both), about([both[2]])],
+    [...['discarded', 'removed_on_request'].map((s) => ({ copy_discarded: [was(a, s)] })), ...Array(2).fill({ copy_discarded: [a, b].map((d) => was(d, 'discarded')) }), undefined]);
+  check('another event is left alone', seen(mergeDuplicateEvents([off(a), of('qn:roma:evt:web:d', 'web_page', 'Torneo di scacchi', { event: { start_at_utc: '2026-11-20T15:00:00Z', venue: 'Palestra Esempio' } })])[1]), [null, [], false]);
 }
 
 console.log('fourth Codex review of #30: the link of an element still in the queue');

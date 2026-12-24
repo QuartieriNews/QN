@@ -48,7 +48,7 @@ function units(paths) {
 
 /** Flags the merge itself sets; an earlier run's are cleared and set again. */
 const MERGE_FLAGS = new Set(['duplicate_suspected', 'duplicate_doubt', 'merge_deferred',
-  'geo_verified_conflict']);
+  'geo_verified_conflict', 'copy_discarded']);
 
 /** Sources that may give no FILLABLE field: Roma Today is a third-party index only
  *  (DEC-025 rule 2, DEC-108). */
@@ -278,6 +278,12 @@ function addFlag(doc, flag) {
 const toApprove = (doc) => ![undefined, null, false].includes((doc.pilot || {}).da_approvare) ||
   (doc.source || {}).discovery_strategy === 'registry_page';
 
+/** An element a person discarded in the queue (review-queue.js), or removed on request (DEC-102), is out of
+ *  the comparison too. Neither says whether the person meant the event or that copy only: what is surely the
+ *  same event does not come out by itself, it is asked with `copy_discarded`. PROVISIONAL, until the owner
+ *  answers (DEC-049, point 5). */
+const discarded = (doc) => ['discarded', 'removed_on_request'].includes((doc.lifecycle || {}).status);
+
 /** Codes that only flag (gazetteer.json → reject_reasons, `blocks_publication` false). */
 const FLAG_ONLY = new Set(['no_image', 'duplicate_suspected']);
 
@@ -301,21 +307,23 @@ const equal = (a, b) => JSON.stringify(sorted(a)) === JSON.stringify(sorted(b));
 
 function mergeDuplicateEvents(docs) {
   const out = docs.map((d) => JSON.parse(JSON.stringify(d)));
-  const waits = out.map(toApprove);
+  const gone = out.map(discarded);
+  const waits = out.map((d, i) => gone[i] || toApprove(d));
   const waiting = new Set(out.filter((_, i) => waits[i]).map((d) => d.content_id));
-  const fromWaiting = (p) => [p.duplicate_of, p.lead, ...(p.duplicates || []), ...Object.values(p.filled_from || {})].some((id) => waiting.has(id));
+  const here = new Set(out.map((d) => d.content_id));
+  const untied = (p) => [p.duplicate_of, p.lead, ...(p.duplicates || []), ...Object.values(p.filled_from || {})].some((id) => id && (waiting.has(id) || !here.has(id)));
   // What an earlier run derived is derived again: links and merge flags never outlive the
   // comparison that set them (an un-merged evening show becomes visible again).
   for (const d of out) {
     // An element still in the queue is left exactly as the reviewer sees it, unless an earlier run
-    // tied it to one that waits for the owner.
-    if (d.pilot && d.pilot.review_pending && !fromWaiting(d.pilot)) continue;
+    // tied it to one that waits for the owner, or that is no longer among the events (cancelled, over).
+    if (d.pilot && d.pilot.review_pending && !untied(d.pilot)) continue;
     if (d.quality && Array.isArray(d.quality.review_flags)) {
       d.quality.review_flags = d.quality.review_flags.filter((f) => !MERGE_FLAGS.has(f));
     }
     if (!d.pilot) continue;
     delete d.pilot.duplicate_of; delete d.pilot.duplicates; delete d.pilot.lead;
-    delete d.pilot.lead_url;
+    delete d.pilot.lead_url; delete d.pilot.merge_about;
     // Fields the merge filled go back to the element's own value (pilot.native), so this
     // run takes them again from the sources as they are now; an element still in the queue
     // keeps what the reviewer sees.
@@ -348,7 +356,7 @@ function mergeDuplicateEvents(docs) {
     }
     delete d.pilot.merge_review;
   }
-  const feats = out.map((d, i) => (waits[i] ? null : features(d)));
+  const feats = out.map((d, i) => (waits[i] && !gone[i] ? null : features(d)));
   const queued = out.map(inReview);
   const parent = out.map((_, i) => i);
   const find = (x) => { while (parent[x] !== x) { parent[x] = parent[parent[x]]; x = parent[x]; } return x; };
@@ -358,6 +366,13 @@ function mergeDuplicateEvents(docs) {
     const flags = (doc.quality.review_flags || []).filter((f) => !MERGE_FLAGS.has(f));
     doc.quality.requires_review = true;
     doc.pilot = Object.assign({}, doc.pilot, { merge_review: { flags, reject_reason: doc.quality.reject_reason || null } });
+  };
+  /** A question on an element, and what it is about: another one under the same flag is a new question. */
+  const ask = (doc, flag, what) => {
+    addFlag(doc, flag); review(doc);
+    const about = Object.assign({}, doc.pilot.merge_about);
+    about[flag] = [...new Set([...(about[flag] || []), what])].sort();
+    doc.pilot = Object.assign({}, doc.pilot, { merge_about: about });
   };
   const doubt = (k) => { addFlag(out[k], 'duplicate_doubt'); review(out[k]); };
   for (let i = 0; i < out.length; i++) {
@@ -400,18 +415,16 @@ function mergeDuplicateEvents(docs) {
     const verified = humanZone(element);
     // Every copy's place evidence is checked against a verified geography, not only the
     // fields that would be filled: different evidence goes to the queue.
-    if (verified && members.some((k) => k !== keep && [...LOCATION].some((p) => {
+    const elsewhere = (k) => ask(element, 'geo_verified_conflict', JSON.stringify(place(out[k])));
+    if (verified) members.filter((k) => k !== keep && [...LOCATION].some((p) => {
       const v = get(out[k], p);
       return !empty(v) && JSON.stringify(v) !== JSON.stringify(get(element, p));
-    }))) { addFlag(element, 'geo_verified_conflict'); review(element); }
+    })).forEach(elsewhere);
     const present = (doc, u) => (u[0] === 'event.start_at_utc' ? !empty(get(doc, u[0])) : u.every((p) => !empty(get(doc, p))));
     const same = (a, b, u) => u.every((p) => JSON.stringify(get(a, p)) === JSON.stringify(get(b, p)));
     const take = (u, from) => {
       if (verified && u.some((p) => LOCATION.has(p))) {
-        if (!same(element, out[from], u)) {
-          addFlag(element, 'geo_verified_conflict');
-          review(element);
-        }
+        if (!same(element, out[from], u)) elsewhere(from);
         return;
       }
       for (const p of u) {
@@ -450,6 +463,11 @@ function mergeDuplicateEvents(docs) {
       addFlag(out[k], 'duplicate_suspected');
     }
   }
+  out.forEach((d, i) => {
+    if (waits[i]) return;
+    const element = out.find((o) => o.content_id === (d.pilot || {}).duplicate_of) || d;
+    out.forEach((o, k) => { if (gone[k] && compare(feats[i], feats[k]) === 'same') ask(element, 'copy_discarded', `${o.content_id} ${o.lifecycle.status}`); });
+  });
   // The zone of a file goes with the place in it: when this run leaves another place, the gazetteer
   // resolves it again (DEC-025 rule 2). The mark is the place the zone was resolved for, so it goes
   // away when that place comes back; who resolves the zone takes it away too.
