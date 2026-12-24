@@ -6,8 +6,8 @@ codice decide: `code-nodes/news-group.js` controlla ogni prova citata e applica 
 «Certa» e «Dubbio», che qui non si ripetono. La forma della risposta la impone lo schema JSON di
 `code-nodes/news-model.js`. Gli esempi sono inventati.
 
-Il modello può citare come prova anche un luogo di livello `quartiere`: serve alla regola di confronto
-(sezione 8, punto 2), e la regola di esercizio non lo accetta.
+Il modello può citare come prova anche un luogo di livello `quartiere`: alla regola di esercizio basta
+(DEC-055, domanda 1), alla regola di confronto no (sezione 8, punto 2).
 
 Il nodo «Testi dei prompt» del flusso porta il blocco qui sotto, byte per byte
 (`tests/test_news_model.js`). Un cambiamento passa da qui e da `prompts/CHANGELOG.md`.

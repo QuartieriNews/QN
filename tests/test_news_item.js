@@ -83,9 +83,9 @@ console.log('T-B-V-01 DEC-039, DEC-046, DEC-050, DEC-055: a fact that may not go
 {
   const stop = (names, over) => { const r = m.askText(input(names, over)); return [r.esito, r.motivi, r.body, r.item]; };
   const one = (over, esito, motivi) => check(`T-B-V-01 ${motivi}`, stop(OFFICIAL, over), [esito, motivi, null, null]);
-  const SURE = { in_dubbio: { fact: { stato: 'in_dubbio' } }, unito: { fact: { stato: 'unito' } }, regola_confronto: { fact: { regola: 'confronto' } }, non_cronaca: { scheda: { ambito: 'non_cronaca' } }, fuori_comune: { scheda: { nel_comune: false } } };
+  const SURE = { in_dubbio: { fact: { stato: 'in_dubbio' } }, unito: { fact: { stato: 'unito' } }, regola_confronto: { fact: { regola: 'confronto' } }, non_cronaca: { scheda: { ambito: 'non_cronaca' } }, fuori_comune: { scheda: { nel_comune: false } }, fatto_minore: { scheda: { fatto_minore: true } } };
   for (const [k, over] of Object.entries(SURE)) one(over, 'scartata', [k]);
-  const ASK = { comune_non_detto: { scheda: { nel_comune: undefined } }, persone: { scheda: { persone: true } }, fatto_minore: { scheda: { fatto_minore: true } }, raggruppamento_mancante: { top: { raggruppamento: undefined } },
+  const ASK = { comune_non_detto: { scheda: { nel_comune: undefined } }, persone: { scheda: { persone: true } }, fatto_minore_non_detto: { scheda: { fatto_minore: undefined } }, raggruppamento_mancante: { top: { raggruppamento: undefined } },
     un_motivo_nuovo: { top: { raggruppamento: { pubblicabile: false, motivo: 'un_motivo_nuovo' } } }, attribuzioni_mancanti: { top: { attribuzioni: [] } } };
   for (const [k, over] of Object.entries(ASK)) one(over, 'da_rivedere', [k]);
   check('T-B-V-01 two outlets are below the threshold', stop(['abitare', 'faro']), ['scartata', ['fonti'], null, null]);
@@ -93,7 +93,7 @@ console.log('T-B-V-01 DEC-039, DEC-046, DEC-050, DEC-055: a fact that may not go
   check('T-B-V-01 every reason is said, and the sure one decides', stop(OFFICIAL, { fact: { stato: 'in_dubbio' }, scheda: { persone: true } }).slice(0, 2), ['scartata', ['in_dubbio', 'persone']]);
   // Each value on one scheda of two: a good one never answers for the other, but for the Comune that the other does not say.
   const second = (k, v) => { const i = input(['questura', 'abitare']); i.fact.schede[1][k] = v; return m.askText(i).motivi; };
-  check('T-B-V-01 one scheda is enough to stop', [second('ambito', 'altro'), second('persone', undefined), second('fatto_minore', null), second('nel_comune', false), second('nel_comune', null)], [['non_cronaca'], ['persone'], ['fatto_minore'], ['fuori_comune'], []]);
+  check('T-B-V-01 one scheda is enough to stop', [second('ambito', 'altro'), second('persone', undefined), second('fatto_minore', true), second('fatto_minore', null), second('nel_comune', false), second('nel_comune', null)], [['non_cronaca'], ['persone'], ['fatto_minore'], ['fatto_minore_non_detto'], ['fuori_comune'], []]);
   const yes = { top: { raggruppamento: { pubblicabile: true, motivo: null } } };
   check('T-B-V-01 a grouping that lets all pass changes nothing', [{ regola: 'confronto' }, { stato: 'in_dubbio' }, { stato: 'unito' }].map((fact) => stop(OFFICIAL, { ...yes, fact })[1]), [['regola_confronto'], ['in_dubbio'], ['unito']]);
   const p = input(OFFICIAL).pubblicazione;
@@ -250,6 +250,12 @@ console.log('T-B-V-05 DEC-034, DEC-108: our words');
   more('…not a word that opens a sentence of the source too', 'Allarme rientrato.', [], OFFICIAL, { testo: `${RACCONTO} Tutto finito in strada. Allarme rientrato alle 22.30.` });
   more('a street that no source has', 'Il fumo è arrivato in via Inventata.', ['forse_nome', 'luogo_non_del_fatto']);
   more('R-C06 a street that a source has and is not of the fact: it may be a home', 'Trovati soldi in Via degli Ulivi Finti.', ['luogo_non_del_fatto'], OFFICIAL, { testo: `${RACCONTO} Perquisita la casa di lui, in via degli Ulivi Finti.` });
+  // The place that news-group.js keeps aside is the name of an office: it is said to a person, and our words may not use it.
+  const office = { scheda: { luoghi_di_ufficio: ['Roma Borgata Finta'] }, testo: `${RACCONTO} Sono intervenuti i Carabinieri della Stazione di Roma Borgata Finta.` };
+  more('the name of an office among the places of the scheda', 'Il fumo è salito in fretta.', ['luogo_di_ufficio'], OFFICIAL, office);
+  more('…is no place of the fact, also without «Roma»', 'Il fumo è salito in fretta su Borgata Finta.', ['forse_nome', 'luogo_non_del_fatto', 'luogo_di_ufficio'], OFFICIAL, office);
+  more('…but the street of the fact may have the same words', 'Il fumo è salito in fretta.', ['luogo_di_ufficio'], OFFICIAL, { scheda: { luoghi_di_ufficio: ['Mandorli Finti'] } });
+  check('T-B-V-05 …and the writer is not told of it', JSON.parse(m.askText(input(OFFICIAL, office)).body.messages[1].content).fatto.luoghi, [LUOGO]);
   more('…a park that a source has and is not of the fact reads as a name', 'Chiuso il parco delle Ginestre Finte.', ['forse_nome'], OFFICIAL, { testo: `${RACCONTO} Chiuso il parco delle Ginestre Finte.` });
   none('a body is no name', 'i Vigili del Fuoco|la Polizia di Stato|la Polizia Locale del Municipio IX|la Polizia Stradale|la Polizia Metropolitana|la Polizia Ferroviaria|la Polizia Giudiziaria|la Guardia di Finanza|la Guardia Costiera|la Capitaneria di Porto|il Nucleo Radiomobile|la Procura della Repubblica|l’Arma|la Protezione Civile|la Croce Rossa|la Squadra Mobile|il Raccordo Anulare|la metro C|la linea B|la metro B1|Roma Capitale|il Comune|i Carabinieri|la Polizia|la Procura|il Tribunale|Roma|tutta Italia|il Lazio|il Tevere|l’Ares|l’Ama|l’Atac|l’Acea|l’Anas|la Cotral|il Gra|il Gip|il Gup|i Nas', (w) => `Sul posto ${w}.`, 'forse_nome');
   const STREETS = 'via|viale|vicolo|piazza|piazzale|piazzetta|largo|corso|lungotevere|lungomare|borgo|salita|circonvallazione';
