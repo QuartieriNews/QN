@@ -1,6 +1,7 @@
 # DEC-042 — La seconda verifica di DEC-015 vale già nel pilota privato
 
 Status: DECIDED (18 novembre 2026, owner nella sessione del coordinatore)
+Superata in parte da DEC-053 (24 dicembre 2026), regola 1: senza immagine, o forse doppione, esce dopo la seconda verifica.
 Applica DEC-015 al pilota privato; non sostituisce DEC-015.
 Supersedes in part: DEC-036, punto 1, la condizione «se l'owner la conferma per il pilota» sulla
 seconda verifica di DEC-015, che ora vale nel pilota; il resto di DEC-036 resta valido.
