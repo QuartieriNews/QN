@@ -134,7 +134,9 @@ function changed(a, b) {
   return [b.titolo, b.sintesi].some((s) => [...s.matchAll(A_STREET)].some((m) => !known.includes(` ${fold(m[0]).join(' ')} `))) ? 'una via che prima non c’era' : '';
 }
 /** The first answer with its second writings in it. One that is not there, is there twice or changes
- *  what `changed` sees is no writing: the fact keeps its first words, and is dropped for them as before. */
+ *  what `changed` sees is no writing: the fact keeps its first words, and is dropped for them as before.
+ *  The copies go last, so the facts that held keep the number of the first reading, and one written
+ *  again takes the first never used (CONTRATTI, section 7 A, «Identità»). */
 function rewritten(value, copies, again) {
   const fatti = value.fatti.map((f, n) => {
     const mine = copies.includes(n) ? again.fatti.filter((x) => x && x.n === n && isText(x.titolo) && isText(x.sintesi)) : [];
@@ -142,7 +144,7 @@ function rewritten(value, copies, again) {
     const why = changed(f, mine[0]);
     return Object.assign({}, f, why ? { rifiutata: why } : { titolo: mine[0].titolo, sintesi: mine[0].sintesi, riscritto: true });
   });
-  return Object.assign({}, value, { fatti });
+  return Object.assign({}, value, { fatti: fatti.filter((f, n) => !copies.includes(n)).concat(copies.map((n) => fatti[n])) });
 }
 
 /** The HTTP status of a failed call, wherever n8n puts it. */

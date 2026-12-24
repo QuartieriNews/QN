@@ -230,6 +230,27 @@ console.log('T-A4-15 — the second writing of a fact that only copies');
   check('T-A4-15 it is asked once: after a check that failed, only the check', [start({ kept: saved, attempt: 2 })].map((x) => [x.ask, x.facts.length, x.rewrite, x.rewriting]), [['verifica', 2, null, { chiesti: 1, tenuti: 1, errore: null }]]);
   const end = step(j, 'verdict', response({ giudizi: [1, 2].map((n) => ({ n, esito: 'confermato', motivi: [], spiegazione: '' })), atti_mancanti: [] }));
   check('T-A4-15 the last file says what was asked and kept, and nothing of the text is left', [end.files[2].body.riscrittura, end.files[2].body.fatti.map((f) => f.verifica.esito), [end.first, end.copies, end.rewrite], /MARCA|torna in funzione/i.test(JSON.stringify(end))], [{ chiesti: 1, tenuti: 1, errore: null }, ['confermato', 'confermato'], [null, null, null], false]);
+  // `n` is part of the id of a fact (CONTRATTI, 7 A, «Identità»): the first reading gives it, for good
+  const numbered = (rows, ...news) => {
+    const k = first(rows.map((r) => (r === 'copia' ? fact({ sintesi: COPY }) : fact({ titolo: `La fontana ${r}` }))));
+    const of = (file) => file.body.fatti.map((f) => [f.n, f.titolo]);
+    const before = of(k.files[2]);
+    again(k, ...news.map((n) => ours({ n, titolo: `La vasca ${'CDEF'[n]}` })));
+    return [before, k.facts.map((f) => [f.n, f.titolo]), k.files[2] ? of(k.files[2]) : null, of({ body: { fatti: JSON.parse(k.body.messages[1].content.split('\n').slice(-2)[0]).fatti } })];
+  };
+  const all = (before, after, saved = after) => [before, after, saved, after];
+  const [A, B] = ['La fontana A', 'La fontana B'];
+  check('T-A4-15 a copy before a fact that holds: that one keeps its number, the copy takes the first never used', numbered(['copia', 'A'], 0), all([[1, A]], [[1, A], [2, 'La vasca C']]));
+  check('T-A4-15 a copy between two', numbered(['A', 'copia', 'B'], 1), all([[1, A], [2, B]], [[1, A], [2, B], [3, 'La vasca D']]));
+  check('T-A4-15 two copies: in the order of the reading, whatever that of the answer', numbered(['copia', 'A', 'copia', 'B'], 2, 0), all([[1, A], [2, B]], [[1, A], [2, B], [3, 'La vasca C'], [4, 'La vasca E']]));
+  check('T-A4-15 two copies, one written again: no number is skipped', numbered(['copia', 'A', 'copia', 'B'], 2), all([[1, A], [2, B]], [[1, A], [2, B], [3, 'La vasca E']]));
+  check('T-A4-15 none written again: nothing moves, and nothing is saved again', numbered(['copia', 'A', 'copia', 'B']), all([[1, A], [2, B]], [[1, A], [2, B]], null));
+  // a run that stops after either file is taken up from it: the numbers are those of the file
+  const taken = first([fact({ sintesi: COPY }), fact()]);
+  const early = JSON.parse(JSON.stringify(taken.files[2].body));
+  const late = JSON.parse(JSON.stringify(again(taken, ours({ n: 0 })).files[2].body));
+  check('T-A4-15 a saved reading is taken up with its numbers, from before the second writing and from after it', [early, late].map((k) => { const x = start({ kept: k, attempt: 2 }); return [x.ask, x.rewrite, x.facts.map((f) => [f.n, f.titolo])]; }),
+    [['verifica', null, [[1, fact().titolo]]], ['verifica', null, [[1, fact().titolo], [2, ours().titolo]]]]);
   // everything that is not a good second writing leaves the fact out, as before
   const left = (...x) => { const k = again(two(), ...x); return [k.facts[0].titolo === fact().titolo && k.facts.length, k.dropped.map((d) => d.motivi.join()), k.rewriting.tenuti, k.files.length]; };
   check('T-A4-15 a copy again, no answer for it, two of them or one for another fact, out of form: dropped as before', [[ours({ sintesi: COPY })], [], [ours(), ours()], [ours({ n: 0 })], [ours({ sintesi: null })]].map((x) => left(...x)), Array(5).fill([1, ['parole copiate'], 0, 2]));

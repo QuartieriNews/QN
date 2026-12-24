@@ -579,6 +579,9 @@ PROVVISORIE: le conferma l'owner, e un merge del coordinatore non vale come conf
   viola un'altra regola, se cambiano i numeri (in cifre o a parole) o i mesi, se c'è un «non» in più
   o in meno, se compare una via o una piazza che prima non c'era, o se la chiamata fallisce.
   Altrimenti perde la sua nota, il secondo modello lo giudica sulla seduta e va in `da_rivedere`.
+  I fatti già tenuti non cambiano numero: quello scritto due volte va in coda e prende il primo mai
+  usato in quella lettura (CONTRATTI, sezione 7 A, «Identità»), anche se nella seduta viene prima;
+  la ripresa di una lettura salvata lascia i numeri che trova.
   **Il codice non vede il resto**: due numeri scambiati fra loro, una richiesta che diventa una
   decisione, un ente al posto di un altro, un luogo tolto, una negazione detta senza «non»;
 - `riscrittura` dice quanti fatti sono stati riscritti e quanti tenuti; `null` vuol dire che la
@@ -812,7 +815,8 @@ T-A4-09 in `tests/test_workflow_exports.js`, con sedute e risposte inventate:
 - T-A4-05 e T-A4-06 l'esito della verifica e una risposta che non è una risposta.
 - T-A4-07 i costi, anche quando la quantità non si conosce o la chiamata è rifiutata.
 - T-A4-08, T-A4-11 e T-A4-12 i file di una corsa, la ripresa dopo una verifica fallita, quale seduta.
-- T-A4-15 la seconda scrittura: quando si chiede, che cosa riceve, quando il fatto resta scartato.
+- T-A4-15 la seconda scrittura: quando si chiede, che cosa riceve, quando il fatto resta scartato,
+  e i numeri dei fatti che non cambiano.
 - T-A4-16 «all'unanimità» che la trascrizione non dice.
 - T-A4-09 il flusso esportato: le espressioni si eseguono su dati inventati.
 
