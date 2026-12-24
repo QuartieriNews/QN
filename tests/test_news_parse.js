@@ -75,7 +75,19 @@ const rel = m.parseQuesturaListing(LISTING, 'https://questure.poliziadistato.it'
 check('one record per release, the link made absolute', rel.map((r) => r.url),
   ['https://questure.poliziadistato.it/it/Roma/articolo/111aaa', 'https://questure.poliziadistato.it/it/Roma/articolo/222bbb']);
 check('titles read as text', rel.map((r) => r.title), ['Comunicato inventato uno', 'Comunicato inventato "due"']);
-check('the listing gives no date: none is guessed', rel.map((r) => r.published_at_utc), [null, null]);
+check('a release whose day is not there has none: it is not guessed', [rel.map((r) => r.published_at_utc), rel.undated], [[null, null], 2]);
+const entry = (n, after) => `<div class="elenco_notizie notizia"><h3><a href="/it/Roma/articolo/${n}">Comunicato inventato ${n}</a></h3>${after}</div>`;
+const listed = (...after) => m.parseQuesturaListing(after.map((a, i) => entry(i + 1, a)).join('\n'), 'https://questure.poliziadistato.it').map((r) => r.published_at_utc);
+check('T-B-QG-01 the day of each release, whatever tag it is in, without an hour', listed('<div class="content"><p><em>02-07-2026</em> </p></div>', '<p> 30-06-2026 </p>', '<span class="data">29-02-2028</span>'),
+  ['2026-07-02', '2026-06-30', '2028-02-29']);
+check('T-B-QG-01 a release without its day does not take the one of the next', listed('<p>Sunto</p>', '<p><em>30-06-2026</em></p>'), [null, '2026-06-30']);
+check('T-B-QG-01 a day inside a sentence, one that does not exist, one before the title: none', [...listed('<p>Fermato il 02-07-2026 in centro</p>', '<p><em>31-02-2026</em></p>', '<p><em>00-13-2026</em></p>'),
+  m.parseQuesturaListing('<div class="elenco_notizie"><em>01-07-2026</em><h3><a href="/it/Roma/articolo/9">Inventato</a></h3></div>', 'https://questure.poliziadistato.it')[0].published_at_utc], [null, null, null, null]);
+check('T-B-QG-01 the last release without its day does not take one from the rest of the page', listed('<p><em>30-06-2026</em></p>', '<p>Sunto</p></div><!-- content --><footer><em>15-01-2020</em></footer>'), ['2026-06-30', null]);
+const page = { name: 'notizie_questure.poliziadistato.it_20260702T080700Z_1.html', body: entry(1, '<p><em>02-07-2026</em></p>') + entry(2, '<p>Sunto</p>') };
+const day = m.newRecords({ files: [page], seen: [], retrieved_at: '2026-07-02T08:07:05.000Z' });
+check('T-B-QG-02 the record keeps the day alone, and the register counts the releases without one', [day.records.map((r) => r.published_at_utc), day.outcome[0]],
+  [['2026-07-02', null], { source_id: 'questure.poliziadistato.it', outcome: 'read', items: 2, new: 2, undated: 1 }]);
 
 console.log('the Carabinieri listing (rows of the province of Rome)');
 // The issuer as the listing writes it: «Comando Provinciale di» in a span of its own, the

@@ -3,7 +3,9 @@
 
 Rules under test: DEC-014 (floor of the Events block and its declared fallback), DEC-018
 (address of a page), DEC-031 (private pilot, only its pages), DEC-006 (an empty block says
-so), DEC-102 (credits), DEC-019 (the note on the method), and what tools/site/README.md promises about dates, labels, look and accessibility.
+so), DEC-019 (the note on the method), DEC-042 (only checked and publishable items), DEC-048
+(which municipalities are read), DEC-050 (whose news), DEC-102 and DEC-108 (credits and
+sources), and what tools/site/README.md promises about dates, labels, look and accessibility.
 """
 import json
 import os
@@ -15,6 +17,7 @@ import tempfile
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 sys.path.insert(0, os.path.join(ROOT, "tools", "site"))
 import build_site as b  # noqa: E402
+import projections as p  # noqa: E402
 
 ZONES = {
     "za": {"publication_zone_id": "za", "name_display": "Za", "primary_municipality": "V"},
@@ -27,7 +30,14 @@ REF, END = "2026-12-24", "2027-01-07"
 def ev(i, zone, mun, level="zone", start="2026-12-28", end=None, venue=None, rep=("a",), cls="local_interest", **more):
     return {"id": i, "title": i, "url": "", "source": "x", "start": start, "end": end, "venue": venue,
             "publication_zone_id": zone, "municipality_code": mun, "geo_level": level,
-            "editorial_class": cls, "content_type": "event", "is_free": None, "reported_by": list(rep), **more}
+            "editorial_class": cls, "content_type": "event", "is_free": None, "reported_by": list(rep),
+            "stato": "verificato", "pubblicabile": True, **more}
+
+
+def told(i, zone, mun, level="zone", date="2026-12-20", stato="verificato", **more):
+    """One item of the news, sessions or acts files."""
+    return {"id": i, "stato": stato, "pubblicabile": True, "title": i, "date": date, "publication_zone_id": zone, "municipality_code": mun,
+            "geo_level": level, "sources": [{"name": "Testata inventata", "url": "https://example.org/n"}], **more}
 
 
 def many(prefix, n, zone, mun, level="zone", **more):
@@ -47,8 +57,9 @@ def levels(events, zone="za"):
     return [s["level"] for s in b.events_block(zone, ZONES, events, REF, END)[0]]
 
 
-def page(events, zone="za"):
-    return b.document("t", b.page_main(zone, ZONES, {"events": events}, REF, END, [("Zb", "../zb/index.html")],
+def page(events, zone="za", news=(), administration=()):
+    data = {"events": events, "news": list(news), "administration": list(administration), "days": {}}
+    return b.document("t", b.page_main(zone, ZONES, data, REF, END, [("Zb", "../zb/index.html")],
                                        "../index.html", "../index.html#metodo"), "")
 
 
@@ -56,12 +67,15 @@ def text(html):
     return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html.split("<body>")[1]))
 
 
-def build(events, pages, out, *more):
-    path = os.path.join(out, "events.json")
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump({"reference_date": REF, "events": events}, f)
-    r = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "site", "build_site.py"), "--events", path,
-                        "--pages", pages, "--out", out, *more], capture_output=True, text=True)
+def build(events, pages, out, *options, day_of=REF, **texts):
+    """Run the command; `texts` are the items of --news, --sessions and --acts, of the day `day_of` (one, or one for each)."""
+    args = [sys.executable, os.path.join(ROOT, "tools", "site", "build_site.py"), "--pages", pages, *options]
+    for name, key, items in [("events", "events", events)] + [(k, "items", v) for k, v in texts.items()]:
+        path = os.path.join(out, f"{name}.json")
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump({"reference_date": REF if name == "events" else day_of[name] if isinstance(day_of, dict) else day_of, key: items}, f)
+        args += [f"--{name}", path]
+    r = subprocess.run(args + ([] if "--single" in options else ["--out", out]), capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
     return r.stdout
 
@@ -179,7 +193,7 @@ def test_no_date_in_the_past_and_every_date_has_its_year():
 
 def test_dec_006_an_empty_block_says_so_and_no_internal_word_shows():
     seen = text(page([])) + text(page([ev("z1", "za", "V")]))
-    assert "Nessun appuntamento a calendario per Za" in seen and "Non abbiamo ancora notizie controllate su Za" in seen
+    assert "Non abbiamo appuntamenti controllati per Za" in seen and "Non abbiamo ancora notizie controllate su Za" in seen
     for word in ("PR #", "rototipo", "buttare", "wiki", "DEC-", "In preparazione", "raggio", "studio", "dimostrativo"):
         assert word not in seen, word
 
@@ -190,6 +204,10 @@ def test_a_source_is_data_never_markup_nor_script():
         html = page([ev(f"<img src=x onerror=alert({i})>", "za", "V", url="javascript:alert(1)", **evil) for i in range(n)])
         assert ("Vedi tutti" in html) == (n == 5) and html.count("&lt;img") == n and html.count("&lt;b&gt;x") == n
         assert not re.search(r"<(img|script|i|b>x)\b|javascript:", html), html
+    texts = dict.fromkeys(("title", "text", "body", "kind", "number"), "<img src=x>")
+    linked = [{"name": "<img src=x>", "url": "https://example.org/"}]
+    html = page([], news=[{**told("n", "za", "V", sources=linked), **texts}])
+    assert "<img" not in html and html.count("&lt;img") == 6, html.count("&lt;img")
     assert b.safe_url("https://example.org/e?a=1&b=2") and not b.safe_url("//example.org") and not b.safe_url("data:text/html,x")
     assert b.safe_url("http://[x") == b.host_name("https://[example.org/evento") == ""
 
@@ -197,7 +215,7 @@ def test_a_source_is_data_never_markup_nor_script():
 def test_a_broken_address_or_date_does_not_stop_the_build_nor_reach_the_page():
     bad = [ev("rotto", "ostia", "X", url="http://[x"), ev("data", "ostia", "X", start='2026-12-28"><u>'), ev("fine", "ostia", "X", end="20261229")]
     with tempfile.TemporaryDirectory() as out:
-        assert "2 left out" in build(bad, "ostia", out)
+        assert "left out: 2 events" in build(bad, "ostia", out)
         html = read(out, "ostia", "index.html")
         assert "rotto" in html and "<u>" not in html and "fine</" not in html
 
@@ -221,7 +239,7 @@ def test_a_collapsed_venue_credits_every_item_dec_102():
 def test_a_long_word_wraps_and_a_style_knows_the_longest_of_a_name():
     assert re.search(r"\nbody\{[^}]*overflow-wrap:anywhere", read(ROOT, "tools", "site", "site.css"))
     assert [b.longest(n) for n in ("Za", "Montesacro", "Pigneto-Torpignattara", "Centro Storico")] == [10, 10, 13, 10]
-    assert '<h1 style="--n:10"><span class="big">Za</span></h1>' in page([])
+    assert ' style="--n:10"><span class="big">Za</span></h1>' in page([])
 
 
 def test_italian_articles_and_singulars():
@@ -236,10 +254,24 @@ def test_italian_articles_and_singulars():
 
 
 def test_dec_019_the_method_says_what_is_true_today():
-    seen = text(b.home_main(["acilia"], {"acilia": dict(ZONES["za"])}, str, REF, {"acilia": "x"}).join(["<body>", ""]))
+    seen = text(b.home_main(["acilia"], {"acilia": dict(ZONES["za"])}, str, REF, {"acilia": "x"}, {}).join(["<body>", ""]))
     for part in ("fonti pubbliche e ufficiali", "devono essere due", "un campione delle voci uscite li guarda una persona", "correggiamo la voce",
-                 "oggi il secondo controllo non passa su tutte le voci, e una voce dubbia può uscire"):
+                 "lo stiamo ancora montando: oggi il secondo controllo non passa su tutte le voci, e nessuno scioglie ancora i dubbi",
+                 "dei Municipi, per ora, sono solo quelli dei Municipi I, V e X. A parte"):
         assert part in seen, part
+
+
+def test_dec_102_every_page_says_where_to_write():
+    six = "prati,centocelle,ostia,garbatella,monteverde,montesacro"
+    link = '<a href="mailto:info@quartierinews.it">info@quartierinews.it</a>'
+    with tempfile.TemporaryDirectory() as out:
+        build([], six, out)
+        for path in ["index.html"] + [os.path.join(z, "index.html") for z in six.split(",")]:
+            assert read(out, path).split("<footer>")[1].count(link) == 1, path
+        note = read(out, "index.html").split('id="metodo"')[1].split("</section>")[0]
+        assert note.count(link) == 1 and "chiedere di togliere una voce" in note, note
+        for said in (note.split("Per segnalare")[1].split("</p>")[0], b.REPORT):  # DEC-020: no time promised
+            assert not re.search(r"entro|subito|\bor[ae]\b|giorn|settiman|\d ?h\b", said), said
 
 
 def test_the_organiser_and_the_source_are_credited_dec_102():
@@ -247,9 +279,142 @@ def test_the_organiser_and_the_source_are_credited_dec_102():
     assert "Organizza Associazione inventata · Fonte: Facebook" in seen, seen
 
 
+# --- news and administration ----------------------------------------------------------------
+
+def sections_of(items, floor=0, zone="za", **more):
+    return [(level, [i["id"] for i in found]) for level, found in p.text_sections(items, zone, "V", REF, floor, **more)]
+
+
+def test_dec_042_only_what_is_checked_and_publishable_shows():
+    for stato, free in (("bozza non verificata", True), (None, True), ("Verificato", True), (True, True), ("verificato", False),
+                        ("verificato", None), ("verificato", "true"), ("verificato", 1)):
+        assert not p.is_publishable({"stato": stato, "pubblicabile": free}), (stato, free)
+    assert not p.is_publishable({"stato": "verificato"}) and p.is_publishable({"stato": "verificato", "pubblicabile": True})
+    held = told("Notizia ferma", "ostia", "X")
+    del held["pubblicabile"]  # a news fact of one outlet is checked, and stays in (DEC-046, DEC-108)
+    texts = {"news": [told("Notizia bozza", "ostia", "X", stato=None), held, told("Notizia libera", "ostia", "X")],
+             "sessions": [told("Seduta bozza", "ostia", "X", stato="bozza non verificata"), told("Seduta ferma", "ostia", "X", pubblicabile=False)],
+             "acts": [told("Atto bozza", "ostia", "X", stato="altro"), told("Atto fermo", "ostia", "X", pubblicabile=None)]}
+    events = [ev("Evento bozza", "ostia", "X", stato=None), ev("Evento fermo", "ostia", "X", pubblicabile=False), ev("Evento libero", "ostia", "X")]
+    with tempfile.TemporaryDirectory() as out:
+        said = build(events, "ostia", out, **texts)
+        assert "events: 1 of 3 may show, 2 drafts; near these pages: 1" in said and "administration: 0 of 4 may show, 4 drafts; near these pages: 0" in said, said
+        home, seen = text(read(out, "index.html")), text(read(out, "ostia", "index.html"))
+        assert "1 appuntamento · 1 notizia Metodo" in home and "Evento libero" in seen and "Notizia libera" in seen, home
+        assert not re.search("bozza|ferm[ao]|class=.notice", seen + read(out, "ostia", "index.html").split("</style>")[1]), seen
+        build(events, "ostia", out, "--bozze", **texts)
+        html = read(out, "ostia", "index.html")
+        assert [html.count(f'<span class="tag draft">Bozza non {why}</span>') for why in ("verificata", "pubblicabile")] == [4, 4], html
+        assert "3 appuntamenti (2 in bozza) · 3 notizie (2 in bozza) · 4 dal Municipio (in bozza)" in text(read(out, "index.html"))
+        assert all('class="notice"' in read(out, *path) for path in (("index.html",), ("ostia", "index.html")))
+
+
+def test_a_collapsed_venue_with_a_draft_carries_the_label():
+    evs = [ev(f"v{i}", "za", "V", venue="Teatro", start=f"2026-12-{25 + i}", stato="verificato" if i else None) for i in range(4)]
+    assert page(evs).count("Bozza non verificata") == 2  # on the venue and on the date that is a draft
+
+
+def test_text_blocks_have_no_window_and_the_city_only_completes_administration():
+    items = [told("old", "za", "V", date="2026-06-01"), told("new", "za", "V"), told("mun", None, "V", "municipality"),
+             told("near", "zb", "V"), told("far", "zc", "VI")] + [told(f"c{i}", None, None, "city") for i in range(4)]
+    assert sections_of(items) == [("zone", ["new", "old"]), ("municipality", ["mun", "near"])]
+    assert sections_of(items, 5)[-1] == ("city", ["c0"]) and len(sections_of(items[4:], 5)[-1][1]) == p.CITY_MAX
+    assert "far" not in str(sections_of(items, 5))
+
+
+def test_dec_050_the_news_are_of_the_zone_and_of_its_whole_municipality():
+    news = [told("Del quartiere", "za", "V"), told("Del vicino", "zb", "V"), told("Di tutti", None, "V", "municipality"), told("Di Roma", None, None, "city")]
+    for items, shown in ((news, ["Del quartiere", "Di tutti"]), (news[1:], ["Di tutti"]), (news[1:2] + news[3:], [])):
+        seen = text(page([], news=items))
+        assert [i["title"] for i in news if i["title"] in seen] == shown, seen
+        assert ("Intanto, per tutto il Municipio:" in seen) == (shown == ["Di tutti"]) and ("Non abbiamo ancora notizie" in seen) == (len(shown) < 2)
+
+
+def test_a_convocation_shows_the_session_to_come_first_and_today_is_to_come():
+    act = told("Convocato", None, "V", "municipality", date="2026-12-10", kind="Convocazione", number="12",
+               session_dates=["2026-12-15", "2026-12-29", "2026-12-30"])
+    assert sections_of([told("fact", None, "V", "municipality"), act]) == [("municipality", ["Convocato", "fact"])]
+    html = page([], administration=[act])
+    assert 'datetime="2026-12-29"' in html and "Convocazione n. 12 · sedute del 29 dicembre 2026 e del 30 dicembre 2026" in text(html)
+    assert p.next_session({"session_dates": ["2026-12-23", REF]}, REF) == REF and not p.next_session({"session_dates": ["2026-12-23"]}, REF)
+
+
+def test_the_items_beyond_the_fifth_are_there_and_sessions_never_cover_the_facts():
+    coming = [told(f"seduta {i}", "za", "V", session_dates=[f"2027-01-{i + 1:02d}"]) for i in range(b.TEXT_VISIBLE + 1)]
+    facts = [told(f"fatto {i}", "za", "V", date=f"2026-12-{20 - i}") for i in range(b.TEXT_VISIBLE + 1)]
+    for items, left in ((coming + facts[:1], "un’altra voce"), (coming + facts, "altre 2 voci")):
+        html = page([], administration=items)
+        before, after = html.split(f"<summary>Vedi {left}</summary>")
+        assert "fatto 0" in before and "seduta 5" not in before and "seduta 5" in after and "vecchi" not in html
+        assert all(html.count(f"<h4>{i['title']}</h4>") == 1 for i in items), left
+
+
+def test_dec_108_every_source_is_named_linked_if_it_can_be_and_the_minute_is_of_the_first():
+    three = [{"name": "Testata A", "url": "https://example.org/a"}, {"name": "Testata B", "url": "https://example.org/b"}, {"name": "Testata C"}]
+    html = page([], administration=[told("s", "za", "V", body="Commissione di prova", minute=42, date="2026-12-08", sources=three)])
+    assert 'href="https://example.org/a"' in html and 'href="https://example.org/b"' in html
+    assert "Fonti: Testata A, minuto 42 , Testata B , Testata C " in text(html), text(html)
+    assert "Commissione di prova · seduta dell’8 dicembre 2026" in text(html) and "Fonte: Testata inventata " in text(page([], news=[told("n", "za", "V")]))
+
+
+def test_a_malformed_item_is_left_out_and_counted_and_the_rest_is_built():
+    source = {"name": "x", "url": "https://example.org/"}
+    bad = [dict(title=""), dict(title=5), dict(date="ieri"), dict(sources=[]), dict(sources=["x"]), dict(sources=[{**source, "url": "javascript:alert(1)"}]),
+           dict(sources=[source, {"url": "https://example.org/"}]), dict(sources=[{**source, "name": 5}]), dict(sources=[{**source, "name": " "}]), dict(kind=5), dict(body=["x"]),
+           dict(session_dates="2026-12-29"), dict(also_zone_ids="ostia"), dict(also_zone_ids=[["ostia"]]), dict(publication_zone_id=["ostia"]), dict(minute="42"),
+           dict(minute=True), dict(minute=-3), dict(number=True)]
+    items = [{**told("Rotta", "ostia", "X"), **change} for change in bad] + ["x", told("Sana", "ostia", "X", session_dates=["da definire", None, "12/01/2027"], minute=0)]
+    with tempfile.TemporaryDirectory() as out:
+        assert f"0 news, 0 sessions, {len(bad) + 1} acts" in build([], "ostia", out, acts=items)
+        html = read(out, "ostia", "index.html")
+        assert "Rotta" not in html and "Sana" in html and "definire" not in html
+        assert "reference_date" in refused(lambda: build([], "ostia", out, news=[], day_of="ieri"))
+
+
+def test_each_file_of_another_day_says_its_own_on_the_page_and_on_the_first_one():
+    with tempfile.TemporaryDirectory() as out:
+        for days, block, home in (({"news": "2026-12-08", "sessions": REF, "acts": REF}, "", "Notizie aggiornate all’8 dicembre 2026"),
+                                  ({"news": REF, "sessions": "2026-12-09", "acts": "2026-12-11"}, *2 * ["Sedute aggiornate al 9 dicembre 2026. Atti aggiornati all’11 dicembre 2026"]),
+                                  ({"news": REF, "sessions": "2026-12-25", "acts": REF}, *2 * ["Sedute aggiornate al 25 dicembre 2026"]),
+                                  ({"news": REF, "sessions": REF, "acts": REF}, "", "")):
+            said = build([], "ostia", out, day_of=days, news=[], sessions=[], acts=[])
+            page_, first = text(read(out, "ostia", "index.html")), text(read(out, "index.html"))
+            assert f"Sedute e atti del Municipio X{block and '. '}{block} Non abbiamo" in page_, (days, page_)
+            assert f"Aggiornate a giovedì 24 dicembre 2026{home and '. '}{home} Ostia Municipio X" in first, (days, first)
+            assert ("con chi le ha date. Notizie aggiornate all’8 dicembre 2026" in page_) == (days["news"] != REF), page_
+            assert [name for name in days if f"WARNING, {name}:" in said] == [name for name in days if days[name] != REF], said
+
+
+def test_a_fact_in_two_zones_shows_on_both_pages_with_both_labels():
+    both = told("ciclabile", "za", "V", also_zone_ids=["zc"])
+    assert sections_of([both]) == sections_of([both], zone="zc") == [("zone", ["ciclabile"])]
+    html = page([], "zc", news=[both])
+    assert '<span class="tag">Za</span><span class="tag here">Zc</span>' in html
+
+
+def test_dec_048_a_municipality_nobody_reads_says_so_with_items_or_without():
+    assert "niente di controllato da raccontare sul Municipio V." in text(page([])) and "non è fra quelli" not in text(page([]))
+    for items in ([], [told("Dalla commissione", "zc", "VI", body="Commissione inventata")], [told("Di Roma", None, None, "city")]):
+        seen = text(page([], "zc", administration=items))
+        assert "Il Municipio VI non è fra quelli che leggiamo" in seen and "Sedute e atti del Municipio VI" not in seen
+        assert "dei Municipi li leggiamo solo per i Municipi I, V e X." in seen and "non vuol dire che non si sia deciso niente" in seen
+        assert ("viene da altre sedi, come l’Assemblea e le commissioni capitoline" in seen) == bool(items) == any(i["title"] in seen for i in items)
+        for word in ("presto", "prossim", "arriv", "in attesa"):
+            assert word not in seen, word
+        late = b.administration_html("zc", ZONES, items, REF, "", {"acts": "2026-11-24"})
+        assert ("Atti aggiornati al 24 novembre 2026" in late) == bool(items), late
+
+
+def test_a_page_with_acts_and_no_session_does_not_say_sessions():
+    act, session = told("Atto", "za", "V", kind="Mozione"), told("Seduta", "za", "V", body="Consiglio inventato")
+    assert "Atti del Municipio V. Dalle sedute non abbiamo ancora niente di controllato" in text(page([], administration=[act]))
+    for items in ([session], [act, session], []):
+        assert "Sedute e atti del Municipio V" in text(page([], administration=items)), items
+
+
 def test_headings_go_down_one_step_at_a_time():
-    for html in (page([ev("z1", "za", "V", rep=("a", "b")), ev("m1", "zb", "V")]),
-                 b.home_main(["acilia"], {"acilia": dict(ZONES["za"])}, str, REF, {"acilia": "x"})):
+    for html in (page([ev("z1", "za", "V", rep=("a", "b")), ev("m1", "zb", "V")], news=[told("n", "za", "V")]),
+                 b.home_main(["acilia"], {"acilia": dict(ZONES["za"])}, str, REF, {"acilia": "x"}, {})):
         steps = [int(h) for h in re.findall(r"<h([1-6])", html)]
         assert steps[0] == 1 and steps.count(1) == 1 and all(y - x <= 1 for x, y in zip(steps, steps[1:])), steps
 
@@ -354,9 +519,51 @@ def test_dec_018_addresses_noindex_and_nothing_loaded():
             assert '<meta name="robots" content="noindex,' in html, path
             assert not re.search(r"<(link|script|img|iframe)\b|@import", html), path
             assert all(u.startswith("data:") for u in re.findall(r"url\(([^)]+)\)", html)), path
-            for href in re.findall(r'href="([^"#]+)"', html):
+            for href in set(re.findall(r'href="([^"#]+)"', html)) - {"mailto:" + b.CONTACT}:
                 here = os.path.join(out, os.path.dirname(path), href)
                 assert href.startswith("https://example.org/") or os.path.isfile(here), (path, href)
+
+
+def test_one_file_with_every_page_inside():
+    with tempfile.TemporaryDirectory() as out:
+        target = os.path.join(out, "one.html")
+        build([ev("z1", "ostia", "X")], "ostia,prati", out, "--single", target, "--avviso", "Esempi inventati.", "--marchio", folder(out))
+        html = read(target)
+        found = re.findall(r'\bid="([^"]+)"', html)
+        assert len(found) == len(set(found)) and {"home", "ostia", "prati", "ostia-eventi", "metodo"} <= set(found), found
+        assert all(re.fullmatch(r"[a-z0-9-]+", i) for i in found), found
+        for href in set(re.findall(r'href="([^"]+)"', html)) - {"mailto:" + b.CONTACT}:
+            assert href[1:] in found if href.startswith("#") else href.startswith("https://"), href
+        assert html.count('class="skip"') == 3 and 'class="skip" href="#ostia-contenuto"' in html
+        assert html.startswith("<!DOCTYPE html>") and html.count("<h1") == 3 and html.count("Esempi inventati.") == 1
+        assert '</title><meta name="claude:search" content="Le pagine di quartiere' in html and "noindex" in html
+        assert 'Aggiornate a giovedì 24 dicembre 2026.">' in html
+        assert 'data-view="Ostia &lt;in prova&gt;"' in html and not re.search(r"<(link|img|iframe)\b|<script[^>]*src|@import", html)
+
+
+def test_the_script_of_the_one_file_shows_the_page_of_the_address():
+    script = re.fullmatch(r"<script>(.*)</script>", b.ONE_VIEW, re.S).group(1)
+    stage = """const view = (id) => ({id, getAttribute: () => id, closest() { return this }, querySelector: () => ({focus() { said.push("focus") }})});
+        const views = ["home", "ostia", "prati"].map(view), said = [], hear = [];
+        const block = {closest: () => views[1], scrollIntoView() { said.push("block") }};
+        const document = {querySelectorAll: () => views, getElementById: (id) => id === "ostia-notizie" ? block : views.find((v) => v.id === id) || null};
+        const location = {hash: ""}, scrollTo = () => said.push("top"), addEventListener = (_, f) => hear.push(f);
+        const shown = () => said.push(views.filter((v) => !v.hidden).map((v) => v.id) + "=" + document.title);
+        SCRIPT; shown();
+        for (const hash of ["#prati", "#ostia-notizie", "#nowhere"]) { location.hash = hash; hear[0](); shown(); }
+        console.log(said.join(" "));"""
+    r = subprocess.run(["node", "-e", stage.replace("SCRIPT", script)], capture_output=True, text=True)
+    assert r.stdout.strip() == "top home=home top focus prati=prati block ostia=ostia top focus home=home", r.stdout + r.stderr
+
+
+def test_the_first_page_counts_what_each_page_has():
+    with tempfile.TemporaryDirectory() as out:
+        said = build([ev("z1", "ostia", "X", rep=("a", "b")), ev("z2", "acilia", "X")], "ostia,garbatella", out,
+                     news=[told("n", "ostia", "X"), told("m", "ostia", "X"), told("o", "acilia", "X"), told("p", None, "X", "municipality")],
+                     sessions=[told("s", None, "X", "municipality"), told("c", None, None, "city")])
+        assert "news: 4 of 4 may show, 0 drafts; near these pages: 3" in said and "administration: 2 of 2 may show, 0 drafts; near these pages: 1" in said, said
+        seen = text(read(out, "index.html"))
+        assert "1 appuntamento · 2 notizie · 1 dal Municipio" in seen and "Municipio VIII Niente di controllato, per ora" in seen, seen
 
 
 def test_a_subset_build_removes_stale_pages_dec_031():
