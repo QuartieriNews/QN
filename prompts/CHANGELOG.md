@@ -4,11 +4,11 @@ One entry per prompt change, newest first. Every entry states: date, prompt file
 changed, why, and which revision integer it bumps (`generation_revision` or
 `geo_logic_revision`). The revision values in production must match the top of this file.
 
-Current state — 28 August 2026:
+Current state — 24 December 2026:
 
 | Prompt family | File | Revision | Set by |
 |---|---|---|---|
-| Geography (both passes) | `PROMPT_GEO_BLOCK.md` | `geo_logic_revision` = 5 | Spec v2.5 (resolution method replaced) |
+| Geography (both passes) | `PROMPT_GEO_BLOCK.md` | `geo_logic_revision` = 6 | DEC-054 (the municipality of a zone that straddles municipalities) |
 | Editorial classification | `EDITORIAL_FILTER.md` | — (gated by `editorial_pass_enabled`) | Release 1.4.3–1.4.5 |
 | Event title | `EVENT_TITLE.md` | — | DEC-042, DEC-102 |
 | Marks in the requests on an event | `EVENT_MARKS.md` | — | DEC-042, DEC-102 |
@@ -16,9 +16,50 @@ Current state — 28 August 2026:
 | Article generation | stored in n8n / Drive config | `generation_revision` = 4 | Spec v2.4, unchanged in v2.5 |
 | Channel B, schede of a record (trial) | `NOTIZIE_SCHEDA.md` | — (first characters of the text's SHA-256, below) | B-R2 |
 | Channel B, judgment of a scheda (trial) | `NOTIZIE_CONFRONTO.md` | — (as above) | B-R2 |
+| Channel B, the words of a fact (draft) | `NOTIZIE_VOCE.md` | — (first characters of the text's SHA-256, below) | B3 |
+| Channel B, second verification (draft) | `NOTIZIE_VERIFICA.md` | — (as above) | B3 |
 
 Open item blocking the editorial prompt going live: the commercial-guided-tours decision
 (`tests/golden_set_editorial.json → known_gap`, Drive decision log D-001).
+
+---
+
+## 24 December 2026 — Channel B: the prompts that write and verify a news item
+
+Files: `NOTIZIE_VOCE.md` (our title and text from the sources of a fact, text `dbcd674dfb91f876`),
+`NOTIZIE_VERIFICA.md` (the second AI of DEC-015, text `24c629a6a6ce8100`). The two codes are the first 16
+characters of the SHA-256 of the fenced block: `code-nodes/news-item.js` writes the one it used in
+`pilot.scrittura.prompt` and `pilot.verifica.prompt` of every item.
+
+What changed: both are new. The second model gets the original sources and every field of our item that
+has a value (type, development and places too), never the summary of a scheda nor the doubts of the first
+one, and answers one question at a time, without free text.
+
+PROVISIONAL, the builder's, waiting for the owner: the lengths; no name of a person at all, stricter than
+DEC-016 and DEC-108; no age, origin, home or quotation; a detail of one outlet attributed only when the
+sources are more than one.
+
+Why: the step that was missing between a fact and its item (DEC-015, DEC-042, DEC-108).
+
+Revision: none. No workflow of the repository uses them yet and what they give is a draft; which integer
+a published news item bumps is for the pull request that publishes one.
+
+---
+
+## 24 December 2026 — The municipality of a zone that straddles municipalities
+
+File: `PROMPT_GEO_BLOCK.md`, «What to store» — outside the text sent to the model, which does
+not change.
+
+What changed: at zone level `municipality_code` follows `gazetteer.json` →
+`resolution.store`: null, with the warning `municipality_undetermined` and the possible ones
+in `municipality_candidates`, when nothing says in which municipality the item lies.
+
+Why: DEC-054. The zone's `primary_municipality` was a guess for the six zones that straddle
+municipalities, and an item could appear under a municipality it is not in.
+
+Revision bumped: `geo_logic_revision` 5 → 6 (`code-nodes/geo-resolve.js`). The method changed,
+not the zone, the neighbourhood or the reject of any item.
 
 ---
 

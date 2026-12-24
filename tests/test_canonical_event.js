@@ -66,7 +66,7 @@ const GATE = 'import json,sys; sys.path.insert(0,"tools/site"); import project_e
 const published = (...docs) => JSON.parse(execFileSync('python3', ['-c', GATE], { cwd: path.join(__dirname, '..'), input: JSON.stringify(docs), encoding: 'utf8' }));
 const child = (d) => ({ id: `9${d.replace(/-/g, '')}`, utcStartDate: `${d}T18:00:00.000Z`, utcEndDate: `${d}T20:00:00.000Z` });
 /** A series of 25 September and 2 and 9 October: Facebook shows the date `shown`, whose id it takes. */
-const series = (shown, over) => Object.assign({ id: child(shown).id, utcStartDate: child(shown).utcStartDate, hasChildEvents: true, eventFrequency: 'WEEKLY',
+const series = (shown, over) => Object.assign({ id: child(shown).id, inputUrl: `https://www.facebook.com/events/${child(shown).id}/`, utcStartDate: child(shown).utcStartDate, hasChildEvents: true, eventFrequency: 'WEEKLY',
   childEvents: ['2026-10-02', '2026-10-09', '2026-09-25'].map(child) }, over);
 const days = (d) => d.occurrences.map((o) => `${o.start_at_utc.slice(5, 10)} ${o.status}`);
 const saved = (d) => JSON.parse(JSON.stringify(d));
@@ -87,6 +87,8 @@ console.log('Phase 1.3 — the source object');
   check('the square brackets of the source become round: the others are our marks', place, { name: '(SOLD OUT) Il mercato', description: '(Annullato)', location: { id: '7', name: 'Sala (B)', latitude: 41.9 }, address: '(Roma)', isOnline: false });
   check('the place goes to the common geography node under Apify names', [sources[0].geo_input.location.streetAddress, sources[0].geo_input.isOnline], ['Via Inventata 10', false]);
   const none = c.sourceEvents([raw({ name: null }), raw({ id: '3', url: ' ' })], RUN);
+  const anon = c.sourceEvents([raw({ id: null }), raw({ id: ' ' }), raw({ id: 5.5 })], RUN);
+  check('DEC-027: and without an id too', [anon.sources.length, anon.report.id_missing.length], [0, 3]);
   check('Phase 5.1: without a name or an address it is counted and is no event', [none.sources.length, none.report.name_or_url_missing], [0, ['1000000000000001', '3']]);
   const twice = prepared([raw({ description: null }), raw(), raw({ id: null })]).items;
   check('T25: the same id twice is one event, the complete one', [twice.length, twice[0].source_description], [1, LONG]);
@@ -166,6 +168,10 @@ console.log('Part III — the file');
   check('T20: the hash is the one of compute-source-hash.js', d.source.source_hash, computeSourceHash(c.sourceObject(raw(), RUN)));
   check('T21: a re-signed image leaves the hash as it is', doc({ imageUrl: 'https://cdn.example/a.jpg?oh=2' }).source.source_hash, d.source.source_hash);
   check('everything passed: no reject', [d.quality.reject_reason, d.geography.publication_zone_id, d.geography.is_rome], [null, 'prati', true]);
+  const open = doc({}, { geography: Object.assign({}, GEO, { publication_zone_id: 'eur', municipality_code: null, municipality_candidates: ['IX', 'VIII'] }) });
+  check('T-GEO-20 a zone in two Municipi: the page and the candidates are kept, and nothing stops the event', [open.quality.reject_reason, open.geography.publication_zone_id, open.geography.municipality_code, open.geography.municipality_candidates, open.geography.is_rome, d.geography.municipality_candidates], [null, 'eur', null, ['IX', 'VIII'], true, null]);
+  const nowhere = (candidates) => doc({}, { geography: Object.assign({}, GEO, { publication_zone_id: '', municipality_code: null, municipality_candidates: candidates }), geo: { reject_reason: 'zone_not_published' } });
+  check('T-GEO-20 the candidates alone say it is in Rome: the Agro Romano has no page', [['IX', 'VI'], [], null].map((x) => { const { geography: g, quality: q } = nowhere(x); return [g.is_rome, g.publication_zone_id, g.municipality_code, q.reject_reason]; }), [[true, null, null, 'zone_not_published'], [null, null, null, 'zone_not_published'], [null, null, null, 'zone_not_published']]);
   check('paid content is never read as a price', [d.event.cost_type, d.event.price_text, d.event.booking_url], ['unknown', null, 'https://biglietti.example/1']);
   check('what was not produced is listed', d.quality.missing_fields, ['article.excerpt', 'article.content_html']);
   const undated = doc({}, {}, Object.assign({}, RUN, { collected_at: undefined }));
@@ -297,6 +303,65 @@ console.log('T31 — cancelled at source: the file it has is marked, and nothing
   check('DEC-102: off for any other reason, it stays off and as it is, for a person to look at', [off2.map((d) => state(d).slice(0, 2)), ...published(...off2)], [[['removed', true], ['cancelled_or_removed', true], ['tolto_su_richiesta', true], [undefined, true]], false, false, false, false]);
   check('and nothing of what the source says now enters it', [off2[0].pilot, off2[0].article, off2[0].lifecycle], [first.pilot, first.article, was('removed').lifecycle]);
   check('it costs no model call', c.claim(Object.assign({}, prepared([raw({ isCanceled: true })]).items[0], { previous: was('removed') }), NOW).action, 'inactive');
+}
+
+console.log('DEC-102, DEC-024 point 3 — the owner collects the address of an event, not of a page');
+{
+  const from = (inputUrl, over, previous) => { const d = doc(Object.assign({ inputUrl }, over), {}, RUN, previous); return [d.source.discovery_strategy, d.pilot.da_approvare, d.source.collected_at !== null]; };
+  const E = 'https://www.facebook.com/events/';
+  const own = ['manual_url_collection', false, true];
+  const waits = ['registry_page', true, false];
+  check('its own address, with a name in it or a query too', ['1000000000000001', 'un-nome/1000000000000001/', '1000000000000001/?ref=x'].map((x) => from(E + x)), [own, own, own]);
+  check('the address of one date of a series', from(null, series('2026-09-25', { inputUrl: `${E}${child('2026-10-09').id}/` })), own);
+  check('a page, another event, nothing, another site: it waits for the owner', ['https://www.facebook.com/paginainventata/events', `${E}1000000000000002/`, `${E}?id=1000000000000001`, null, `https://esempio.it/?u=${E}1000000000000001/`, `https://nonfacebook.com/events/1000000000000001/`].map((x) => from(x)), Array(6).fill(waits));
+  const page = { inputUrl: 'https://www.facebook.com/paginainventata/events' };
+  const kept = (...events) => dedupeSourceEvents(c.sourceEvents(events, RUN).sources).items.map((s) => s.own_address);
+  check('read from its address and from a page: the owner collected it, whichever row stays', [kept(raw(), raw(page)), kept(raw(page), raw()), kept(raw(page), raw({ id: '2', inputUrl: 'https://www.facebook.com/events/2/' }))], [[true], [true], [false, true]]);
+  check('and so for a series read twice, once from one of its dates', [kept(raw(series('2026-09-25')), raw(series('2026-10-02', page))), kept(raw(series('2026-10-02', page)), raw(series('2026-09-25')))], [[true], [true]]);
+  const some = (shown, dates, over) => raw(series(shown, Object.assign({ childEvents: dates.map(child) }, over)));
+  check('also when only the other row lists the date of that address', kept(some('2026-09-25', ['2026-09-25', '2026-10-02'], page), some('2026-10-09', ['2026-10-02', '2026-10-09'], { inputUrl: `${E}${child('2026-09-25').id}/` })), [true]);
+  check('two rows, both read from a page: it waits for the owner', kept(raw(series('2026-09-25', page)), raw(series('2026-10-02', page))), [false]);
+  const mine = `${E}${child('2026-10-09').id}/`;
+  const file = (rows, previous) => { const [item] = prepared(rows).items; return c.canonicalEvent(asked(Object.assign(item, READY, { previous })), RUN, NOW, previous).doc; };
+  const url = (...a) => ((d) => [d.source.url, d.pilot.da_approvare])(file(...a));
+  const [read, seen] = [some('2026-10-09', ['2026-10-09'], { url: mine, inputUrl: mine }), some('2026-09-25', ['2026-09-25', '2026-10-02', '2026-10-09'], page)];
+  check('the file has the address the owner collected, not the one of the row that a page gave', [url([read, seen]), url([seen, read])], Array(2).fill([mine, false]));
+  check('also when Facebook answers with another date of the series', url([raw(series('2026-09-25', { inputUrl: `${mine}?ref=x` }))]), [mine, false]);
+  check('and keeps it when only a page shows the series again, but not one that a page gave', [url([seen], file([read])), url([seen], file([some('2026-10-09', ['2026-10-09'], { ...page, url: mine })]))], [[mine, false], [seen.url, true]]);
+  check('the owner collects another date of it: that is the address now', url([raw(series('2026-09-25'))], file([read, seen])), [`${E}${child('2026-09-25').id}/`, false]);
+  const gone = `${E}${child('2026-10-02').id}/`;
+  const [three, left, alone] = [some('2026-09-25', ['2026-09-25', '2026-10-02', '2026-10-09'], { inputUrl: gone }), some('2026-09-25', ['2026-09-25', '2026-10-09'], page), raw({ ...page, id: child('2026-10-02').id, url: gone })];
+  check('a date that leaves the series and is shown alone takes its address with it', [url([three]), url([left, alone], file([three])), url([alone])], [[gone, false], [left.url, false], [gone, true]]);
+  check('and the site does not take it', published(doc({ inputUrl: 'https://www.facebook.com/paginainventata' })), [false]);
+  check('a file the owner had collected stays the owner\'s when a page shows the event again', from('https://www.facebook.com/paginainventata/events', {}, doc()), own);
+}
+
+console.log('What a provider did not say does not touch a file');
+{
+  const silent = { review: { no_answer: ['title', 'verify'] } };
+  throws('the file made when it answered stays as it is', () => canonical({}, silent, RUN, doc()), /no answer for title, verify, the file it has stays/);
+  const file = doc();
+  file.source.source_hash = 'altro';
+  throws('and it is said when the source is no longer the one of the file', () => canonical({}, silent, RUN, file), /the file it has stays, but its source has changed/);
+  throws('and only then', () => canonical({}, silent, RUN, doc()), /the file it has stays$/);
+  const empty = { article: { title: null }, verification: undefined, review: { title: null } };
+  throws('an empty title for the same source leaves the file too', () => canonical({}, empty, RUN, doc()), /an empty title for the same source, the file it has stays$/);
+  const goes = (over, previous) => { try { return doc(over, empty, RUN, previous).quality.review_flags.includes('title_missing') ? 'queue' : 'written'; } catch (e) { return /^\d+: an empty title for the same source, the file it has stays$/.test(e.message) ? 'stays' : e.message; } };
+  const weekly = (...dates) => series('2026-09-25', { childEvents: ['2026-09-25', ...dates].map(child) });
+  const show = (to) => ({ description: "Una mostra inventata, dal 14 settembre all'8 marzo.", hasChildEvents: true, utcStartDate: '2026-09-14T08:00:00.000Z',
+    childEvents: [['2026-09-14', '17'], ['2027-03-08', to]].map(([d, h]) => ({ id: `9${d.replace(/-/g, '')}`, utcStartDate: `${d}T08:00:00.000Z`, utcEndDate: `${d}T${h}:00:00.000Z` })) });
+  const file2 = doc(weekly('2026-10-02', '2026-10-09'));
+  const corrected = ((d) => Object.assign(d, { event: { ...d.event, start_at_utc: '2026-09-25T17:00:00.000Z' }, pilot: { ...d.pilot, native: { 'event.start_at_utc': d.event.start_at_utc }, derived: { 'event.start_at_utc': '2026-09-25T17:00:00.000Z' } } }))(doc());
+  const moved = doc(weekly('2026-10-02'), {}, RUN, file2);
+  check('the same dates, of a series, of an exhibition, with an hour corrected by a copy or a date already moved: it stays', [goes(weekly('2026-10-02', '2026-10-09'), file2), goes(show('17'), doc(show('17'))), goes({}, corrected), goes(weekly('2026-10-02'), moved)], Array(4).fill('stays'));
+  check('T38: a date of the series moved, taken away, added or cancelled is news: it goes to the queue', [weekly('2026-10-02', '2026-10-16'), weekly('2026-10-02'), weekly('2026-10-02', '2026-10-09', '2026-10-16'), Object.assign(weekly('2026-10-02', '2026-10-09'), { isCanceled: true })].map((o) => goes(o, file2)), Array(4).fill('queue'));
+  const late = weekly('2026-10-02', '2026-10-09');
+  late.childEvents[1].utcEndDate = '2026-10-02T21:00:00.000Z';
+  check('and so is another end, of an event, of a date of the series or of an exhibition', [goes({ duration: '4 hr' }, doc()), goes(late, file2), goes(show('19'), doc(show('17')))], Array(3).fill('queue'));
+  const flags = (previous, over = empty) => doc({}, over, RUN, previous).quality.review_flags.includes('title_missing');
+  const untitled = doc({}, empty);
+  check('for another source, for a file without a title or none, and for a title nobody asked for, it goes to the queue', [flags(file), flags(untitled), flags(undefined), flags(doc(), { ...empty, review: {} })], [true, true, true, true]);
+  check('without a file it is written, and waits in the queue', doc({}, Object.assign({ article: {}, verification: undefined }, silent)).quality.reject_reason, 'editorial_uncertain');
 }
 
 console.log('T38 — one date of a series cancelled at source');
@@ -466,7 +531,7 @@ console.log('T38, Phase 2.1 — the rows of one series in one reading: no date, 
   check('and the series has the dates of both', days(next.doc), ['09-25 scheduled', '10-02 scheduled', '10-09 scheduled', '10-16 scheduled']);
   const chain = one([row(all[0], all.slice(0, 2)), row(all[2], [all[2], '2026-10-16']), row(all[1], all.slice(1)), row('2026-10-23', ['2026-10-16', '2026-10-23'])]);
   check('rows that only another one ties are one series too, and its dates keep their end', [chain.rows, chain.dropped, chain.doc.occurrences.map((o) => Boolean(o.end_at_utc))], [1, 3, [true, true, true, true, true]]);
-  check('a row without an id ties nothing (DEC-027), nor does one that is no series', c.sourceEvents([raw({ id: null }), raw({ id: child(all[2]).id }), row(all[0], all), row(all[1], all, { id: null })], RUN).sources.length, 4);
+  check('a row without an id ties nothing (DEC-027), nor does one that is no series', c.sourceEvents([raw({ id: null }), raw({ id: child(all[2]).id }), row(all[0], all), row(all[1], all, { id: null })], RUN).sources.length, 2);
 }
 
 console.log('CONTRATTI.md section 7 — a new reading of an event the fusion had touched');
@@ -545,6 +610,8 @@ console.log('n8n adapter branch — exact committed file, stubbed $input');
   check('and an id that is a text is cut where it is read, so no report has it whole', [c.sourceObject(raw({ id: `Nome Inventato ${'x'.repeat(90)} fine` }), RUN).source_event_id.length, c.sourceObject(raw({ id: ' 1234567890123456 ' }), RUN).source_event_id], [40, '1234567890123456']);
   const [long] = node([Object.assign({}, ready, { source_event_id: `Nome Inventato ${'x'.repeat(90)} fine` })]);
   check('an id that is a text is not copied whole into the error', [long.failed.length < 100, long.failed.includes('fine')], [true, false]);
+  const left = { source_event_id: '6', skipped: 'not asked for' };
+  check('an event the run left goes through every stage as it is', ['claim', 'canonical'].map((stage) => node([Object.assign({ stage }, left)])[0]), ['claim', 'canonical'].map((stage) => Object.assign({ stage }, left)));
   const mixed = node([{ source_event_id: '5', failed: 'prima' }, ready]);
   check('an item that failed before goes through, and the stage is the one of the others', [mixed[0].failed, mixed[1].name], ['prima', file.name]);
   const [counts] = node([{ stage: 'source', events: [{ error: 'no_results', input: 'x' }], run: RUN }]);

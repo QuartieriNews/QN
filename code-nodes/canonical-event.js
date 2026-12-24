@@ -195,6 +195,14 @@ function identities(source) {
 }
 const fileName = (id) => `roma__evt__facebook__${id}.json`;
 
+/** The owner collects the address of an event (DEC-102; DEC-024, point 3): its own, or the one of a date.
+ *  When one of the rows of `source` was read from it, that is the address of the event. */
+function withOwnAddress(source, rows = [source]) {
+  const id = rows.map((r) => (/^https?:\/\/(?:[a-z-]+\.)*facebook\.com\/events\/(?:[^?#]*\/)?(\d+)\/?(?:[?#]|$)/i.exec(String(r.extra.input_url)) || [])[1])
+    .find((x) => identities(source).includes(x));
+  return Object.assign(source, { own_address: id !== undefined }, id && { source_url: `https://www.facebook.com/events/${id}/` });
+}
+
 /** One event for each series: rows with a date in common are one series read more than once. The row
  *  that says a date is cancelled stays, then the one with more dates, and it takes what only the others
  *  say: their dates, by whose ids the series may already have a file, and which are off. In one reading
@@ -223,18 +231,18 @@ function oneRowPerSeries(sources, report) {
       const series = rows.some((x) => x.extra.has_child_events) ? { has_child_events: true, child_events: [...dates.values()] } : {};
       const one = Object.assign({}, s, { is_cancelled_source_flag: off.has(kept), extra: Object.assign({}, s.extra, series) });
       one.extra.dates = datesOf(one);
-      return one;
+      return withOwnAddress(one, [s, ...rows]); // the owner's, whichever row stays
     });
   });
 }
 
 /** Stage 'source'. Apify gives a page it could not read as a row with `error`: it is counted apart
  *  from an event whose start does not parse (Phase 1.4) and from one without a name or an address
- *  (Phase 5.1), and none of them is an event. The missing id is the rule of dedupe-source-events.js. */
+ *  (Phase 5.1) or without an id (DEC-027), and none of them is an event. */
 function sourceEvents(events, runValue) {
   if (!Array.isArray(events)) throw new Error('events: the array of an Apify dataset required');
   const run = runOf(runValue);
-  const report = { returned: events.length, page_errors: [], start_unparseable: [], name_or_url_missing: [], same_series: [], sources: 0 };
+  const report = { returned: events.length, page_errors: [], start_unparseable: [], name_or_url_missing: [], id_missing: [], same_series: [], sources: 0 };
   const read = [];
   for (const e of events) {
     if (object(e).error) {
@@ -242,9 +250,10 @@ function sourceEvents(events, runValue) {
       continue;
     }
     const s = sourceObject(e, run);
-    if (s.start_at_utc === null) report.start_unparseable.push(text(s.source_event_id));
+    if (!s.source_event_id) report.id_missing.push(s.source_url);
+    else if (s.start_at_utc === null) report.start_unparseable.push(text(s.source_event_id));
     else if (!s.event_name || !s.source_url) report.name_or_url_missing.push(text(s.source_event_id));
-    else read.push(Object.assign(s, { geo_input: geoInput(e) }));
+    else read.push(withOwnAddress(Object.assign(s, { geo_input: geoInput(e) })));
   }
   const sources = oneRowPerSeries(read, report).map((s) => Object.assign(s, { file_names: identities(s).map(fileName) }));
   report.sources = sources.length;
@@ -499,15 +508,18 @@ function sinceFusion(event, pilot, read, same) {
 
 /** The codes that say the place is another one, not that it was not found. */
 const CONTRADICTS = ['outside_rome', 'name_coord_mismatch'];
-const GEOGRAPHY = ['municipality_code', 'publication_zone_id', 'neighbourhood_id', 'geo_level', 'geo_basis',
+const GEOGRAPHY = ['municipality_code', 'municipality_candidates', 'publication_zone_id', 'neighbourhood_id', 'geo_level', 'geo_basis',
   'geo_verification_status', 'geo_conflict', 'human_verified_at', 'human_verified_by', 'geo_logic_revision'];
+
+/** An event read from another address, a page's for one, waits for the owner whatever the run says of itself. */
+const foundAs = (item, run) => (run.discovery_strategy !== MANUAL || item.own_address === true ? run : Object.assign({}, run, { discovery_strategy: REGISTRY, collected_at: null }));
 
 /** Stage 'canonical', Part III. `item` is a source object with `event`, `source.source_hash`,
  *  `geography` and `geo.reject_reason` (geo-resolve.js), `editorial`, `article`, `verification` and
  *  `workflow`; `previous` is the file already on Drive, when there is one. Null when there is no file
  *  to write. */
 function canonicalEvent(given, runValue, now, previous, zoneNames = []) {
-  const run = runOf(runValue);
+  const run = foundAs(given, runOf(runValue));
   const old = previousFile(previous, given);
   const item = asCancelled(given, old);
   const before = { source: object(old.source), geography: object(old.geography), pilot: object(old.pilot), event: object(old.event) };
@@ -522,12 +534,24 @@ function canonicalEvent(given, runValue, now, previous, zoneNames = []) {
   // An event that turns into a series, or a series into an event, is not regulated: it stops.
   if (id.changed) throw new Error(`${id.key}: ${old.content_id} is now ${object(item.extra).has_child_events ? 'a series' : 'a single event'}, and its identity cannot change`);
   if (action !== 'process') throw new Error(`${id.key}: ended on ${until}`);
+  // What a provider did not say is not «no», and no title for a source that had one is no news: the file
+  // made when it answered stays as it is.
+  const silent = object(item.review).no_answer || [];
+  // The hash holds neither the other dates of a series nor an end; the hour a copy corrected is the fusion's.
+  const was = (k) => (`event.${k}` in object(before.pilot.native) ? before.pilot.native[`event.${k}`] : before.event[k]);
+  const when = (dates, from, to) => JSON.stringify(Array.isArray(dates) ? dates.map((o) => [Date.parse(o.start_at_utc), Date.parse(o.end_at_utc), o.status]) : [Date.parse(from), Date.parse(to)]);
+  const sameDates = when(occurrences, startsAt, end) === when(old.occurrences, was('start_at_utc'), was('end_at_utc'));
+  const unchanged = sameDates && before.source.source_hash === object(item.source).source_hash;
+  if (old.content_id && silent.length) throw new Error(`${id.key}: no answer for ${silent.join(', ')}, the file it has stays${unchanged ? '' : ', but its source has changed'}`);
+  if (unchanged && text(object(old.article).title) && object(item.review).title === null) throw new Error(`${id.key}: an empty title for the same source, the file it has stays`);
   // How and when the URL entered the corpus go together. The owner's collection stays one when the
   // file says it was not to approve: the files written before `da_approvare` do not prove it.
   const kept = before.source.discovery_strategy === MANUAL ? before.pilot.da_approvare === false : before.source.discovery_strategy === run.discovery_strategy;
   const mine = kept ? before.source : run;
   const strategy = mine.discovery_strategy;
   const collectedAt = mine.collected_at || (strategy === run.discovery_strategy ? run.collected_at : null) || null;
+  // The address the owner collected stays while its date is one of the event's: a date shown alone has a file of its own.
+  const keepsAddress = strategy === MANUAL && item.own_address !== true && identities(item).some((x) => String(before.source.url).includes(`/events/${x}/`));
   // A person's zone wins over every recomputation, and a different answer is recorded beside it: no
   // answer is not a different one (gazetteer.json, precedence_note).
   const computed = object(item.geography);
@@ -543,7 +567,7 @@ function canonicalEvent(given, runValue, now, previous, zoneNames = []) {
   const editorial = object(item.editorial);
   const article = object(item.article);
   const title = text(article.title);
-  const placed = Boolean(geography.publication_zone_id || geography.municipality_code);
+  const placed = Boolean(geography.publication_zone_id || geography.municipality_code || (geography.municipality_candidates || []).length);
   const isRome = typeof geography.is_rome === 'boolean' ? geography.is_rome : geoReject === 'outside_rome' ? false : placed || null;
   const next = reading === 'repeats' && live(occurrences).find((o) => Date.parse(o.start_at_utc) >= Date.parse(now));
   const answer = object(item.verification);
@@ -593,7 +617,7 @@ function canonicalEvent(given, runValue, now, previous, zoneNames = []) {
     },
     occurrences,
     source: {
-      type: 'facebook_event', external_id: id.key, name: item.source_name, url: item.source_url,
+      type: 'facebook_event', external_id: id.key, name: item.source_name, url: keepsAddress ? before.source.url : item.source_url,
       discovery_strategy: strategy, collected_at: collectedAt, retrieved_at: item.retrieved_at,
       first_seen_at: before.source.first_seen_at || item.retrieved_at, last_seen_at: item.retrieved_at,
       source_hash: object(item.source).source_hash || null, source_status: 'reachable', original_description: item.source_description,
@@ -641,9 +665,10 @@ if (typeof $input === 'undefined') {
 const items = $input.all().map((it) => it.json);
 const { stage } = items.find((j) => j.stage !== undefined) || {};
 const now = new Date().toISOString();
+const callsOf = (j) => (object(j.review).calls ? { calls: j.review.calls } : {}); // for the file of the run
 const each = (fn) => items.map((j) => {
-  if (j.failed) return { json: j }; // an earlier stage has already said so
-  try { return { json: fn(j) }; } catch (e) { return { json: { source_event_id: j.source_event_id || null, failed: e.message } }; }
+  if (j.failed || j.skipped) return { json: j }; // an earlier stage has already said so
+  try { return { json: fn(j) }; } catch (e) { return { json: Object.assign({ source_event_id: j.source_event_id || null, failed: e.message }, callsOf(j)) }; }
 });
 if (stage === 'source') {
   if (items.length !== 1) throw new Error(`stage source: one item required, not ${items.length}`);
@@ -656,7 +681,7 @@ if (stage === 'canonical') {
   const names = (typeof gazetteer.data === 'string' ? JSON.parse(gazetteer.data) : gazetteer).publication_zones.map((z) => z.name_display);
   return each((j) => {
     const file = canonicalEvent(j, j.run, now, j.previous, names);
-    return file ? { name: file.name, content: JSON.stringify(file.doc, null, 1), doc: file.doc } : { source_event_id: j.source_event_id, skipped: 'cancelled_at_source' };
+    return file ? Object.assign({ source_event_id: j.source_event_id, name: file.name, content: JSON.stringify(file.doc, null, 1), doc: file.doc }, callsOf(j)) : { source_event_id: j.source_event_id, skipped: 'cancelled_at_source' };
   });
 }
 throw new Error(`stage: source, claim or canonical required, not ${JSON.stringify(stage)}`);

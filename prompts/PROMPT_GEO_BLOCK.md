@@ -279,9 +279,10 @@ letters or more.
 item carries an empty zone and that the layout would use it for the fallback — while
 storing nothing that said *which* municipality. That is a rule with no output field, the
 defect this project's own principles forbid, and it would have surfaced only after the
-institutional block had collected a corpus, i.e. as a migration. At zone level it is
-derived from the zone's `primary_municipality`; at municipality level it is the only
-routing key there is.
+institutional block had collected a corpus, i.e. as a migration. At zone level it follows
+`resolution.store` in the gazetteer: null, with the warning `municipality_undetermined` and
+`municipality_candidates`, when the zone straddles municipalities and nothing says which; at
+municipality level it is the only routing key there is.
 
 `geo_level` is new in v1.3: `neighbourhood` · `zone` · `municipality` · `city`. The events
 block only ever writes the first two. It exists because the other blocks do not resolve to
