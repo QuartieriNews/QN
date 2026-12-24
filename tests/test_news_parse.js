@@ -81,15 +81,36 @@ console.log('the Carabinieri listing (rows of the province of Rome)');
 // The issuer as the listing writes it: «Comando Provinciale di» in a span of its own, the
 // place after it; the part before a | is that span.
 const issuer = (command) => (command.includes('|') ? `<span id=x_lblFontePrefisso>${command.split('|')[0]}&nbsp;</span>${command.split('|')[1]} <br>` : `${command} <br>`);
-const row = (when, place, title, command) => `<tr><td class=tabellaD>${when}<td class=tabellaD><a id=x_lnk href=https://www.carabinieri.it/in-vostro-aiuto/informazioni/comunicati-stampa/${title.toLowerCase().replace(/\s+/g, '-')}><span id=x_lblLuogo>${place} - </span>${title}</a><td class=tabellaD>${issuer(command)}<td class=tabellaD><span id=x_lblSummary>riassunto inventato</span>`;
+// The listing gives the cells of odd rows one class and those of even rows another.
+const row = (when, place, title, command, cls = 'tabellaD') => `<tr><td class=${cls}>${when}<td class=${cls}><a id=x_lnk href=https://www.carabinieri.it/in-vostro-aiuto/informazioni/comunicati-stampa/${title.toLowerCase().replace(/\s+/g, '-')}><span id=x_lblLuogo>${place} - </span>${title}</a><td class=${cls}>${issuer(command)}<td class=${cls}><span id=x_lblSummary>riassunto inventato</span>`;
 const CARA = `<table class="tabella footable"><thead><tr><th>Data<th>Luogo<th>Fonte<th>Sintesi<tbody>` +
   row('10/11/2026 17:27', 'Comune Inventato (RM)', 'Titolo inventato uno', 'Comando Provinciale di|Roma') +
-  row('10/11/2026 16:00', 'Altro Comune (MI)', 'Titolo inventato due', 'Comando Provinciale di|Milano') +
+  row('10/11/2026 16:00', 'Altro Comune (MI)', 'Titolo inventato due', 'Comando Provinciale di|Milano', 'tabellaP') +
   row('25/10/2026 02:30', 'Roma', 'Titolo inventato tre', 'Comando Provinciale di|Roma') +
-  row('29/03/2026 12:00', 'Paese Inventato (RM)', 'Titolo inventato quattro', 'Compagnia di Frascati') +
+  row('29/03/2026 12:00', 'Paese Inventato (RM)', 'Titolo inventato quattro', 'Compagnia di Frascati', 'tabellaP') +
   row('10/11/2026 15:00', 'Altro Comune (TO)', 'Titolo inventato cinque', 'Reparto Nazionale Inventato di Roma') + `</tbody></table>`;
 const cara = m.parseCarabinieriListing(CARA, 'https://www.carabinieri.it');
 check('only the rows of the province of Rome', cara.map((r) => r.title), ['Titolo inventato uno', 'Titolo inventato tre', 'Titolo inventato quattro']);
+check('T-B-CC-01 the even rows, whose cells carry another class, are read like the odd ones', [cara.scanned, cara.unread], [5, 0]);
+check('T-B-CC-01 a row of the province of Rome in an even place goes on', cara[2].place, 'Paese Inventato (RM)');
+check('T-B-CC-01 a cell class never seen before is read too',
+  m.parseCarabinieriListing(`<table><tbody>${row('10/11/2026 10:00', 'Comune Inventato (RM)', 'Inventato', 'Comando di Milano', 'altraClasse')}</table>`, 'https://www.carabinieri.it').length, 1);
+const HALF = `<table><tbody>${row('10/11/2026 10:00', 'Comune Inventato (RM)', 'Inventato', 'Comando di Milano')}<tr><td class=tabellaP>10/11/2026 09:00<td class=tabellaP>senza link<td class=tabellaP>Comando inventato</table>`;
+check('T-B-CC-02 a row that does not read is counted, and the others go on',
+  [m.parseCarabinieriListing(HALF, 'https://www.carabinieri.it').length, m.parseCarabinieriListing(HALF, 'https://www.carabinieri.it').unread], [1, 1]);
+check('T-B-CC-02 the register of the run says how many rows did not read',
+  m.newRecords({ files: [{ name: 'notizie_carabinieri.it_20261110T220700Z_1.html', body: HALF }], seen: [] }).outcome[0],
+  { source_id: 'carabinieri.it', outcome: 'read', items: 1, new: 1, unread_rows: 1 });
+check('T-B-CC-03 the rows of a table after the listing are not its rows',
+  m.parseCarabinieriListing(`<table><tbody>${row('10/11/2026 10:00', 'Altrove (MI)', 'Inventato', 'Comando di Milano')}</table><table><tr><td>altro</table>`, 'https://www.carabinieri.it').unread, 0);
+check('T-B-CC-03 nor are those after a closing tag in capitals',
+  m.parseCarabinieriListing(`<table><tbody>${row('10/11/2026 10:00', 'Altrove (MI)', 'Inventato', 'Comando di Milano')}</TABLE><table><tr><td>altro</table>`, 'https://www.carabinieri.it').unread, 0);
+const NESTED = `<table><tbody>${row('10/11/2026 10:00', 'Comune Inventato (RM)', 'Inventato uno', 'Comando di Milano')}<table><tr><td>annidata</table>` +
+  `${row('10/11/2026 09:00', 'Comune Inventato (RM)', 'Inventato due', 'Comando di Milano', 'tabellaP')}</table>`;
+check('T-B-CC-03 a table inside the listing leaves it unreadable: the rows after it are never lost uncounted',
+  [thrown(() => m.parseCarabinieriListing(NESTED, 'https://www.carabinieri.it')),
+    m.newRecords({ files: [{ name: 'notizie_carabinieri.it_20261110T220700Z_1.html', body: NESTED }], seen: [] }).outcome[0]],
+  ['a table inside the listing', { source_id: 'carabinieri.it', outcome: 'unreadable', reason: 'a table inside the listing' }]);
 check('the place and its province are kept apart from the title', [cara[0].place, cara[0].province], ['Comune Inventato (RM)', 'RM']);
 check('the Rome time as UTC in winter (T17)', cara[0].published_at_utc, '2026-11-10T16:27:00.000Z');
 check('in summer (T17)', cara[2].published_at_utc, '2026-03-29T10:00:00.000Z');
