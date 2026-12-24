@@ -475,6 +475,9 @@ function rejectReason({ item, geography, geoReject, editorial, verification, tit
   return codes[0] || (item.source_image_url ? null : 'no_image');
 }
 
+/** The codes that are not in the gazetteer: the review they ask for (DOUBT) says them by name (DEC-053). */
+const unforeseen = ({ item, geoReject, verification }) => [geoReject, object(item.quality).reject_reason, verification.reject_reason].filter((code) => code && !BLOCKING.has(code) && !FLAGGING.has(code));
+
 /** The id of an event without a file. Of a series (DEC-058) it is the one of its first date, because the one
  *  Facebook gives is that of the date it shows, and changes with it. Of two dates at one hour the order of the
  *  list says nothing. */
@@ -512,13 +515,14 @@ function mediaOf(item, old) {
 
 /** Phase 6.1, T31: an event cancelled at source changes only the lifecycle of the file it has, and
  *  gets none if it has none. A file off for another reason stays off, for a person to look at: the
- *  fusion, which withdraws a review it asked for, has no part in this one. */
+ *  fusion, which withdraws a review it asked for, has no part in this one. The review says its reason
+ *  (DEC-053; the two flags are PROVISIONAL, DEC-049, point 5). */
 function markedFile(item, now, old, id, occurrences, action) {
   if (old.content_id === undefined) return null;
   const cancelled = action === 'cancelled_at_source';
   const doc = Object.assign({}, old, {
     source: Object.assign({}, old.source, { last_seen_at: item.retrieved_at }),
-    quality: Object.assign({}, old.quality, { requires_review: true }),
+    quality: Object.assign({}, old.quality, { requires_review: true, review_flags: [...new Set([...(object(old.quality).review_flags || []), cancelled ? 'cancelled_at_source' : 'still_at_source'])] }),
     workflow: Object.assign({}, old.workflow, { updated_at: now }),
   }, cancelled ? {
     series: old.series && Object.assign({}, old.series, { next_occurrence: null }), occurrences: (old.series && occurrences) || old.occurrences,
@@ -638,7 +642,7 @@ function canonicalEvent(given, runValue, now, previous, zoneNames = []) {
   const warnings = [...(item.cost_raw ? [] : ['unknown_cost']), ...(Array.isArray(geo.warnings) ? geo.warnings : []).filter((w) => w !== UNDETERMINED),
     ...((geography.municipality_candidates || []).length ? [UNDETERMINED] : []), // of the zone on the file, which may be a person's
     ...(Date.parse(startsAt) > Date.parse(now) + FAR_FUTURE_DAYS * DAY_MS ? ['implausible_far_future_date'] : [])];
-  const flags = [...new Set([...(verification.checks ? [] : ['second_verification_missing']),
+  const flags = [...new Set([...unforeseen({ item, geoReject, verification }), ...(verification.checks ? [] : ['second_verification_missing']),
     ...(Array.isArray(verification.flags) ? verification.flags : []), ...(title ? [] : ['title_missing']), ...(reading === 'unclear' ? [UNCLEAR] : []),
     ...(rome(next ? next.start_at_utc : startsAt).time === '00:00' && !writesMidnight(item) ? ['start_time_unknown'] : []), ...(toApprove ? ['owner_url_required'] : []),
     ...(REVERSIBLE.includes(object(old.lifecycle).status) ? ['reactivated'] : []),
